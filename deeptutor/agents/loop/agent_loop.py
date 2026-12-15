@@ -45,7 +45,12 @@ from typing import TYPE_CHECKING, Any
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.loop.ask_user_drafts import AskUserDraftEmitter
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot
-from deeptutor.agents.loop.dsml_tool_calls import DSMLStreamFilter, extract_dsml_tool_calls
+from deeptutor.agents.loop.dsml_tool_calls import (
+    DSMLStreamFilter,
+    extract_dsml_tool_calls,
+    has_dsml_tool_calls,
+    strip_dsml_markup,
+)
 from deeptutor.agents.loop.loop_state import (
     AgentLoopState,
     LLMCallResult,
@@ -1455,6 +1460,11 @@ class AgentLoop:
             if not tool_calls:
                 tool_calls = dsml_calls
             text = cleaned_text
+        elif has_dsml_tool_calls(text):
+            # An envelope with no call in it carries nothing to dispatch or to
+            # show; dropping it lets the empty-answer fallback speak instead of
+            # printing markup at the learner.
+            text = strip_dsml_markup(text)
 
         if forced_tool_choice and tool_choice == "ask_user" and not tool_calls:
             # A few OpenAI-compatible providers either reject tool schemas or

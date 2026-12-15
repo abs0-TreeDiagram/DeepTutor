@@ -46,14 +46,17 @@ _PARAM_RE = re.compile(
 )
 # The ``<...tool_calls>`` open/close wrapper, stripped from the cleaned text once
 # we have extracted the invokes inside it.
-_TOOLCALLS_WRAP_RE = re.compile(r"</?[^>]*?tool_calls\s*>", re.IGNORECASE)
+# DeepSeek also emits a bare ``calls`` wrapper (``<｜｜DSML｜｜ calls>``) instead
+# of the documented ``tool_calls``; match both so the stream filter buffers the
+# envelope instead of printing its tags.
+_TOOLCALLS_WRAP_RE = re.compile(r"</?[^>]*?(?:tool_calls|calls)\s*>", re.IGNORECASE)
 _INVOKE_OPEN_TAG_RE = re.compile(
     r"<[^>]*?invoke\s+name\s*=\s*\"[^\"]+\"[^>]*>",
     re.IGNORECASE,
 )
 _INVOKE_CLOSE_TAG_RE = re.compile(r"</[^>]*?invoke\s*>", re.IGNORECASE)
-_TOOLCALLS_OPEN_TAG_RE = re.compile(r"<(?!/)[^>]*?tool_calls\s*>", re.IGNORECASE)
-_TOOLCALLS_CLOSE_TAG_RE = re.compile(r"</[^>]*?tool_calls\s*>", re.IGNORECASE)
+_TOOLCALLS_OPEN_TAG_RE = re.compile(r"<(?!/)[^>]*?(?:tool_calls|calls)\s*>", re.IGNORECASE)
+_TOOLCALLS_CLOSE_TAG_RE = re.compile(r"</[^>]*?(?:tool_calls|calls)\s*>", re.IGNORECASE)
 
 # A malformed HTML-ish fragment should not make the live stream wait forever
 # for a closing ``>``. Real DSML tags are much shorter than this ceiling.
@@ -78,7 +81,9 @@ class DSMLStreamFilter:
     def _clean_block(block: str) -> str:
         calls, _ = extract_dsml_tool_calls(block)
         if not calls:
-            return block
+            # No call means an empty or malformed envelope: drop the wrapper so
+            # the markup is never shown, but keep any inner text.
+            return strip_dsml_markup(block)
         cleaned = block
         for match in reversed(list(_INVOKE_RE.finditer(block))):
             cleaned = cleaned[: match.start()] + cleaned[match.end() :]
@@ -204,6 +209,18 @@ def _coerce_param_value(
         return raw
 
 
+# local: never show an empty DSML envelope
+# An envelope wrapper (``<｜｜DSML｜｜tool_calls>`` or a provider's ``... calls>``
+# variant). Only wrappers -- never ``invoke``/``parameter`` -- are removed, so a
+# truncated call keeps its payload.
+_DSML_ENVELOPE_RE = re.compile(r"</?[^>]*?DSML[^>]*?calls\s*>", re.IGNORECASE)
+
+
+def strip_dsml_markup(text: str | None) -> str:
+    """Remove DSML envelope wrappers, keeping everything else verbatim."""
+    return _DSML_ENVELOPE_RE.sub("", text or "")
+
+
 def has_dsml_tool_calls(text: str | None) -> bool:
     """Cheap check for whether ``text`` carries DSML tool-call markup."""
     if not text:
@@ -288,5 +305,6 @@ __all__ = [
     "DSMLStreamFilter",
     "extract_dsml_tool_calls",
     "has_dsml_tool_calls",
+    "strip_dsml_markup",
     "DSML_SIGNAL_RE",
 ]
