@@ -20,6 +20,7 @@
 | 1 | 阅读器：去掉 agent 操控页面跳转 | — | 已结案：现有开关即可满足，无需改代码 |
 | 2 | AI 生成时强制锁定在最新位置，无法从头阅读 | 是（前端改动） | 现象、机制、方案均已确认；暂存，等用户下令后实施 |
 | 3 | 精通之路 Profile / Preference 机制 | — | 调查完成，设计已讲解；等待用户提出改造方向 |
+| 4 | 取消精通之路复习到期时打开新会话自动发送复习文案 | 是（前端改动） | 已调查并记录；取消方式与范围待用户确认 |
 
 ---
 
@@ -141,8 +142,51 @@ C. 为滚动条拖动补一条显式释放：指针按下落在滚动容器自�
 
 ---
 
+## 事项 4：取消复习到期时打开新会话自动发送复习文案
+
+**需求**：精通之路复习到期时，打开新会话会自动发送一条复习文案消息，取消这个功能。
+
+**链路**（全部在前端，后端不参与发送）
+
+写入点，即把复习开场文案存进待发送槽位的地方，槽位键为 `mastery_opening:<复习会话路由>`：
+
+1. `web/app/(workspace)/learning/mastery/[pathId]/page.tsx:389-398`：`ReviewTrail` 的「开始复习」按钮。
+2. 同一文件 `:590-602`：页面顶部的「下一步」入口，当 `topic.next.action === "review"`（即复习到期）时写入。
+3. `web/components/space/learning/TopicAtlas.tsx:89-99`：到期复习卡片，取前 5 条 `review.due` 的知识点名。
+4. `web/components/learning/LearningDashboard.tsx:88` 与 `web/features/ui-layout/classic/ClassicLearningDashboard.tsx:130`：学习看板上的到期复习入口。
+
+文案由 `web/lib/mastery-mode.ts:96-114` 的 `masteryOpeningMessage()` 生成：有点名时为「Let's review what is due today: {{items}}.」，无点名时为「Let's review what I have already learned.」。
+
+消费点：`web/hooks/useMasteryOpening.ts:34-48`。会话就绪、无消息、未在加载时取出槽位内容并直接 `submit()` 发送，成功后用 `openingSentRef` 锁定，避免重复发送。
+
+**关键发现**
+
+`useMasteryOpening.ts:40-42` 的取值是「槽位内容优先，否则回落到 `masteryOpeningMessage(sessionMode, t)`」。因此只要新会话以 review 模式打开，即使没有任何入口写过槽位，也会自动发送那句兜底文案「Let's review what I have already learned.」。取消时必须连这条回落一起处理，只清槽位不够。
+
+同一机制也作用于 outline 模式，打开大纲会话会自动发送「Use the materials I chose and design the outline for this goal with me.」。
+
+主聊天里的精通之路跳转卡片（`web/components/chat/home/MasteryHandoffCard.tsx:117`）走的是另一条路径：它写入 `mastery_path` 槽位，由 `MasteryStudy.tsx:387-398` 取出后填进输入框，不自动发送。后端 `deeptutor/tools/mastery_nav.py` 只提供 `opening_message` 文本，不触发发送。
+
+**可选的取消方式（待确认）**
+
+A. 保留文案，只取消自动发送：改为填入输入框，由用户决定是否发送或修改。
+
+B. 完全不产生文案：复习会话打开即空会话，用户自行输入。
+
+**待确认**
+
+1. 采用 A 还是 B。
+2. 范围：只改 review 模式，还是连 outline 模式的自动发送一并取消。
+3. 五个写入点是否全部取消，或保留某个入口（例如页面顶部的「下一步」按钮）继续自动发送。
+4. 取消后，到期复习的入口按钮是否需要相应调整文案或提示。
+
+**实施影响**：改动位于 `web/`，需重建前端并重启服务，约 5–10 分钟不可用；`web/tests/mastery-opening.spec.tsx` 与 `web/tests/mastery-mode.test.ts` 覆盖了现有行为，改动后需同步更新。
+
+---
+
 ## 进度记录
 
 - 2026-12-15：建立本文件。完成事项 1、2、3 的只读调查；未改动任何代码，服务未中断。
 - 2026-12-15：事项 1 结案（现有开关满足需求）。事项 2 现象经用户确认，机制已定位到两条路径，修复方向待确认。本文件由 `D:\BaiduSyncdisk\助手\DeepTutor改造事项.md` 迁入仓库根目录。
 - 2026-12-15：事项 2 的四项决策已确认（暂不实施、卡片只提示不滚动、离开底部后一直保持直到主动恢复、全部对话界面生效），修复方向 A/B/C 全部采纳。
+- 2026-12-15：新增事项 4（取消复习到期时打开新会话自动发送复习文案），完成只读调查并记录链路与待确认问题；未改动代码，服务未中断。
