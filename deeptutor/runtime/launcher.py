@@ -1019,13 +1019,23 @@ def _ensure_source_production_build(
     generated_config = [source / "next-env.d.ts", source / "tsconfig.json"]
     snapshots = {path: path.read_bytes() if path.is_file() else None for path in generated_config}
     try:
-        result = subprocess.run([npm, "run", "build"], cwd=source, env=env, **_no_window_kwargs())
+        result = subprocess.run(
+            [npm, "run", "build"],
+            cwd=source,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            **_no_window_kwargs(),
+        )
     finally:
         for path, original in snapshots.items():
             if original is None:
                 path.unlink(missing_ok=True)
             elif not path.is_file() or path.read_bytes() != original:
                 path.write_bytes(original)
+    _log_build_output(result.stdout)
     if result.returncode != 0:
         raise SystemExit(
             f"`npm run build` failed (exit {result.returncode}). "
@@ -1035,6 +1045,23 @@ def _ensure_source_production_build(
         raise SystemExit(f"`npm run build` completed without creating {dist / 'BUILD_ID'}.")
     _prepare_source_standalone(source)
     marker.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _log_build_output(output: str | None, *, limit: int = 150) -> None:
+    """Echo captured ``npm run build`` output so a failure is diagnosable.
+
+    A detached worker has no console of its own, so before this the only trace
+    of a failed source build was the exit code. The tail is enough to see the
+    actual error, and it keeps the log readable when the build succeeds.
+    """
+    if not output:
+        return
+    lines = output.replace("\r\n", "\n").splitlines()
+    tail = lines[-limit:]
+    _log(f"---- npm run build output (last {len(tail)} of {len(lines)} lines) ----")
+    for line in tail:
+        _log(f"  build  {line}")
+    _log("---- end of npm run build output ----")
 
 
 def _prepare_source_standalone(source: Path) -> Path:
