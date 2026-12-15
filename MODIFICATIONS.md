@@ -23,6 +23,19 @@
 - **副作用**：前台启动时不再实时滚动构建进度，改为构建结束后一次性输出。
 - **注意**：该文件不属于前端构建指纹（指纹只覆盖 `web/` 与 `deeptutor/__version__.py`），改动它不会触发重新构建。
 
+## 3. 学习看板的到期复习卡片不再自动发送开场文案
+
+- **提交**：见 `git log --grep="due-review card"`
+- **文件**：`web/lib/mastery-mode.ts`、`web/hooks/useMasteryOpening.ts`、`web/components/learning/LearningDashboard.tsx`、`web/features/ui-layout/classic/ClassicLearningDashboard.tsx`、`web/tests/mastery-opening.spec.tsx`
+- **症状**（2026-12-15）：在学习看板「该做的事」里点击到期复习卡片，打开的复习会话会自动发出一条「我们来复习今天到期的这几项：…」，学习者无法先看会话再决定说什么。
+- **改法**：
+  - `mastery-mode.ts` 新增哨兵常量 `NO_OPENING`（以 NUL 开头，不会与任何可输入文本相同，且能通过槽位的 `trim()`）。
+  - 两套布局的到期复习卡片改为写入哨兵而不是文案，`href` 仍是 review 模式，会话行为不变。
+  - `useMasteryOpening` 取出槽位后若等于哨兵，只锁存 `openingSentRef`，不提交、也不回落到 `masteryOpeningMessage(sessionMode, t)` 的兜底文案。
+- **为什么用哨兵而不是关掉 review 的兜底回落**：其余三个复习入口（精通之路总览页到期横幅、详情页顶部「下一步」、复习计划「开始复习」）仍需自动发送，兜底回落必须保留；哨兵把「静默打开」限定在这两张卡片上。
+- **验证**：`vitest run tests/mastery-opening.spec.tsx` 15 项通过（新增「哨兵槽位不发送」一项）；`node ./scripts/typecheck.mjs` 通过；改动文件 eslint 通过。`run-node-tests.mjs` 有 1 项既有失败（`Notebook uses the Prism palette for every saved theme`），在未改动的源码上同样失败，与本次改动无关。
+- **上游状态**：上游 1.7.7 无此改动。合并上游时若这两个看板文件冲突，保留本改动。
+
 ## 未迁移的旧补丁
 
 - **按已覆盖来源判分（#2366）**：上游 1.7.7 已实现且更完整，本仓库不再携带。

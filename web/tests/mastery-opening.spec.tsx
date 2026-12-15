@@ -12,7 +12,7 @@ import { setPendingPrompt } from "@/lib/pending-prompt";
 import {
   setPendingLLMSelection,
 } from "@/lib/pending-llm-selection";
-import { masteryOpeningScope } from "@/lib/mastery-mode";
+import { masteryOpeningScope, NO_OPENING } from "@/lib/mastery-mode";
 import { initI18n } from "@/i18n/init";
 
 initI18n("en");
@@ -426,4 +426,20 @@ it("retries the named due items when the first submission is declined", () => {
   view.rerender({ busy: true });
   view.rerender({ busy: false });
   expect(submit.mock.calls).toEqual([[prompt], [prompt]]);
+});
+
+it("opens silently when the hand-off asked for no opening", () => {
+  // The dashboard's due-review card only chooses where the review starts.
+  // The conversation must open empty: no named items, and no fallback opener
+  // either — the learner writes the first message themselves.
+  const pathId = "silent-review";
+  setPendingPrompt(NO_OPENING, masteryOpeningScope(pathId, "review"));
+  const submit = vi.fn().mockReturnValue(true);
+  const view = renderHook(({ busy }) => useMasteryOpening({
+    pathId, topicReady: true, hasMessages: false, sessionLoading: false,
+    sessionError: null, sessionMode: "review", isStreaming: busy, submit,
+  }), { initialProps: { busy: false } });
+  view.rerender({ busy: true });
+  view.rerender({ busy: false });
+  expect(submit).not.toHaveBeenCalled();
 });

@@ -6,6 +6,7 @@ import { consumePendingPrompt, setPendingPrompt } from "@/lib/pending-prompt";
 import {
   masteryOpeningScope,
   masteryOpeningMessage,
+  NO_OPENING,
   type MasteryMode,
 } from "@/lib/mastery-mode";
 
@@ -37,6 +38,13 @@ export function useMasteryOpening({
     const scope = masteryOpeningScope(pathId, sessionMode);
     if (isStreaming || openingSentRef.current === scope) return;
     const pending = consumePendingPrompt(scope);
+    // The entry that brought the learner here asked for a silent opening:
+    // no message, and no fallback either. Latch so the effect does not
+    // re-read the slot and fall through to the mode's own opener later.
+    if (pending === NO_OPENING) {
+      openingSentRef.current = scope;
+      return;
+    }
     const opening =
       pending.trim() ||
       masteryOpeningMessage(sessionMode, t);

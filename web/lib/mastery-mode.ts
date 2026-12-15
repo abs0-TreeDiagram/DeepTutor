@@ -81,6 +81,21 @@ export function masteryOpeningScope(
 }
 
 /**
+ * Marks a hand-off that must open its conversation *silently*.
+ *
+ * Most hand-offs speak for the learner, because pressing the button is the
+ * request. This one does not: the entry that wrote it only chose where the
+ * conversation starts, and the learner writes the first message themselves.
+ *
+ * It travels through the same opening slot because that is the only channel
+ * the conversation reads before it is ready, and the mode alone cannot carry
+ * the intent — a review conversation still opens by itself when another entry
+ * asked for that. The leading NUL keeps it out of anything a person could
+ * type, and it survives the slot's `trim()`.
+ */
+export const NO_OPENING = "\u0000deeptutor.no-opening";
+
+/**
  * The message a hand-off sends on the learner's behalf when it opens a
  * conversation in this mode, or "" for a mode that opens with nothing.
  *

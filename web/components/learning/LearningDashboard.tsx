@@ -11,8 +11,8 @@ import { scopedUrl } from '@/lib/workspace-scope'
 import { bookRoute } from '@/lib/learning-routes'
 import {
   masterySessionRoute,
-  masteryOpeningMessage,
   masteryOpeningScope,
+  NO_OPENING,
 } from '@/lib/mastery-mode'
 import { setPendingPrompt } from '@/lib/pending-prompt'
 import {
@@ -85,13 +85,11 @@ export function LearningDashboard() {
                       count: topic.reviews.filter(review => review.due).length,
                     })}
                     onClick={() =>
+                      // This card only chooses where the review starts; the
+                      // learner writes the first message themselves, so the
+                      // conversation opens with nothing sent.
                       setPendingPrompt(
-                        masteryOpeningMessage('review', t, {
-                          dueTitles: topic.reviews
-                            .filter(review => review.due)
-                            .slice(0, 5)
-                            .map(review => review.knowledge_point_name),
-                        }),
+                        NO_OPENING,
                         masteryOpeningScope(topic.path_id, "review", topic.content_workspace_id || "")
                       )
                     }
