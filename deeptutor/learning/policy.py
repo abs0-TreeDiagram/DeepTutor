@@ -18,6 +18,7 @@ reads proven mastery, not a fixed sequence of stages.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 import time
 
@@ -80,17 +81,44 @@ def gate_threshold(kp_type: KnowledgeType) -> float:
     return QUANTITATIVE_GATE.get(kp_type, 0.9)
 
 
+def _credits(
+    progress: LearningProgress, kp_id: str, *, include_claim: bool = False
+) -> Iterator[tuple[float, int | None]]:
+    """Yield credit and the capacity in force when it was earned, in append order."""
+    claim = progress.learner_mastery_overrides.get(kp_id) if include_claim else None
+    occurrence = 0
+    if claim and not claim.after_attempt_id:
+        for _ in range(claim.simulated_correct or 0):
+            yield 1.0, claim.assessment_capacity
+    for attempt in progress.quiz_attempts:
+        if attempt.knowledge_point_id != kp_id:
+            continue
+        if not attempt.voided and attempt.independent:
+            value = 0.5 if attempt.result == "partial" else float(attempt.is_correct)
+            yield value, attempt.assessment_capacity
+        # Voided attempts keep their position. Legacy retries can reuse an ID.
+        if claim and claim.after_attempt_id and claim.after_attempt_id == attempt.question_id:
+            occurrence += 1
+            if occurrence == claim.after_attempt_occurrence:
+                for _ in range(claim.simulated_correct or 0):
+                    yield 1.0, claim.assessment_capacity
+                claim = None
+
+
+def current_score(progress: LearningProgress, kp_id: str, *, include_claim: bool = False) -> float:
+    credits = list(_credits(progress, kp_id, include_claim=include_claim))
+    if not credits:
+        return 0.0
+    return compute_mastery([value for value, _ in credits], credits[-1][1])
+
+
 def independent_outcomes(progress: LearningProgress, kp_id: str) -> list[float]:
     """Chronological credit of the independent, non-voided attempts on *kp_id*.
 
     Only this evidence can open a quantitative gate: assisted attempts and
     targeted completions of a partial answer are practice, not proof.
     """
-    return [
-        0.5 if attempt.result == "partial" else float(attempt.is_correct)
-        for attempt in progress.quiz_attempts
-        if attempt.knowledge_point_id == kp_id and not attempt.voided and attempt.independent
-    ]
+    return [value for value, _ in _credits(progress, kp_id)]
 
 
 def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
@@ -103,10 +131,12 @@ def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     Voiding the attempts that earned the pass withdraws it again.
     """
     threshold = gate_threshold(kp.type)
-    outcomes = independent_outcomes(progress, kp.id)
-    return any(
-        compute_mastery(outcomes[:count]) >= threshold for count in range(1, len(outcomes) + 1)
-    )
+    outcomes: list[float] = []
+    for value, capacity in _credits(progress, kp.id):
+        outcomes.append(value)
+        if compute_mastery(outcomes, capacity) >= threshold:
+            return True
+    return False
 
 
 def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
@@ -194,8 +224,12 @@ def is_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
 def display_mastery(progress: LearningProgress, kp: KnowledgePoint) -> float:
     """A 0..1 number for the map UI. Qualitatively-mastered points show full;
     otherwise the recency-weighted accuracy stands in."""
-    if kp.type in QUALITATIVE_TYPES and progress.qualitative_mastery.get(kp.id):
-        return _QUALITATIVE_PASS_DISPLAY
+    claim = progress.learner_mastery_overrides.get(kp.id)
+    if kp.type in QUALITATIVE_TYPES:
+        if progress.qualitative_mastery.get(kp.id) or (claim and claim.simulated_correct):
+            return _QUALITATIVE_PASS_DISPLAY
+    elif claim and claim.simulated_correct:
+        return current_score(progress, kp.id, include_claim=True)
     return float(progress.mastery_levels.get(kp.id, 0.0))
 
 
@@ -266,6 +300,7 @@ class NextStep:
     pending_prompt: str = ""
     pending_question: PublicPendingQuestion | None = None
     session_id: str = ""
+    assessment_capacity: int | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -279,6 +314,7 @@ class NextStep:
             "gate": self.gate,
             "mastery": round(self.mastery, 3),
             "threshold": round(self.threshold, 3),
+            "assessment_capacity": self.assessment_capacity,
             "reason": self.reason,
             "forgetting_risk": round(self.forgetting_risk, 3),
             "pending_prompt": self.pending_prompt,
@@ -339,6 +375,7 @@ def next_objective(
             gate=gate_kind(kp) if kp else "",
             mastery=display_mastery(progress, kp) if kp else 0.0,
             threshold=gate_threshold(kp.type) if kp else 0.0,
+            assessment_capacity=kp.assessment_capacity if kp else None,
             reason="A posed question is awaiting the learner's answer; grade it with mastery_grade.",
             pending_prompt=pending.prompt,
             pending_question=public_pending_question(pending),
@@ -366,6 +403,7 @@ def next_objective(
                 gate=gate_kind(kp),
                 mastery=display_mastery(progress, kp),
                 threshold=gate_threshold(kp.type),
+                assessment_capacity=kp.assessment_capacity,
                 reason=(task.reason or "This objective is due for spaced-repetition review."),
                 forgetting_risk=task.forgetting_risk,
             )
@@ -399,14 +437,11 @@ def next_objective(
                 gate=gate,
                 mastery=display_mastery(progress, kp),
                 threshold=gate_threshold(kp.type),
+                assessment_capacity=kp.assessment_capacity,
                 reason=(
-                    (
-                        "Untouched objective — teach before assessing, as the learner requested."
-                        if action == "teach"
-                        else "Untouched objective — probe first to let the learner test out."
-                    )
+                    "No assessment recorded for this objective."
                     if status == "new"
-                    else "Objective is below its mastery gate; keep working it until it clears."
+                    else "Objective has not cleared its mastery gate."
                 ),
             )
             if kp.id in deferred_ids:
@@ -444,6 +479,7 @@ def map_summary(progress: LearningProgress, *, now: float | None = None) -> dict
                     "topic_source_ids": list(kp.topic_source_ids),
                     "status": status,
                     "mastery": round(display_mastery(progress, kp), 3),
+                    "assessment_capacity": kp.assessment_capacity,
                     "mastery_source": mastery_source(progress, kp),
                     "override_note": (
                         progress.learner_mastery_overrides[kp.id].note
@@ -565,6 +601,7 @@ def objective_report(
         "mastered": is_mastered(progress, kp),
         "assessed_mastered": is_assessed_mastered(progress, kp),
         "mastery_source": mastery_source(progress, kp),
+        "has_learner_override": kp_id in progress.learner_mastery_overrides,
         "override_note": (
             progress.learner_mastery_overrides[kp_id].note
             if kp_id in progress.learner_mastery_overrides
@@ -572,6 +609,7 @@ def objective_report(
         ),
         "mastery": round(display_mastery(progress, kp), 3),
         "threshold": round(gate_threshold(kp.type), 3),
+        "assessment_capacity": kp.assessment_capacity,
         "attempts": attempts,
         "correct_count": sum(1 for attempt in attempts if attempt["is_correct"]),
         # The learner's own words, kept as the evidence behind a qualitative pass.

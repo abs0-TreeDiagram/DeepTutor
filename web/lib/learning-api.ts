@@ -4,6 +4,7 @@ import { apiUrl, apiFetch } from "./api";
 export interface ModuleInit {
   id: string;
   name: string;
+  objective?: string;
   order: number;
   pass_threshold?: number;
   knowledge_points: {
@@ -11,6 +12,7 @@ export interface ModuleInit {
     client_ref?: string;
     name: string;
     type: string;
+    assessment_capacity?: number | null;
     module_id: string;
     prerequisite_ids?: string[];
     prerequisite_refs?: string[];
@@ -23,6 +25,7 @@ export interface LearningKnowledgePoint {
   id: string;
   name: string;
   type: string;
+  assessment_capacity?: number | null;
   required_visual_tasks?: string[];
 }
 
@@ -71,6 +74,7 @@ export interface MapKnowledgePoint {
   id: string;
   name: string;
   type: string;
+  assessment_capacity?: number | null;
   prerequisite_ids: string[];
   topic_source_ids: string[];
   status: ObjectiveStatus;
@@ -109,6 +113,7 @@ export interface NextStep {
   knowledge_point_id: string;
   knowledge_point_name: string;
   knowledge_point_type: string;
+  assessment_capacity?: number | null;
   status: string;
   gate: string;
   mastery: number;
@@ -287,11 +292,13 @@ export interface ObjectiveReport {
   id: string;
   name: string;
   type: string;
+  assessment_capacity?: number | null;
   module_name: string;
   status: ObjectiveStatus;
   gate: "quantitative" | "qualitative";
   mastered: boolean;
   assessed_mastered: boolean;
+  has_learner_override?: boolean;
   explained?: { summary: string; timestamp: number };
   required_visual_tasks?: string[];
   demonstrated_visual_tasks?: string[];

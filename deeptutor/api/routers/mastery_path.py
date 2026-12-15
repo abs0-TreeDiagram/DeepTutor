@@ -17,6 +17,8 @@ from pydantic import ValidationError as PydanticValidationError
 from deeptutor.learning import policy as learning_policy
 from deeptutor.learning import prompts as learning_prompts
 from deeptutor.learning.models import (
+    DEFAULT_ASSESSMENT_CAPACITY,
+    AssessmentCapacity,
     KnowledgePoint,
     KnowledgeType,
     LearningModule,
@@ -34,6 +36,7 @@ from deeptutor.learning.objective_relations import (
     RelationRefs,
     normalize_refs,
 )
+from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningConflictError, LearningStore
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
@@ -192,7 +195,8 @@ class KnowledgePointInput(BaseModel):
     id: str | None = None
     client_ref: str = ""
     name: str = Field(..., min_length=1, max_length=200)
-    type: KnowledgeType = KnowledgeType.CONCEPT
+    type: KnowledgeType = KnowledgeType.MEMORY
+    assessment_capacity: AssessmentCapacity | None = None
     module_id: str = ""
     prerequisite_ids: list[str] = Field(default_factory=list)
     prerequisite_refs: list[str] = Field(default_factory=list)
@@ -969,8 +973,8 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
     if body.expected_revision is not None and body.expected_revision != progress.version:
         raise HTTPException(status_code=409, detail=conflict)
     existing_modules = {module.id: module for module in progress.modules}
-    existing_objective_ids = {
-        point.id for module in progress.modules for point in module.knowledge_points
+    existing_points = {
+        point.id: point for module in progress.modules for point in module.knowledge_points
     }
     try:
         modules = materialize_modules(
@@ -978,7 +982,7 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
             _module_payloads(body.modules),
             strict=True,
             existing_module_ids=set(existing_modules),
-            existing_objective_ids=existing_objective_ids,
+            existing_objective_ids=set(existing_points),
             existing_objective_counts={
                 module.id: len(module.knowledge_points) for module in progress.modules
             },
@@ -989,6 +993,21 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
     for module, submitted in zip(modules, body.modules, strict=True):
         if module.id in existing_modules and "objective" not in submitted.model_fields_set:
             module.objective = existing_modules[module.id].objective
+        for point, item in zip(module.knowledge_points, submitted.knowledge_points, strict=True):
+            previous = existing_points.get(point.id)
+            if previous is None:
+                continue
+            # A reorder or a change to the question count must preserve omitted data.
+            supplied = item.model_fields_set
+            if "type" not in supplied:
+                point.type = previous.type
+            if point.type in learning_policy.QUALITATIVE_TYPES:
+                point.assessment_capacity = None
+            if not supplied.intersection({"prerequisite_ids", "prerequisite_refs"}):
+                item.prerequisite_ids = previous.prerequisite_ids
+            if not supplied.intersection({"topic_source_ids", "topic_source_refs"}):
+                item.topic_source_ids = previous.topic_source_ids
+            point.required_visual_tasks = previous.required_visual_tasks
 
     async with _exclusive_path_mutation(path_id, create_unbound_path=False):
         try:
@@ -1026,8 +1045,10 @@ async def set_learner_override(
                 note=body.note,
             )
         except Exception as exc:
-            from deeptutor.learning.service import MasteryInteractionError
+            from deeptutor.learning.service import MasteryInteractionError, PendingOverrideConflict
 
+            if isinstance(exc, PendingOverrideConflict):
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             if isinstance(exc, MasteryInteractionError):
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             raise
@@ -1406,7 +1427,8 @@ async def import_from_book(book_id: str, body: ImportFromBookRequest):
             KnowledgePoint(
                 id=f"{book_id}_ch{i}_kp{j}",
                 name=kp_name,
-                type=KnowledgeType("concept"),
+                type=KnowledgeType.MEMORY,
+                assessment_capacity=DEFAULT_ASSESSMENT_CAPACITY,
                 module_id=f"{book_id}_ch{i}",
             )
             for j, kp_name in enumerate(ch.knowledge_points)
@@ -1540,7 +1562,7 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
         raise HTTPException(
             status_code=502, detail="LLM returned invalid structure: modules is not a list"
         )
-    _ALLOWED_KP_TYPES = {"memory", "concept", "procedure", "design"}
+    allowed_types = {kind.value for kind in KnowledgeType}
     modules = []
     for i, m in enumerate(modules_raw):
         if not isinstance(m, dict) or "name" not in m:
@@ -1554,14 +1576,18 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
             kp_name = str(kp["name"]).strip()[:200]
             if len(kp_name) < 2:
                 continue
-            kp_type = str(kp.get("type", "concept")).strip()
-            if kp_type not in _ALLOWED_KP_TYPES:
-                kp_type = "concept"
+            kp_type = str(kp.get("type") or "memory").strip().lower()
+            kind = KnowledgeType(kp_type) if kp_type in allowed_types else KnowledgeType.MEMORY
+            try:
+                capacity = new_point_capacity(kp_name, kind, kp.get("assessment_capacity"))
+            except ValueError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
             kps.append(
                 KnowledgePoint(
                     id=f"{book_id}_nb{i}_kp{j}",
                     name=kp_name,
-                    type=KnowledgeType(kp_type),
+                    type=kind,
+                    assessment_capacity=capacity,
                     module_id=f"{book_id}_nb{i}",
                 )
             )

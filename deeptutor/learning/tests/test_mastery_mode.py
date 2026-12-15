@@ -83,6 +83,7 @@ def test_examining_belongs_to_study_and_review():
         "mastery_skip_question",
         "mastery_repair_question",
         "mastery_defer_objective",
+        "mastery_override",
     ):
         assert owning_modes(tool) == (STUDY, REVIEW), tool
         assert not tool_is_allowed(tool, OUTLINE)

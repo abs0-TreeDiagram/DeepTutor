@@ -66,6 +66,7 @@ from deeptutor.learning.objective_relations import (
     RelationRefs,
     normalize_refs,
 )
+from deeptutor.learning.outline_revision import new_point_capacity, validate_capacity
 from deeptutor.learning.pending import positional_label, public_pending_question
 from deeptutor.learning.policy import (
     QUALITATIVE_TYPES,
@@ -104,6 +105,7 @@ MASTERY_TOOL_NAMES: tuple[str, ...] = (
     "mastery_skip_question",
     "mastery_repair_question",
     "mastery_defer_objective",
+    "mastery_override",
     "mastery_assess",
     "mastery_build",
     "mastery_mode",
@@ -116,10 +118,16 @@ MASTERY_TOOL_NAMES: tuple[str, ...] = (
 
 _QUESTION_TYPES = ("choice", "short", "open")
 _ALLOWED_KP_TYPES = {t.value for t in KnowledgeType}
+_CAPACITY_SCHEMA = {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 5,
+    "description": "Minimum number of distinct independent questions needed to cover this objective.",
+}
 _BUILD_SHAPE_ERROR = (
     "mastery_build could not read any objective. Send modules as "
     '\'modules\': [{"name": "<module>", "knowledge_points": '
-    '[{"name": "<objective>", "type": "memory|procedure|concept|design"}]}] '
+    '[{"name": "<objective>", "type": "memory|procedure", "assessment_capacity": 3}]}] '
     "— every knowledge point needs a name of at least two characters."
 )
 logger = logging.getLogger(__name__)
@@ -590,10 +598,9 @@ WORKING_BRIEF_INSTRUCTION = (
     "Current learner requests and fresh corrections override historical summaries."
 )
 GROUP_REPLY_INSTRUCTION = (
-    "Keep committed child replies verbatim. Grade only actual replies; "
-    "unanswered children remain open and earn no score. Continue at the requested "
-    "pace; explain reported gaps, but never infer confusion from an unanswered "
-    "item or invent a missing reply."
+    "Keep committed child replies verbatim. Grade only actual replies. "
+    "Unanswered children remain open and earn no score. Never infer confusion "
+    "from an unanswered item or invent a missing reply."
 )
 OPEN_QUESTION_INSTRUCTION = (
     "A question is already open. If the learner has answered it "
@@ -1284,7 +1291,7 @@ class MasteryQuizTool(BaseTool):
                 "puts the question in front of the learner on its own answer "
                 "card — do not call ask_user for it. THE TURN ENDS HERE: it does "
                 "not wait for a reply, so call it last; the answer arrives as the "
-                "next message and you grade it with mastery_grade. "
+                "next message. Use mastery_grade only for answers not already graded. "
                 "CONCEPT / DESIGN cards are practice only: their "
                 "qualitative gate still requires the learner's own explanation "
                 "assessed through mastery_assess; quiz correctness cannot open it."
@@ -1512,9 +1519,8 @@ class MasteryQuizTool(BaseTool):
                 content=(
                     "No question was posed. You graded the learner's answer earlier "
                     "in this turn but have not said anything to them about it. "
-                    "First tell them in one or two sentences what this attempt "
-                    "shows: what they got right and what is still missing. Do not "
-                    "restate the answer key. Then call mastery_quiz again."
+                    "Follow learner_style before any new card. A progress line "
+                    "counts as feedback. Retry mastery_quiz only if another card is due."
                 ),
                 success=False,
             )
@@ -1719,8 +1725,8 @@ class MasteryQuizTool(BaseTool):
         if created:
             notice = (
                 "The question is on the learner's answer card and this turn ends "
-                "here. Their answer arrives as the next message; grade it then "
-                "with mastery_grade."
+                "here. Grade the next answer with mastery_grade only if the "
+                "engine has not already graded it."
             )
         else:
             # The engine holds one open question per path, so a second call
@@ -1763,8 +1769,7 @@ class MasteryQuizTool(BaseTool):
             notice += (
                 " The CONCEPT / DESIGN objectives in this practice are gated qualitatively: "
                 "grading their answers will not open their qualitative gate, however right "
-                "the answers are. Use the cards to probe, then have the learner explain the idea in "
-                "their own words and record that with mastery_assess."
+                "the answers are. Only intended qualitative answers go to mastery_assess."
             )
 
         metadata = {"mastery_quiz": payload, QUESTION_CARD_KEY: card}
@@ -1800,13 +1805,16 @@ class MasteryQuizTool(BaseTool):
                 "feedback",
                 "confidence",
             }
-            result["results"] = [
-                {key: value for key, value in leaf.items() if key in leaf_fields}
-                for leaf in interaction.result["results"]
-            ]
+            result["results"] = []
+            for leaf in interaction.result["results"]:
+                point, _, _ = find_knowledge_point(progress, leaf.get("knowledge_point_id", ""))
+                child = {key: value for key, value in leaf.items() if key in leaf_fields}
+                child.update(_graded_objective(progress, point))
+                result["results"].append(child)
             metadata["mastery_grade"] = {
                 "question_id": pending.question_id,
                 "question_type": "group",
+                "new_question_ids": [],
                 "complete": False,
                 "remaining_question_ids": interaction.result.get("remaining_question_ids", []),
                 "replayed": True,
@@ -1899,6 +1907,17 @@ class MasteryQuizTool(BaseTool):
             completes_question_id=completes_id,
         )
         return pending, echoed_options, kp
+
+
+def _graded_objective(progress: LearningProgress, kp: KnowledgePoint | None) -> dict[str, Any]:
+    """Report the graded objective even when the next step belongs to a different one."""
+    return {
+        "mastery": round(display_mastery(progress, kp), 3) if kp else 0.0,
+        "threshold": round(gate_threshold(kp.type), 3) if kp else 0.0,
+        "assessment_capacity": kp.assessment_capacity if kp else None,
+        "gate": gate_kind(kp) if kp else "",
+        "mastered": bool(kp and is_mastered(progress, kp)),
+    }
 
 
 class MasteryGradeTool(BaseTool):
@@ -2076,7 +2095,7 @@ class MasteryGradeTool(BaseTool):
                 content=(
                     f"{exc} — if the learner answered on their card, the engine "
                     "graded it when this turn began and the verdict is in your "
-                    "briefing above. Give them feedback and carry on; do not "
+                    "briefing above. Follow learner_style and do not "
                     "grade it again."
                 ),
                 success=False,
@@ -2119,61 +2138,33 @@ class MasteryGradeTool(BaseTool):
             quality=getattr(evidence, "quality", None) if evidence is not None else None,
             result=str(interaction.result.get("result") or ""),
         )
-        mastered = bool(kp and is_mastered(progress, kp))
-        gate = gate_kind(kp) if kp else ""
-        # What to do after the verdict. A qualitative objective needs its own
-        # branch: quiz accuracy lands in ``mastery_levels`` without moving that
-        # gate — it can even read a full 1.0 against a 1.0 threshold while
-        # ``mastered`` stays false — so telling the model to pose another
-        # question here is telling it to loop forever on an objective no
-        # question can clear. That loop is invisible from the chat, where the
-        # tutor narrates progress it never actually recorded, and visible on
-        # the outline rail, which correctly never moves.
-        if mastered:
-            next_move = "going: this objective is mastered, so continue with mastery_status.next."
-        elif gate == "qualitative":
-            next_move = (
-                "going on the same objective — but this one is gated "
-                "qualitatively, so more questions cannot clear it however many "
-                "the learner gets right. Teach the gap this attempt exposed, "
-                "then ask them to explain the idea in their own words and "
-                "record your judgement with mastery_assess. That call is the "
-                "only thing that opens this gate."
+        objective = _graded_objective(progress, kp)
+        instruction = "Apply learner_style to this verdict. Do not regrade or repeat the answer key."
+        graded_result = str(interaction.result.get("result") or "")
+        if graded_result == "ungraded" or not interaction.result.get("final", True):
+            instruction = (
+                "No final grade or mastery penalty. Keep this question open for clarification."
             )
         else:
-            next_move = (
-                "going on the same objective — teach the gap this attempt "
-                "exposed, and when you pose the next question with "
-                "mastery_quiz put that call last, since it ends the turn."
-            )
-        graded_result = str(interaction.result.get("result") or "")
-        if graded_result == "partial" and interaction.result.get("independent", True):
-            next_move += (
-                " This answer was PARTIAL: name the missing part. To ask only for that part, "
-                f"call mastery_quiz with completes_question_id='{pending.question_id}'; its "
-                "answer corrects this assessment and is practice, not new independent "
-                "evidence. A fresh question is a new independent attempt instead."
-            )
-        elif pending.completes_question_id and is_correct and not mastered:
-            next_move += (
-                " This answer only completed an earlier partial one, so it did not count as "
-                "independent evidence: pose a fresh question to demonstrate the objective."
-            )
-        if interaction.result.get("result") == "ungraded":
-            next_move = "going with source clarification or an explanation. This was ungraded, created no negative evidence and did not change mastery. Do not turn uncertainty into a wrong answer."
+            if objective["gate"] == "qualitative":
+                instruction += " Quiz practice cannot clear the qualitative mastery_assess gate."
+            if graded_result == "partial" and interaction.result.get("independent", True):
+                instruction += (
+                    " If the learner later chooses targeted completion, use mastery_quiz "
+                    f"with completes_question_id='{pending.question_id}'. A completion is "
+                    "practice and earns no new independent credit."
+                )
+            elif pending.completes_question_id:
+                instruction += (
+                    " This completion is practice. Only a fresh attempt can add independent credit."
+                )
         payload = {
             "is_correct": is_correct,
             "replayed": replayed,
             "path_revision": progress.version,
             "knowledge_point_id": pending.knowledge_point_id,
             "question_id": pending.question_id,
-            "mastery": round(display_mastery(progress, kp), 3) if kp else 0.0,
-            "threshold": round(gate_threshold(kp.type), 3) if kp else 0.0,
-            # Which gate that number is being read against. Without it a
-            # qualitative objective reports mastery 1.0 / threshold 1.0 /
-            # mastered false, which is not a reading anyone can act on.
-            "gate": gate,
-            "mastered": mastered,
+            **objective,
             "next": next_objective(progress).to_dict(),
             # The answer key, released to the learner's card now that the gate
             # has ruled — see ``build_grade_result``.
@@ -2201,17 +2192,7 @@ class MasteryGradeTool(BaseTool):
                 confidence=interaction.result.get("confidence"),
                 independent=interaction.result.get("independent"),
             ),
-            # A graded card is not an answer to the learner. The verdict and
-            # the explanation are now on it, so the model that stops here
-            # leaves the turn silent behind a card that only says "correct" —
-            # exactly the dead end this instruction exists to prevent.
-            "instruction": (
-                "The card now shows the verdict, the correct option and your "
-                "explanation, so do not restate the answer key. Say what this "
-                "attempt tells you about their grasp of the objective, then keep "
-                + next_move
-                + " Never end the turn without saying anything."
-            ),
+            "instruction": instruction,
         }
         if not replayed:
             _report_grade(kwargs)
@@ -2247,9 +2228,21 @@ class MasteryGradeTool(BaseTool):
             return ToolResult(content=str(exc), success=False)
         group_result = dict(interaction.result)
         group_result["results"] = [dict(result) for result in group_result["results"]]
+        # Keep every child on the card, but distinguish fresh results from
+        # already settled siblings on an incremental submission.
+        previous = {
+            item["question_id"]: item
+            for item in (current.result if current else {}).get("results", [])
+        }
+        new_question_ids = []
         leaves = {leaf.question_id: leaf for leaf in interaction.question.questions}
         for result in group_result["results"]:
             leaf = leaves[result["question_id"]]
+            prior = previous.get(leaf.question_id)
+            if not replayed and (
+                prior is None or (not prior.get("final", True) and prior != result)
+            ):
+                new_question_ids.append(leaf.question_id)
             kp, _, _ = find_knowledge_point(progress, leaf.knowledge_point_id)
             evidence = next(
                 (
@@ -2279,13 +2272,7 @@ class MasteryGradeTool(BaseTool):
                     quality=evidence.quality if evidence else None,
                     result=str(result.get("result") or ""),
                 )
-            result.update(
-                {
-                    "mastery": round(display_mastery(progress, kp), 3) if kp else 0,
-                    "gate": gate_kind(kp) if kp else "",
-                    "mastered": bool(kp and is_mastered(progress, kp)),
-                }
-            )
+            result.update(_graded_objective(progress, kp))
         if not replayed:
             _report_grade(kwargs)
         return _json_result(
@@ -2293,13 +2280,18 @@ class MasteryGradeTool(BaseTool):
                 "question_id": pending.question_id,
                 "question_type": "group",
                 "is_correct": group_result["is_correct"],
+                "new_question_ids": new_question_ids,
                 "complete": group_result.get("complete", True),
                 "remaining_question_ids": group_result.get("remaining_question_ids", []),
                 "replayed": replayed,
                 "path_revision": progress.version,
                 "result": group_result,
                 "next": next_objective(progress).to_dict(),
-                "instruction": "Give explanatory feedback only for answered questions. Preserve independent results; the parent grants no extra mastery. If complete=false, unanswered children remain open. Continue at the requested pace and explain reported gaps; do not infer confusion from an unanswered item, invent replies or regrade committed answers. Keep qualitative gates and adapt teaching to the learner's needs.",
+                "instruction": (
+                    "Apply learner_style only to new_question_ids. Each result belongs to "
+                    "its own objective. The group grants no extra mastery. "
+                    "Keep remaining_question_ids open and never regrade final answers."
+                ),
             },
             meta_key="mastery_grade",
         )
@@ -2320,8 +2312,8 @@ class MasteryAssessTool(BaseTool):
                 "mastery_quiz + mastery_grade instead. "
                 "Against an incomplete objective-scoped teaching packet only its covered facets "
                 "are assessed, and the result records that limit. "
-                "A non-passing result may carry `next_step`: ask for exactly the missing element "
-                "it names (explain it first if it was not taught yet), not other sub-questions. "
+                "The optional `missing` field identifies a missing element for a later follow-up. "
+                "Assess only an intended answer, never an unsolicited discussion. "
                 "When only a focus-scoped PDF packet exists, the first call prepares objective-scoped "
                 "evidence for this objective once and re-assesses the same answer, so do not repeat "
                 "the learner's answer yourself and do not prepare the same objective again. "
@@ -2477,7 +2469,7 @@ class MasteryAssessTool(BaseTool):
                     "retry_prepare": retry_prepare,
                     "instruction": instruction
                     + f" Tell the learner in the reply language that this answer {status} "
-                    "and why; continue teaching the covered material.",
+                    "and why.",
                 },
                 meta_key="mastery_assess",
                 success=False,
@@ -2489,7 +2481,6 @@ class MasteryAssessTool(BaseTool):
             return _json_result({"knowledge_point_id": kp_id, **receipt}, meta_key="mastery_assess")
         report("covered_only" if receipt.get("assessment_scope") == COVERED_SOURCES else "recorded")
         passed = receipt["result"] == "correct"
-        feedback = receipt["feedback"]
         kp, _, _ = find_knowledge_point(progress, kp_id)
         assert kp is not None
         # The graded explanation may include an earlier turn the learner was
@@ -2515,58 +2506,16 @@ class MasteryAssessTool(BaseTool):
             quality={"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[receipt["result"]],
             material_title=progress.name,
         )
-        mastered = is_mastered(progress, kp)
-        next_step = next_objective(progress).to_dict()
         payload = {
             "knowledge_point_id": kp_id,
             "path_revision": progress.version,
             "passed": passed,
             **receipt,
-            "mastered": mastered,
-            "mastery": round(display_mastery(progress, kp), 3),
-            "next": next_step,
-            "instruction": _assess_next_move(mastered, next_step),
+            **_graded_objective(progress, kp),
+            "next": next_objective(progress).to_dict(),
+            "instruction": "Apply learner_style to this verdict. The missing field is advisory.",
         }
-        if not passed and receipt.get("missing"):
-            # Follow-ups that circle around the gap earn "correct!" in chat and
-            # the same partial at the gate (#2364): target the named element.
-            payload["next_step"] = (
-                "Ask the learner one question for exactly this missing element: "
-                + receipt["missing"]
-                + ". If it was not taught yet in this conversation, briefly explain it from the "
-                "sources first, then ask for it. Do not ask other sub-questions before it. "
-                "Record the reply with mastery_assess."
-            )
-            if not mastered:
-                # The generic "explain it again" move would compete with it.
-                payload["instruction"] = payload["next_step"]
         return _json_result(payload, meta_key="mastery_assess")
-
-
-def _assess_next_move(mastered: bool, next_step: dict) -> str:
-    """What to do after a final qualitative verdict.
-
-    ``mastery_grade`` already says this for cards. Without it, a passing
-    explanation tends to end the turn on an announcement of the next topic,
-    which leaves the learner nothing to answer.
-    """
-    if not mastered:
-        return (
-            "The gate is not cleared. Explain the gap this explanation left "
-            "(for a partial result, name the missing part), then ask the "
-            "learner to explain it again and record that with mastery_assess."
-        )
-    if next_step.get("action") == "complete":
-        return (
-            "This cleared the objective's gate and the path is complete. "
-            "Say what the explanation showed and tell the learner the path is done."
-        )
-    return (
-        "This cleared the objective's gate. Say briefly what the explanation "
-        "showed, then continue with `next` in this same reply: start its "
-        "lesson or ask its first question. Do not end the turn on an "
-        "announcement of what comes next."
-    )
 
 
 class MasterySkipQuestionTool(BaseTool):
@@ -2736,6 +2685,120 @@ class MasteryRepairQuestionTool(BaseTool):
         return _json_result(payload, meta_key="mastery_repair_question")
 
 
+class MasteryOverrideTool(BaseTool):
+    """Apply an explicit learner confirmation with the path's usual review schedule."""
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="mastery_override",
+            description=(
+                "Only on an explicit request this turn, confirm or revoke learner mastery for "
+                "named objectives. Confirmation schedules reviews as if answered correctly "
+                "until passing. Prior study alone is insufficient. For a temporary skip use "
+                "mastery_defer_objective."
+            ),
+            parameters=[
+                ToolParameter(name="action", type="string", enum=["confirm", "revoke"]),
+                ToolParameter(
+                    name="knowledge_point_ids",
+                    type="array",
+                    items={"type": "string"},
+                    description="One or more objective IDs on the current path.",
+                ),
+                ToolParameter(
+                    name="expected_revision",
+                    type="integer",
+                    description="Current path_revision from mastery_status.",
+                ),
+                ToolParameter(
+                    name="learner_request",
+                    type="string",
+                    sensitive=True,
+                    description="Quote the explicit request verbatim from this learner message.",
+                ),
+            ],
+        )
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.learning.policy import mastery_source
+        from deeptutor.learning.service import MasteryInteractionError
+        from deeptutor.learning.storage import LearningConflictError
+
+        refusal = _wrong_mode_result("mastery_override", kwargs)
+        if refusal is not None:
+            return refusal
+        path_id = _resolve_path_id(kwargs)
+        if not path_id:
+            return _no_path_result()
+        quote = kwargs.get("learner_request")
+        message = kwargs.get("_learner_message")
+        if (
+            not isinstance(quote, str)
+            or not quote.strip()
+            or not isinstance(message, str)
+            or quote.strip() not in message
+        ):
+            return ToolResult(content="Quote the current learner's explicit request.", success=False)
+        ids = kwargs.get("knowledge_point_ids")
+        action = kwargs.get("action")
+        revision = kwargs.get("expected_revision")
+        if (
+            action not in ("confirm", "revoke")
+            or not isinstance(ids, list)
+            or not ids
+            or not all(isinstance(key, str) and key.strip() for key in ids)
+            or type(revision) is not int
+            or not _resolve_turn_id(kwargs)
+        ):
+            return ToolResult(
+                content="Provide an action, objective IDs and path revision in a live turn.",
+                success=False,
+            )
+        service = _new_service()
+        if _load_path(service, path_id) is None:
+            return _no_built_path_result("mastery_override")
+        targets = list(dict.fromkeys(key.strip() for key in ids))
+        try:
+            progress, details = service.set_learner_mastery_overrides(
+                path_id,
+                targets,
+                mastered=action == "confirm",
+                expected_revision=revision,
+                session_id=_resolve_session_id(kwargs),
+                turn_id=_resolve_turn_id(kwargs),
+            )
+        except (MasteryInteractionError, LearningConflictError) as exc:
+            return ToolResult(content=str(exc), success=False)
+        results = []
+        for key in targets:
+            kp, _, _ = find_knowledge_point(progress, key)
+            if kp is None:  # A retry may arrive after an outline edit.
+                results.append({"knowledge_point_id": key, "status": "removed"})
+                continue
+            state = progress.repetition_states.get(key)
+            results.append({
+                "knowledge_point_id": key,
+                "name": kp.name,
+                "changed": key in details["changed_ids"],
+                "mastered": is_mastered(progress, kp),
+                "mastery_source": mastery_source(progress, kp),
+                "mastery": round(display_mastery(progress, kp), 3),
+                "threshold": gate_threshold(kp.type),
+                "assessment_capacity": kp.assessment_capacity,
+                "next_review_at": state.next_review_at if state else None,
+            })
+        return _json_result(
+            {
+                "action": action,
+                **details,
+                "results": results,
+                "path_revision": progress.version,
+                "next": next_objective(progress).to_dict(),
+            },
+            meta_key="mastery_override",
+        )
+
+
 class MasteryDeferObjectiveTool(BaseTool):
     """Leave the current objective for later without claiming it is mastered."""
 
@@ -2818,9 +2881,10 @@ class MasteryBuildTool(BaseTool):
                 "module needs an 'objective': one sentence saying what the "
                 "learner can do once it is cleared — it is shown beside the "
                 "module and is the contract mastery_revise reshapes its "
-                "knowledge points against. Each knowledge point needs a 'type': "
-                "memory (facts), procedure (step-by-step skills), concept (ideas "
-                "to understand), or design (open-ended judgement). Use "
+                "knowledge points against. Use memory for recall and procedure "
+                "for applications, including reasoning about concepts and designs. "
+                "Set assessment_capacity to the minimum number of distinct questions "
+                "needed to cover each point (1 to 5). Split broader points. Use "
                 "mode='replace' to start a new outline — semantically new "
                 "objectives get fresh IDs and do not inherit previous mastery — "
                 "or 'append' to add to an existing path."
@@ -2831,9 +2895,8 @@ class MasteryBuildTool(BaseTool):
                     type="array",
                     description=(
                         "Ordered modules: each {name, objective, knowledge_points: "
-                        "[{name, type}]}. objective is one sentence naming the "
-                        "ability this module delivers. type is one of "
-                        "memory/procedure/concept/design."
+                        "[{name, type, assessment_capacity}]}. Give one sentence "
+                        "for the ability this module delivers. Use memory or procedure."
                     ),
                     items={
                         "type": "object",
@@ -2854,8 +2917,9 @@ class MasteryBuildTool(BaseTool):
                                         "name": {"type": "string"},
                                         "type": {
                                             "type": "string",
-                                            "enum": sorted(_ALLOWED_KP_TYPES),
+                                            "enum": ["memory", "procedure"],
                                         },
+                                        "assessment_capacity": _CAPACITY_SCHEMA,
                                         "client_ref": {
                                             "type": "string",
                                             "description": (
@@ -3130,8 +3194,9 @@ class MasteryProfileTool(BaseTool):
                     name="teaching_strategy",
                     type="string",
                     description=(
-                        "Use 'teach_first' only when the learner explicitly asks to be taught "
-                        "before being quizzed; use 'probe_first' to restore the diagnostic default."
+                        "Save 'teach_first' or 'probe_first' only for an explicit path-wide "
+                        "request. Keep one-time choices local. The default 'probe_first' alone "
+                        "does not establish an explicit preference."
                     ),
                     required=False,
                 ),
@@ -3305,12 +3370,21 @@ class MasteryReviseTool(BaseTool):
     """
 
     def get_definition(self) -> ToolDefinition:
+        capacity_items = {
+            "type": "object",
+            "properties": {
+                "knowledge_point_id": {"type": "string"},
+                "assessment_capacity": _CAPACITY_SCHEMA,
+            },
+            "required": ["knowledge_point_id", "assessment_capacity"],
+        }
         revise_items = {
             "type": "object",
             "properties": {
                 "knowledge_point_id": {"type": "string"},
                 "name": {"type": "string"},
-                "type": {"type": "string", "enum": sorted(_ALLOWED_KP_TYPES)},
+                "type": {"type": "string", "enum": ["memory", "procedure"]},
+                "assessment_capacity": _CAPACITY_SCHEMA,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3328,7 +3402,8 @@ class MasteryReviseTool(BaseTool):
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
-                "type": {"type": "string", "enum": sorted(_ALLOWED_KP_TYPES)},
+                "type": {"type": "string", "enum": ["memory", "procedure"]},
+                "assessment_capacity": _CAPACITY_SCHEMA,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3353,9 +3428,12 @@ class MasteryReviseTool(BaseTool):
                 "so and offer mastery_build instead of quietly widening the "
                 "module. Rewriting a knowledge point resets its progress; a "
                 "knowledge point the learner has already mastered cannot be "
-                "rewritten or removed. When one coordinated adjustment touches "
+                "rewritten or removed. To change only the number of questions, "
+                "use set_capacity on the learner's explicit request. Preview the "
+                "old and new capacities, then commit without resetting progress. "
+                "When one coordinated adjustment touches "
                 "SEVERAL modules, pass them together as modules=[{module_id, "
-                "rewrite, add, remove}, ...] in ONE call — they are applied, "
+                "rewrite, add, remove, set_capacity}, ...] in ONE call — they are applied, "
                 "validated and reported as a single atomic revision. For coordinated outline "
                 "edits, action=preview returns the exact proposed state changes "
                 "without saving. Review them, then use action=commit with only "
@@ -3408,12 +3486,22 @@ class MasteryReviseTool(BaseTool):
                     nullable=True,
                 ),
                 ToolParameter(
+                    name="set_capacity",
+                    type="array",
+                    description=(
+                        "Preview only. Change the question count for memory or procedure "
+                        "points by ID. Keep these IDs out of rewrite and remove."
+                    ),
+                    items=capacity_items,
+                    required=False,
+                    nullable=True,
+                ),
+                ToolParameter(
                     name="rewrite",
                     type="array",
                     description=(
                         "Knowledge points to restate: each {knowledge_point_id, "
-                        "name, type}. type is optional and keeps its current "
-                        "value when omitted."
+                        "name, type, assessment_capacity}. Use memory or procedure."
                     ),
                     required=False,
                     nullable=True,
@@ -3422,7 +3510,7 @@ class MasteryReviseTool(BaseTool):
                 ToolParameter(
                     name="add",
                     type="array",
-                    description=("Knowledge points to append to this module: each {name, type}."),
+                    description="Append points with name, type and assessment_capacity.",
                     required=False,
                     nullable=True,
                     items=add_items,
@@ -3440,7 +3528,7 @@ class MasteryReviseTool(BaseTool):
                     type="array",
                     description=(
                         "Coordinated revisions for several modules: each entry "
-                        "{module_id, rewrite, add, remove} with the same item "
+                        "{module_id, rewrite, add, remove, set_capacity} with the same item "
                         "shapes as the single-module parameters."
                     ),
                     required=False,
@@ -3449,6 +3537,7 @@ class MasteryReviseTool(BaseTool):
                         "type": "object",
                         "properties": {
                             "module_id": {"type": "string"},
+                            "set_capacity": {"type": "array", "items": capacity_items},
                             "rewrite": {
                                 "type": "array",
                                 # Same shape as top-level ``rewrite``, whose
@@ -3489,7 +3578,7 @@ class MasteryReviseTool(BaseTool):
         if action == "commit":
             if any(
                 kwargs.get(key) is not None
-                for key in ("module_id", "modules", "rewrite", "add", "remove", "module_order")
+                for key in ("module_id", "modules", "module_order", *_REVISION_EDITS)
             ):
                 return ToolResult(
                     content="Commit takes only preview_id; omit all revision edits.", success=False
@@ -3526,11 +3615,16 @@ class MasteryReviseTool(BaseTool):
         specs: dict[str, dict[str, Any]] = {}
         if module_order is None or any(
             kwargs.get(key) is not None
-            for key in ("module_id", "modules", "rewrite", "add", "remove")
+            for key in ("module_id", "modules", *_REVISION_EDITS)
         ):
             specs, spec_error = _revise_specs(kwargs)
             if spec_error is not None:
                 return ToolResult(content=spec_error, success=False)
+        if action != "preview" and any(spec.get("set_capacity") for spec in specs.values()):
+            return ToolResult(
+                content="set_capacity requires a preview followed by a reviewed commit.",
+                success=False,
+            )
 
         progress = _load_path(service, path_id)
         if progress is None or not progress.modules:
@@ -3586,6 +3680,7 @@ class MasteryReviseTool(BaseTool):
                         "id": kp.id,
                         "name": kp.name,
                         "type": kp.type.value,
+                        "assessment_capacity": kp.assessment_capacity,
                         "prerequisite_ids": kp.prerequisite_ids,
                         "topic_source_ids": kp.topic_source_ids,
                     }
@@ -3964,6 +4059,9 @@ def _plan_module_revision(
     return applied, targets, revised_by_module, resets_by_module
 
 
+_REVISION_EDITS = ("rewrite", "add", "remove", "set_capacity")
+
+
 def _omitting_idle_placeholders(kwargs: dict[str, Any], *, commit: bool) -> dict[str, Any]:
     """Read the fields the model filled only because it had to fill them.
 
@@ -3979,7 +4077,7 @@ def _omitting_idle_placeholders(kwargs: dict[str, Any], *, commit: bool) -> dict
     cleaned = dict(kwargs)
     # None of the revision arguments has a meaningful falsy value, so falsy is
     # placeholder whatever shape it arrives in (0, "", [], False).
-    for key in ("module_order", "module_id", "modules", "rewrite", "add", "remove"):
+    for key in ("module_order", "module_id", "modules", *_REVISION_EDITS):
         if not cleaned.get(key):
             cleaned.pop(key, None)
     if not commit and not cleaned.get("preview_id"):
@@ -3991,7 +4089,7 @@ def _revise_specs(kwargs: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], st
     """Read one revise request into ``{module_id: spec}``, or say why not.
 
     Two doors into the same contract: the single-module form (``module_id``
-    with ``rewrite`` / ``add`` / ``remove`` beside it) and the coordinated
+    with the requested edits beside it) and the coordinated
     form (``modules`` holding those per module). Keeping them one shape here
     is what lets one execution path validate and apply both identically —
     and refuses mixing the two, because a half-half request has no single
@@ -4000,9 +4098,9 @@ def _revise_specs(kwargs: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], st
     batch = kwargs.get("modules")
     single_id = str(kwargs.get("module_id") or "").strip()
     if batch is not None and not isinstance(batch, list):
-        return {}, "'modules' must be a list of {module_id, rewrite, add, remove} objects."
+        return {}, "'modules' must contain objects naming a module_id and the requested edits."
     if batch:
-        if single_id:
+        if single_id or any(kwargs.get(key) for key in _REVISION_EDITS):
             return {}, (
                 "Pass either module_id (one module) or modules (several), not both — "
                 "put every coordinated change in its modules entry instead."
@@ -4017,13 +4115,13 @@ def _revise_specs(kwargs: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], st
             if module_id in specs:
                 return {}, (
                     f"Module {module_id!r} appears twice in modules. Merge its "
-                    "rewrite / add / remove changes into one entry."
+                    "edits into one entry."
                 )
-            spec = {key: raw.get(key) for key in ("rewrite", "add", "remove")}
-            if not any(spec.get(key) for key in ("rewrite", "add", "remove")):
+            spec = {key: raw.get(key) for key in _REVISION_EDITS}
+            if not any(spec.values()):
                 return {}, (
                     f"The modules entry for {module_id!r} needs at least one of "
-                    "rewrite, add or remove."
+                    "rewrite, add, remove or set_capacity."
                 )
             specs[module_id] = spec
         return specs, None
@@ -4032,10 +4130,10 @@ def _revise_specs(kwargs: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], st
             "mastery_revise needs a module_id (one module) or a modules list "
             "(several) saying what to revise."
         )
-    has_changes = any(kwargs.get(key) for key in ("rewrite", "add", "remove"))
-    if not has_changes:
-        return {}, "mastery_revise needs at least one of rewrite, add or remove."
-    return {single_id: {key: kwargs.get(key) for key in ("rewrite", "add", "remove")}}, None
+    spec = {key: kwargs.get(key) for key in _REVISION_EDITS}
+    if not any(spec.values()):
+        return {}, "mastery_revise needs at least one of rewrite, add, remove or set_capacity."
+    return {single_id: spec}, None
 
 
 def _revise_points(
@@ -4044,7 +4142,7 @@ def _revise_points(
     spec: dict[str, Any],
     taken: set[str] | None = None,
 ) -> tuple[list[KnowledgePoint], str | None, list[str], dict[str, str]]:
-    """Apply one module's rewrite / add / remove instructions.
+    """Apply one module's content and capacity edits.
 
     Returns ``(points, error, reset_names, rewrite_ids)``. ``error`` is a sentence for the
     model — every rejection says what was wrong *and* what to do instead,
@@ -4064,16 +4162,27 @@ def _revise_points(
             rewrites[kp_id] = raw
     removals = {str(raw).strip() for raw in (spec.get("remove") or []) if str(raw or "").strip()}
     additions = [raw for raw in (spec.get("add") or []) if isinstance(raw, (dict, str))]
-    if not rewrites and not removals and not additions:
+    capacity_edits = spec.get("set_capacity") or []
+    if not isinstance(capacity_edits, list):
+        raise ValueError("set_capacity must be a list of knowledge point edits.")
+    capacities: dict[str, int] = {}
+    for edit in capacity_edits:
+        if not isinstance(edit, dict) or not str(edit.get("knowledge_point_id") or "").strip():
+            raise ValueError("Each set_capacity item needs a knowledge_point_id.")
+        kp_id = str(edit["knowledge_point_id"]).strip()
+        if kp_id in rewrites or kp_id in removals or kp_id in capacities:
+            raise ValueError(f"Use set_capacity only once and alone for objective {kp_id!r}.")
+        capacities[kp_id] = validate_capacity(kp_id, edit.get("assessment_capacity"))
+    if not rewrites and not removals and not additions and not capacities:
         return (
             [],
-            "mastery_revise needs at least one of rewrite, add or remove.",
+            "mastery_revise needs at least one of rewrite, add, remove or set_capacity.",
             [],
             {},
         )
 
     known = {kp.id for kp in module.knowledge_points}
-    unknown = sorted((set(rewrites) | removals) - known)
+    unknown = sorted((set(rewrites) | removals | set(capacities)) - known)
     if unknown:
         listed = ", ".join(f"{kp.id!r} ({kp.name})" for kp in module.knowledge_points)
         return (
@@ -4113,9 +4222,16 @@ def _revise_points(
     for kp in module.knowledge_points:
         if kp.id in removals:
             continue
+        if kp.id in capacities:
+            if kp.type in QUALITATIVE_TYPES:
+                raise ValueError(f"Objective {kp.name!r} uses qualitative assessment.")
+            points.append(
+                kp.model_copy(deep=True, update={"assessment_capacity": capacities[kp.id]})
+            )
+            continue
         raw = rewrites.get(kp.id)
         if raw is None:
-            points.append(kp)
+            points.append(kp.model_copy(deep=True))
             continue
         name = _display_name(raw, _KP_NAME_KEYS)
         if len(name) < 2:
@@ -4125,15 +4241,17 @@ def _revise_points(
                 [],
                 {},
             )
-        # An unrecognised type keeps the current one: a targeted edit that
-        # silently retyped a waypoint would change which gate it has to clear.
         kp_type = str(raw.get("type") or "").strip().lower()
-        resolved = KnowledgeType(kp_type) if kp_type in _ALLOWED_KP_TYPES else kp.type
+        fallback = KnowledgeType.MEMORY if kp.type in QUALITATIVE_TYPES else kp.type
+        resolved = KnowledgeType(kp_type) if kp_type in _ALLOWED_KP_TYPES else fallback
         points.append(
             KnowledgePoint(
                 id=_revised_point_id(module.id, taken),
                 name=name,
                 type=resolved,
+                assessment_capacity=new_point_capacity(
+                    name, resolved, raw.get("assessment_capacity")
+                ),
                 module_id=module.id,
                 prerequisite_ids=relation_values(raw, "prerequisite_ids", kp.prerequisite_ids),
                 topic_source_ids=relation_values(raw, "topic_source_ids", kp.topic_source_ids),
@@ -4147,16 +4265,14 @@ def _revise_points(
         name = _display_name(raw, _KP_NAME_KEYS)
         if len(name) < 2:
             continue
-        kp_type = "concept"
-        if isinstance(raw, dict):
-            kp_type = str(raw.get("type") or "concept").strip().lower()
-            if kp_type not in _ALLOWED_KP_TYPES:
-                kp_type = "concept"
+        point = raw if isinstance(raw, dict) else {}
+        kind = _new_point_type(point)
         points.append(
             KnowledgePoint(
                 id=_revised_point_id(module.id, taken),
                 name=name,
-                type=KnowledgeType(kp_type),
+                type=kind,
+                assessment_capacity=new_point_capacity(name, kind, point.get("assessment_capacity")),
                 module_id=module.id,
                 prerequisite_ids=(
                     normalize_refs(raw.get("prerequisite_ids"), label="prerequisite")
@@ -4195,13 +4311,18 @@ def _revise_points(
     return points, None, reset_names, rewrite_ids
 
 
+def _new_point_type(raw: dict[str, Any]) -> KnowledgeType:
+    value = str(raw.get("type") or "").strip().lower()
+    return KnowledgeType(value) if value in _ALLOWED_KP_TYPES else KnowledgeType.MEMORY
+
+
 def _parse_modules_with_refs(
     raw_modules: Any, path_id: str, offset: int, fallback_module_name: str = ""
 ) -> tuple[list[LearningModule], dict[str, RelationRefs], str | None]:
     """Validate the model-designed module tree into engine models.
 
     Ids are generated server-side (``<path>_m<i>_kp<j>``) so the model never
-    controls storage keys; unknown knowledge types fall back to 'concept'.
+    controls storage keys. Unknown knowledge types fall back to memory.
     """
     entries = _normalized_module_tree(raw_modules, fallback_module_name or "Objectives")
     if not entries:
@@ -4217,14 +4338,16 @@ def _parse_modules_with_refs(
             kp_name = _display_name(raw_kp, _KP_NAME_KEYS)
             if len(kp_name) < 2:
                 continue
-            kp_type = "concept"
+            point = raw_kp if isinstance(raw_kp, dict) else {}
+            kind = _new_point_type(point)
+            try:
+                capacity = new_point_capacity(kp_name, kind, point.get("assessment_capacity"))
+            except ValueError as exc:
+                return [], {}, str(exc)
             prerequisite_refs: list[str] = []
             topic_source_refs: list[str] = []
             client_ref = ""
             if isinstance(raw_kp, dict):
-                kp_type = str(raw_kp.get("type") or "concept").strip().lower()
-                if kp_type not in _ALLOWED_KP_TYPES:
-                    kp_type = "concept"
                 prerequisite_refs = normalize_refs(
                     raw_kp.get("prerequisite_refs"), label="prerequisite"
                 )
@@ -4236,7 +4359,8 @@ def _parse_modules_with_refs(
                 KnowledgePoint(
                     id=f"{module_id}_kp{len(kps)}",
                     name=kp_name,
-                    type=KnowledgeType(kp_type),
+                    type=kind,
+                    assessment_capacity=capacity,
                     module_id=module_id,
                     required_visual_tasks=(raw_kp.get("required_visual_tasks") or [])
                     if isinstance(raw_kp, dict)
@@ -4282,6 +4406,7 @@ MASTERY_TOOL_TYPES: tuple[type[BaseTool], ...] = (
     MasterySkipQuestionTool,
     MasteryRepairQuestionTool,
     MasteryDeferObjectiveTool,
+    MasteryOverrideTool,
     MasteryAssessTool,
     MasteryBuildTool,
     MasteryModeTool,
@@ -4300,6 +4425,7 @@ __all__ = [
     "MasteryAssessTool",
     "MasteryBuildTool",
     "MasteryDeferObjectiveTool",
+    "MasteryOverrideTool",
     "MasteryGradeTool",
     "MasteryLeaveTool",
     "MasteryPathsTool",

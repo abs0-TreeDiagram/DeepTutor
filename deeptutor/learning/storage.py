@@ -170,6 +170,17 @@ class LearningTransaction:
         )
         return int(cursor.lastrowid)
 
+    def override_committed(
+        self, event_type: str, targets: list[str], *, session_id: str, turn_id: str
+    ) -> bool:
+        """Identify retries before checking the possibly stale path revision."""
+        rows = self._conn.execute(
+            """SELECT payload_json FROM mastery_events
+               WHERE path_id = ? AND session_id = ? AND turn_id = ? AND event_type = ?""",
+            (self.progress.book_id, session_id, turn_id, event_type),
+        )
+        return any(json.loads(row["payload_json"]).get("requested_ids") == targets for row in rows)
+
     def module_preview(self, preview_id: int, *, session_id: str) -> dict[str, Any]:
         if type(preview_id) is not int or preview_id < 1:
             raise ValueError("Use the integer preview_id returned by a successful preview.")

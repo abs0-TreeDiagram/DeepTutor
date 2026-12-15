@@ -100,8 +100,33 @@ describe("objective gate bar", () => {
     );
 
     expect(screen.getByText("50%")).toBeTruthy();
+    expect(screen.queryByText("Minimum independent attempts to pass")).toBeNull();
     expect(
       screen.queryByText(/Practice questions do not open this gate/),
     ).toBeNull();
+  });
+
+  it("uses the effective score without counting a confirmation as a real answer", () => {
+    render(
+      <ObjectiveDetail
+        report={report({
+          type: "procedure",
+          gate: "quantitative",
+          assessment_capacity: 5,
+          mastery: 0.938,
+          threshold: 0.9,
+          status: "mastered",
+          mastered: true,
+          mastery_source: "learner",
+          attempts: [],
+          correct_count: 0,
+        })}
+        zh={false}
+      />,
+    );
+    expect(screen.getByText("Minimum independent attempts to pass")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("94%")).toBeInTheDocument();
+    expect(screen.queryByText(/^Attempts/)).toBeNull();
   });
 });

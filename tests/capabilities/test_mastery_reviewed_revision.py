@@ -754,7 +754,16 @@ async def test_nested_empty_relationships_still_clear_instead_of_vanish(system, 
 
 @pytest.mark.parametrize(
     "field",
-    ["preview_id", "module_order", "module_id", "modules", "rewrite", "add", "remove"],
+    [
+        "preview_id",
+        "module_order",
+        "module_id",
+        "modules",
+        "rewrite",
+        "add",
+        "remove",
+        "set_capacity",
+    ],
 )
 def test_schema_offers_null_for_every_idle_field(field):
     import jsonschema

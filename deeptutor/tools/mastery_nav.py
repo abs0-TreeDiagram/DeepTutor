@@ -333,8 +333,8 @@ class MasteryOpenSessionTool(_NavTool):
                     type="string",
                     description=(
                         "The first message the learner will send on arrival, "
-                        "written in their voice and language — e.g. 'Take me "
-                        "back through lesson 1 and quiz me on it'. Name the "
+                        "written in their voice and language — e.g. 'I want to "
+                        "continue with lesson 1'. Name the "
                         "lesson here when they asked for one; the tutor reads "
                         "this before deciding what to teach. The learner can "
                         "edit it on the card before going."
@@ -429,7 +429,7 @@ class MasteryNewSessionTool(_NavTool):
                     description=(
                         "The first message the learner will send on arrival, "
                         "written in their voice and language — e.g. 'Review "
-                        "lesson 1 with me and check what I still remember'. "
+                        "lesson 1 with me'. "
                         "Name the lesson here when they asked for one; the "
                         "tutor reads this before deciding what to teach. The "
                         "learner can edit it on the card before going."

@@ -15110,6 +15110,8 @@ export interface components {
     };
     /** KnowledgePointInput */
     readonly KnowledgePointInput: {
+      /** Assessment Capacity */
+      readonly assessment_capacity?: number | null;
       /**
        * Client Ref
        * @default
@@ -15132,7 +15134,7 @@ export interface components {
       readonly topic_source_ids?: readonly string[];
       /** Topic Source Refs */
       readonly topic_source_refs?: readonly string[];
-      /** @default concept */
+      /** @default memory */
       readonly type: components["schemas"]["KnowledgeType"];
     };
     /**

@@ -321,6 +321,58 @@ class TestTopicProductApi:
         assert cleared.status_code == 200
         assert cleared.json()["map"]["modules"][0]["objective"] == ""
 
+    def test_topic_capacity_survives_older_clients_and_reordering(self, client, tmp_path):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Matrices",
+                "goal": "Know the rules",
+                "modules": [
+                    {
+                        "name": "Basics",
+                        "knowledge_points": [
+                            {"name": "Identity"},
+                            {"name": "Inverse", "type": "procedure", "assessment_capacity": 4},
+                        ],
+                    }
+                ],
+            },
+        ).json()
+        path_id = topic["path_id"]
+        module = topic["map"]["modules"][0]
+        first, second = module["knowledge_points"]
+        assert first["type"] == "memory" and first["assessment_capacity"] == 3
+        assert second["assessment_capacity"] == 4
+        store = LearningStore(root=tmp_path)
+        with store.transaction(path_id) as tx:
+            old, current = tx.progress.modules[0].knowledge_points
+            old.assessment_capacity = None
+            current.prerequisite_ids = [old.id]
+            current.required_visual_tasks = ["comparison"]
+            tx.touch()
+        module["knowledge_points"] = [
+            {"id": point["id"], "name": point["name"]} for point in (second, first)
+        ]
+        url = f"/api/mastery-paths/topics/{path_id}/map"
+        response = client.put(url, json={"modules": [module]})
+        assert response.status_code == 200, response.text
+        current, old = store.load(path_id).modules[0].knowledge_points
+        assert current.id == second["id"] and current.assessment_capacity == 4
+        assert current.prerequisite_ids == [first["id"]]
+        assert current.required_visual_tasks == ["comparison"]
+        assert old.id == first["id"] and old.assessment_capacity is None
+
+        module["knowledge_points"][0]["assessment_capacity"] = 2
+        response = client.put(url, json={"modules": [module]})
+        assert response.status_code == 200, response.text
+        current = store.load(path_id).modules[0].knowledge_points[0]
+        assert current.id == second["id"] and current.assessment_capacity == 2
+        for value in (0, 6, "3", False, 2.5):
+            module["knowledge_points"][0]["assessment_capacity"] = value
+            response = client.put(url, json={"modules": [module]})
+            assert response.status_code == 422 and "assessment_capacity" in response.text
+        assert store.load(path_id).modules[0].knowledge_points[0] == current
+
     def test_topic_relations_round_trip_through_create_and_reorder_edit(self, client):
         created = client.post(
             "/api/mastery-paths/topics",
@@ -1506,6 +1558,9 @@ class TestImportFromBook:
 
         prog = client.get("/api/mastery-paths/progress/import1").json()
         assert len(prog["modules"]) == 2
+        for module in prog["modules"]:
+            for point in module["knowledge_points"]:
+                assert point["type"] == "memory" and point["assessment_capacity"] == 3
 
     def test_import_empty_chapters(self, client):
         resp = client.post(
@@ -1549,7 +1604,15 @@ class TestGenerateFromNotebook:
                 "modules": [
                     {
                         "name": "Photosynthesis",
-                        "knowledge_points": [{"name": "chlorophyll", "type": "concept"}],
+                        "knowledge_points": [
+                            {"name": "chlorophyll"},
+                            {
+                                "name": "Compare leaves",
+                                "type": "procedure",
+                                "assessment_capacity": 2,
+                            },
+                            {"name": "Light", "type": "concept"},
+                        ],
                     }
                 ]
             }
@@ -1570,6 +1633,13 @@ class TestGenerateFromNotebook:
         )
         assert resp.status_code == 200
         assert resp.json()["module_count"] == 1
+        progress = client.get("/api/mastery-paths/progress/nb_ok").json()
+        points = progress["modules"][0]["knowledge_points"]
+        assert [(p["type"], p["assessment_capacity"]) for p in points] == [
+            ("memory", 3),
+            ("procedure", 2),
+            ("concept", None),
+        ]
 
     @patch("deeptutor.services.llm.complete", new_callable=AsyncMock)
     def test_generate_no_usable_modules_returns_502(self, mock_complete, client):

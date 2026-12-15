@@ -17,6 +17,7 @@ from deeptutor.learning.models import (
     TopicSource,
     TopicSourceKind,
 )
+from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.services.llm import complete
 from deeptutor.utils.json_parser import parse_json_response
 
@@ -415,13 +416,14 @@ def materialize_modules(
                         f"Route region {module_index + 1} waypoint {kp_index + 1} needs a name"
                     )
                 continue
-            kp_type = str(raw_kp.get("type") or "concept").strip().lower()
+            kp_type = str(raw_kp.get("type") or "memory").strip().lower()
             if kp_type not in _ALLOWED_TYPES:
                 if strict:
                     raise TopicGenerationError(
                         f"Route region {module_index + 1} waypoint {kp_index + 1} has an invalid type"
                     )
-                kp_type = "concept"
+                kp_type = "memory"
+            kind = KnowledgeType(kp_type)
             requested_objective_id = str(raw_kp.get("id") or "").strip()
             if (
                 requested_objective_id in allowed_objectives
@@ -434,11 +436,18 @@ def materialize_modules(
                 reserved_objectives.add(objective_id)
             else:
                 objective_id = _new_entity_id(f"{module_id}_kp", reserved_objectives)
+            capacity = raw_kp.get("assessment_capacity")
+            if objective_id not in allowed_objectives or capacity is not None:
+                try:
+                    capacity = new_point_capacity(name, kind, capacity)
+                except ValueError as exc:
+                    raise TopicGenerationError(str(exc)) from exc
             knowledge_points.append(
                 KnowledgePoint(
                     id=objective_id,
                     name=name,
-                    type=KnowledgeType(kp_type),
+                    type=kind,
+                    assessment_capacity=capacity,
                     module_id=module_id,
                 )
             )

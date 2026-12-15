@@ -39,6 +39,7 @@
           "mastery_skip_question",
           "mastery_repair_question",
           "mastery_defer_objective",
+          "mastery_override",
           "mastery_assess",
           "mastery_build",
           "mastery_mode",
@@ -115,6 +116,10 @@
     "mastery_defer_objective": {
       "class_path": "deeptutor.capabilities.mastery.tools:MasteryDeferObjectiveTool",
       "order": 51
+    },
+    "mastery_override": {
+      "class_path": "deeptutor.capabilities.mastery.tools:MasteryOverrideTool",
+      "order": 392
     },
     "mastery_assess": {
       "class_path": "deeptutor.capabilities.mastery.tools:MasteryAssessTool",

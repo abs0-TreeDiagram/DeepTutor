@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { EditTopicRouteDialog } from '@/components/space/learning/EditTopicRouteDialog'
 import { initI18n } from '@/i18n/init'
@@ -38,4 +38,54 @@ it('keeps the draft and its opening revision when the topic refreshes', async ()
   )
   expect(screen.getByDisplayValue('Quadratics')).toBeInTheDocument()
   expect(props.onSaved).not.toHaveBeenCalled()
+})
+
+it('keeps existing capacities and defaults only newly added points to three questions', async () => {
+  const topic = {
+    path_id: 'path',
+    path_revision: 1,
+    metadata: { description: '' },
+    map: {
+      modules: [
+        {
+          id: 'm',
+          order: 0,
+          name: 'Algebra',
+          knowledge_points: [
+            { id: 'a', name: 'Roots', type: 'procedure', assessment_capacity: 4 },
+            { id: 'b', name: 'Terms', type: 'memory', assessment_capacity: null },
+            { id: 'c', name: 'Proof', type: 'concept' },
+          ],
+        },
+      ],
+    },
+  } as MasteryTopic
+  const onSaved = vi.fn()
+  vi.mocked(updateMasteryTopicMap).mockResolvedValue(topic)
+  render(
+    <EditTopicRouteDialog
+      topic={topic}
+      onSaved={onSaved}
+      onClose={vi.fn()}
+      returnFocusRef={{ current: null }}
+    />
+  )
+  expect(screen.getByText('4 questions')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Move “Roots” down' }))
+  fireEvent.change(screen.getByDisplayValue('Roots'), { target: { value: 'Square roots' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add knowledge point' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add module' }))
+  expect(screen.getAllByText('3 questions')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(topic))
+  const modules = vi.mocked(updateMasteryTopicMap).mock.lastCall![1]
+  expect(modules[0].knowledge_points).toMatchObject([
+    { id: 'b', type: 'memory', assessment_capacity: null },
+    { id: 'a', name: 'Square roots', type: 'procedure', assessment_capacity: 4 },
+    { id: 'c', type: 'concept' },
+    { type: 'memory', assessment_capacity: 3 },
+  ])
+  expect(modules[1].knowledge_points).toMatchObject([
+    { type: 'memory', assessment_capacity: 3 },
+  ])
 })

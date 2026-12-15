@@ -1,4 +1,11 @@
 {
+  "mastery.minimumAttempts": "통과에 필요한 최소 독립 풀이 횟수",
+  "mastery.questionCount": "{{count}}문제",
+  "mastery.questionEstimate": "예상 {{questions}}",
+  "mastery.questionSubtotal": "소계 {{questions}}",
+  "mastery.undoConfirmation": "확인 취소",
+  "mastery.studyPoint": "{{name}}에 대해 공부하고 싶어요.",
+  "Choose between practice and an explanation": "문제 풀이와 설명 중 선택하세요",
   "Retrieved figure": "검색된 그림",
   "Scheduled task": "예약된 작업",
   "{{task}} triggered": "{{task}}이 시작되었습니다",

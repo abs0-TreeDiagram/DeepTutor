@@ -7,8 +7,8 @@ export const TEACH_FIRST_PROFILE_LABEL: LocalizedCopy = {
 
 export const NEXT_LABELS: Record<string, LocalizedCopy> = {
   probe: {
-    zh: "先用一道探查题看看你是否已经掌握",
-    en: "Start with a probe and test out if you already know it",
+    zh: "可以直接做题，也可以先听讲解",
+    en: "Choose between practice and an explanation",
   },
   teach: {
     zh: "先讲解这个知识点，再检查你是否理解",

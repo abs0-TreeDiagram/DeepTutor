@@ -1748,9 +1748,8 @@ async def test_partial_assess_targets_missing_element_and_excludes_sibling_scope
     assert seen[0]["out_of_scope"] == ["Steering behaviour via incentives"]
     assert payload["result"] == "partial"
     assert payload["missing"] == "why the bilayer forms a barrier"
-    assert "exactly this missing element: why the bilayer forms a barrier" in payload["next_step"]
-    # The generic "explain it again" move would pull the tutor off the gap.
-    assert payload["instruction"] == payload["next_step"]
+    assert "next_step" not in payload
+    assert "learner_style" in payload["instruction"]
     replay = json.loads((await tools.MasteryAssessTool().execute(**assessment)).content)
     assert replay["missing"] == payload["missing"]
     assert replay["instruction"] == payload["instruction"]

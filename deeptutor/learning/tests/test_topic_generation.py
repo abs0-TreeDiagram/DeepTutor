@@ -25,6 +25,40 @@ def _module(module_id: str, *points: tuple[str, str]) -> dict:
     }
 
 
+def test_materialize_capacity_defaults_only_for_new_quantitative_points() -> None:
+    modules = materialize_modules(
+        "topic",
+        [
+            {
+                "name": "Objectives",
+                "knowledge_points": [
+                    {"name": "New memory"},
+                    {"name": "Application", "type": "procedure", "assessment_capacity": 5},
+                    {"name": "Older memory", "id": "old", "type": "memory"},
+                    {"name": "Earlier design", "type": "design"},
+                    {"name": "Unknown", "type": "invalid"},
+                ],
+            }
+        ],
+        existing_objective_ids={"old"},
+    )
+    assert [(kp.type.value, kp.assessment_capacity) for kp in modules[0].knowledge_points] == [
+        ("memory", 3),
+        ("procedure", 5),
+        ("memory", None),
+        ("design", None),
+        ("memory", 3),
+    ]
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_materialize_names_the_invalid_capacity_in_draft_and_confirm(strict) -> None:
+    data = _module("m1", ("p1", "Vector addition"))
+    data["knowledge_points"][0].update(type="procedure", assessment_capacity=6)
+    with pytest.raises(TopicGenerationError, match="Vector addition.*assessment_capacity"):
+        materialize_modules("topic", [data], strict=strict)
+
+
 def test_edit_reorder_preserves_existing_module_and_objective_ids() -> None:
     raw = [
         _module("topic_m1", ("topic_m1_kp0", "Third objective")),

@@ -151,8 +151,8 @@ class MasteryLoopCapability:
                 ),
                 "_present_mastery_sources": present_sources,
             }
-        # ``ask_user`` is deliberately untouched here. It carries clarifying
-        # questions only; the graded ones are posed by ``mastery_quiz``.
+        # Teaching choices and clarifications can use ask_user. Only
+        # mastery_quiz registers a graded question.
         if tool_name == "read_source":
             # Deliberately a different key from chat's ``source_index``: that
             # one wakes the explore_context pre-pass (see the class docstring).
@@ -179,7 +179,13 @@ class MasteryLoopCapability:
                 # a flag spent at the first bind would vanish on the second.
 
                 def claim_grade_feedback():
-                    return bool(state.pop("grade_uncommented", False))
+                    if not state.pop("grade_uncommented", False):
+                        return False
+                    # A premature quiz is refused before registration. Do not
+                    # force a retry if feedback calls for a learner choice.
+                    state["quiz_requested"] = False
+                    state["quiz_awaiting_grade"] = False
+                    return True
 
                 updated["_comment_on_grade_first"] = claim_grade_feedback
             elif tool_name == "mastery_grade":
@@ -299,10 +305,10 @@ class MasteryLoopCapability:
                 "mastery_quiz",
                 "mastery_grade",
                 "mastery_assess",
+                "mastery_override",
                 "mastery_prepare_lesson",
             }:
-                # A replacement needs a quote from the actual current learner
-                # request, not a model-supplied claim about their intention.
+                # Bind the original request even if a model supplied a private argument.
                 updated["_learner_message"] = context.user_message or ""
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
@@ -604,9 +610,7 @@ class MasteryLoopCapability:
         looking at a bare "C" with no open question to match it to — and the
         engine would have nothing left to grade, since it is already done.
 
-        So the ruling is stated here as fact, and what is left for the tutor is
-        the part only it can do: say what this attempt shows and carry on. A
-        declined question is the same story with no verdict in it.
+        Supply the committed facts. The teaching guidance governs feedback.
         """
         if not self.is_active(context):
             return ""
@@ -615,6 +619,8 @@ class MasteryLoopCapability:
             return rejected
         skipped = self._skip_seed(context)
         graded = self._grade_seed(context)
+        if graded and not context.metadata["mastery_card_grade"].get("replayed"):
+            context.extension("mastery")["grade_uncommented"] = True
         return "\n\n".join(part for part in (skipped, graded) if part)
 
     def skip_kb_seed(self, context: UnifiedContext) -> bool:
@@ -699,15 +705,27 @@ class MasteryLoopCapability:
                 )
             )
 
+        def objective_facts(item):
+            keys = (
+                "knowledge_point_id",
+                "mastery",
+                "threshold",
+                "assessment_capacity",
+                "gate",
+                "mastered",
+                "independent",
+            )
+            return json.dumps({key: item[key] for key in keys if key in item}, ensure_ascii=False)
+
         results = result.get("results")
         if isinstance(results, list) and results:
+            fresh = grade.get("new_question_ids")
             parts = [
                 f"{item.get('question_id', '')}: "
-                f"{verdict(item)}; final={item.get('final', True)}; "
-                f"objective {item.get('knowledge_point_id', '')}; "
-                f"mastered={bool(item.get('mastered'))}; feedback={item.get('feedback', '')}"
+                f"{verdict(item)}, final={item.get('final', True)}, "
+                f"objective={objective_facts(item)}, feedback={item.get('feedback', '')}"
                 for item in results
-                if isinstance(item, dict)
+                if isinstance(item, dict) and (fresh is None or item.get("question_id") in fresh)
             ]
             complete = result.get("complete", grade.get("complete", True)) is not False
             status = (
@@ -717,16 +735,14 @@ class MasteryLoopCapability:
                 "These children still need an answer or clarification: "
                 + ", ".join(result.get("remaining_question_ids", []))
                 + ". "
-                "Preserve final siblings. Clarify nonfinal replies and then assess the learner's explicit revision. "
-                "Explain reported gaps, but never infer confusion from an unanswered "
-                "item or invent its reply. "
+                "Keep unanswered children open and preserve final replies. "
             )
             return (
                 "[Mastery] "
                 + status
                 + "Do not regrade final replies or repeat their answer keys. Each result belongs "
                 "only to its own objective; the parent group gives no extra credit. "
-                "Address the specific gap, then use the fresh status for the next step.\n"
+                "Apply learner_style only to these new results.\n"
                 + "\n".join(parts)
             )
         outcome = verdict(
@@ -748,19 +764,7 @@ class MasteryLoopCapability:
         lines.append(
             "The engine already graded this reply; do not call mastery_grade. The card shows the saved final result. Do not repeat the answer key or grade this reply again."
         )
-        if grade.get("mastered"):
-            lines.append(
-                "The objective's gate is cleared (possibly by earlier evidence). Do not "
-                "claim this attempt was correct if its result was partial or incorrect. "
-                "Say what the attempt showed, then continue with mastery_status.next."
-            )
-        else:
-            lines.append(
-                "The gate is not cleared yet. Say what the attempt showed, teach "
-                "the gap if there is one, and pose the next question with "
-                "mastery_quiz when you are ready — that call ends the turn, so "
-                "put it last."
-            )
+        lines.append("Graded objective: " + objective_facts({**result, **grade}))
         # Card answers are pre-graded before the tutor loop. Preserve the
         # tool's partial-completion guidance here too, not only when the model
         # explicitly calls mastery_grade in its own turn.
@@ -857,6 +861,7 @@ def _load_playbook(language: str) -> str:
         pack.get("runtime_policy"),
         loop_section.get("system"),
         pack.get("playbook"),
+        pack.get("learner_style"),
     )
     return "\n\n".join(text for section in sections if (text := str(section or "").strip()))
 

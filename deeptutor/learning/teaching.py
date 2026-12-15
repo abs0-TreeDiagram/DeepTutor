@@ -140,9 +140,8 @@ def apply_teaching_updates(
 # Fixed guidance returned with the learner profile. The per-turn mastery
 # status snapshot leaves both out and the system prompt states them once.
 TEACHING_FOCUS_INSTRUCTION = (
-    "Use the current learner request and these objective-local notes to choose the next "
-    "useful explanation, not a fixed script. For not_helped, change the recorded strategy "
-    "and supply the missing connection or prerequisite before another assessment. "
+    "Use these objective-local notes when relevant to the learner's current choice. "
+    "For not_helped, change the approach when an explanation is requested. "
     "Keep helped strategies when relevant; unknown is not understanding. "
     "A delivered explanation is not proof that it was read or that the whole objective "
     "was taught. Ask a brief clarification only if the missing link is genuinely unclear. "
@@ -150,6 +149,9 @@ TEACHING_FOCUS_INSTRUCTION = (
 )
 TEACHING_GUIDANCE = (
     "Honor the learner's current explicit request over older preferences. "
+    "Explicit path preferences take precedence over the shared learner_style guidance, "
+    "which takes precedence over default teaching suggestions. "
+    "A one-time choice applies only to this objective. "
     "Use fresh path preferences over conflicting historical summaries or legacy style notes; "
     "do not resurrect corrected or removed requests from memory. "
     "Persona and skill teaching styles are compatible defaults, not competing obligations. "

@@ -91,7 +91,7 @@ def test_zh_playbook_has_the_sections_english_has() -> None:
     assert "不受支持的定性组合" in zh
 
 
-@pytest.mark.parametrize("key", ["loop", "session_frame", "session", "status_guide"])
+@pytest.mark.parametrize("key", ["loop", "session_frame", "session", "status_guide", "learner_style"])
 def test_other_sections_keep_the_same_identifiers(key: str) -> None:
     en = json.dumps(_pack("en")[key], ensure_ascii=False)
     zh = json.dumps(_pack("zh")[key], ensure_ascii=False)
@@ -163,9 +163,9 @@ def test_assess_schema_owns_the_assessment_result_rules() -> None:
     # The server judges the explanation; a pass flag from the model is ignored.
     assert "pass flag cannot grant mastery" in text
     assert "ignored" in schema["parameters"]["properties"]["passed"]["description"]
-    # A non-passing result names one missing element to ask for next.
-    assert "`next_step`" in text and "missing element" in text
-    assert "explain it first if it was not taught yet" in text
+    # A missing element remains available when the learner chooses a follow-up.
+    assert "`missing`" in text and "missing element" in text
+    assert "explain it first" not in text
     # An incomplete packet limits what is assessed; a gap records nothing.
     assert "covered facets" in text
     assert "`coverage_gap`" in text and "`instruction`" in text

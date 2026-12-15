@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
 import { useMasteryOpening } from '@/hooks/useMasteryOpening'
 import type { MasteryMode } from '@/lib/mastery-mode'
+import { consumePendingPrompt } from '@/lib/pending-prompt'
 import { initI18n } from '@/i18n/init'
 
 initI18n('en')
@@ -19,7 +20,7 @@ const topic = {
 }
 vi.mock('next/navigation', () => ({
   useParams: () => ({ pathId: 'algebra' }),
-  useRouter: () => ({}),
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/learning/mastery/algebra',
 }))
 vi.mock('@/lib/learning-api', async original => ({
@@ -27,6 +28,15 @@ vi.mock('@/lib/learning-api', async original => ({
   fetchMasteryTopic: async () => ({ ...topic, next }),
   fetchMasteryTopicSessions: async () => [{ session_id: 'old-outline', mode: 'outline' }],
   fetchMasteryReviewStrategies: async () => ({ strategies: [] }),
+  fetchLearningBoard: async () => ({
+    modules: [{
+      id: 'm1', name: 'Equations', total: 1, mastered: 0,
+      cards: [{ id: 'kp1', name: 'Roots', status: 'new', type: 'memory', mastery_level: 0 }],
+    }],
+  }),
+  fetchObjectiveReport: async () => ({
+    id: 'kp1', gate: 'quantitative', mastery: 0, threshold: 0.9, attempts: [], errors: [],
+  }),
 }))
 vi.mock('@/hooks/useMasteryPathActivity', () => ({
   useMasteryPathActivity: () => ({ revision: 1 }),
@@ -55,6 +65,21 @@ function Opening({
   })
   return null
 }
+
+it('prefills only the chosen subject when starting study from the board', async () => {
+  const original = next
+  try {
+    next = { action: 'probe', knowledge_point_name: 'Roots', session_id: '' }
+    render(<MasteryTopicPage />)
+    expect(await screen.findByText('Choose between practice and an explanation')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Board' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Roots/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start tutoring' }))
+    expect(consumePendingPrompt('mastery_path')).toBe("I'd like to study Roots.")
+  } finally {
+    next = original
+  }
+})
 
 describe('the topic review action', () => {
   it('opens a new review when the most recent conversation designed the outline', async () => {

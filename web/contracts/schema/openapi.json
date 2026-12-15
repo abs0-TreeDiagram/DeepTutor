@@ -6418,6 +6418,19 @@
       },
       "KnowledgePointInput": {
         "properties": {
+          "assessment_capacity": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Capacity"
+          },
           "client_ref": {
             "default": "",
             "title": "Client Ref",
@@ -6475,7 +6488,7 @@
           },
           "type": {
             "$ref": "#/components/schemas/KnowledgeType",
-            "default": "concept"
+            "default": "memory"
           }
         },
         "required": [

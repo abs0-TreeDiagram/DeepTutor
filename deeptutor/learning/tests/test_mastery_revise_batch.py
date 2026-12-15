@@ -13,6 +13,8 @@ import json
 
 import pytest
 
+from deeptutor.learning.models import PendingQuestion, QuizAttempt
+from deeptutor.learning.scheduler import SpacedRepetitionScheduler
 from deeptutor.learning.storage import LearningStore
 from deeptutor.tools.mastery_tool import MasteryAssessTool, MasteryBuildTool, MasteryReviseTool
 
@@ -77,6 +79,151 @@ def _stored_state(path_id):
 
 def _module(progress, module_id):
     return next(m for m in progress.modules if m.id == module_id)
+
+
+@pytest.mark.asyncio
+async def test_capacity_edit_changes_only_question_count_after_review(path_id):
+    await _build_three_modules(path_id)
+    store = LearningStore()
+    point_id = "test_path_m0_kp0"
+    scheduler = SpacedRepetitionScheduler()
+    with store.transaction(path_id) as tx:
+        progress = tx.progress
+        point = progress.modules[0].knowledge_points[0]
+        point.required_visual_tasks = ["relationship"]
+        progress.stage_failure_counts["explain"] = 1
+        progress.stage_failure_notes["explain"] = "timeout"
+        progress.mastery_levels[point_id] = 1 / 3
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id="q1",
+                knowledge_point_id=point_id,
+                is_correct=True,
+                assessment_capacity=3,
+            )
+        )
+        progress.repetition_states[point_id] = scheduler.get_initial_state(point.type)
+        progress.review_queue = scheduler.build_review_queue(progress)
+        progress.pending_question = PendingQuestion(
+            question_id="q2",
+            knowledge_point_id=point_id,
+            module_id="test_path_m0",
+            prompt="Choose a row",
+            expected_answer="A",
+        )
+        tx.touch()
+
+    before = store.load(path_id)
+    tool = MasteryReviseTool()
+    bound = {"_mastery_path_id": path_id, "_session_id": "one"}
+    edit = {
+        "module_id": "test_path_m0",
+        "set_capacity": [{"knowledge_point_id": point_id, "assessment_capacity": 1}],
+    }
+    direct = await tool.execute(**bound, **edit)
+    assert not direct.success and "preview" in direct.content
+    result = await tool.execute(**bound, action="preview", **edit)
+    assert result.success, result.content
+    preview = json.loads(result.content)
+    assert [(item["path"], item["before"], item["after"]) for item in preview["changes"]] == [
+        ("/modules/0/knowledge_points/0/assessment_capacity", 3, 1)
+    ]
+    assert store.load(path_id) == before
+    result = await tool.execute(**bound, action="commit", preview_id=preview["preview_id"])
+    assert result.success, result.content
+    after = store.load(path_id)
+    before.modules[0].knowledge_points[0].assessment_capacity = 1
+    exclude = {"version", "updated_at"}
+    assert after.model_dump(exclude=exclude) == before.model_dump(exclude=exclude)
+    assert after.version == before.version + 1
+
+
+@pytest.mark.asyncio
+async def test_batch_capacity_edit_is_atomic_and_rejects_stale_previews(path_id):
+    await _build_three_modules(path_id)
+    store = LearningStore()
+    tool = MasteryReviseTool()
+    bound = {"_mastery_path_id": path_id, "_session_id": "one"}
+    edits = [
+        {
+            "module_id": f"test_path_m{i}",
+            "set_capacity": [
+                {"knowledge_point_id": f"test_path_m{i}_kp0", "assessment_capacity": i + 2}
+            ],
+        }
+        for i in (0, 2)
+    ]
+    previews = [await tool.execute(**bound, action="preview", modules=edits) for _ in range(2)]
+    for preview in previews:
+        assert preview.success, preview.content
+    first, stale = [json.loads(p.content)["preview_id"] for p in previews]
+    result = await tool.execute(**bound, action="commit", preview_id=first)
+    assert result.success, result.content
+    modules = json.loads(result.content)["map"]["modules"]
+    assert [modules[i]["knowledge_points"][0]["assessment_capacity"] for i in (0, 2)] == [2, 4]
+    saved = store.load(path_id)
+    result = await tool.execute(**bound, action="commit", preview_id=stale)
+    assert not result.success
+    assert store.load(path_id) == saved
+
+
+@pytest.mark.asyncio
+async def test_capacity_rejects_invalid_edits_without_saving(path_id):
+    await _build_three_modules(path_id)
+    store = LearningStore()
+    before = store.load(path_id)
+    point_id = "test_path_m0_kp0"
+    edit = {"knowledge_point_id": point_id, "assessment_capacity": 4}
+    invalid = [
+        {"set_capacity": [dict(edit, assessment_capacity=n)]}
+        for n in (0, 6, "2", 1.5, True, None)
+    ] + [
+        {"set_capacity": [dict(edit, knowledge_point_id="test_path_m0_kp1")]},
+        {"set_capacity": [dict(edit, knowledge_point_id="foreign")]},
+        {"set_capacity": [edit, edit]},
+        {"set_capacity": [edit], "remove": [point_id]},
+        {"set_capacity": [edit], "rewrite": [{"knowledge_point_id": point_id, "name": "New"}]},
+        {"add": [{"name": "Invalid", "assessment_capacity": 0}]},
+    ]
+    for fields in invalid:
+        result = await MasteryReviseTool().execute(
+            _mastery_path_id=path_id, action="preview", module_id="test_path_m0", **fields
+        )
+        assert not result.success, result.content
+    assert store.load(path_id) == before
+
+
+@pytest.mark.asyncio
+async def test_rebuild_preserves_matching_capacities_and_new_points_use_defaults(path_id):
+    await _build_three_modules(path_id)
+    store = LearningStore()
+    with store.transaction(path_id) as tx:
+        tx.progress.modules[0].knowledge_points[0].assessment_capacity = None
+        tx.progress.modules[2].knowledge_points[0].assessment_capacity = 1
+        tx.touch()
+    rebuilt = await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        modules=[{"name": "Logic", "knowledge_points": ["肯定前件", "真值表", "New topic"]}],
+    )
+    assert rebuilt.success, rebuilt.content
+    module = store.load(path_id).modules[0]
+    assert [kp.assessment_capacity for kp in module.knowledge_points] == [1, None, 3]
+    result = await MasteryReviseTool().execute(
+        _mastery_path_id=path_id,
+        module_id=module.id,
+        rewrite=[
+            {
+                "knowledge_point_id": module.knowledge_points[2].id,
+                "name": "Different topic",
+                "assessment_capacity": 5,
+            }
+        ],
+        add=[{"name": "Last topic"}],
+    )
+    assert result.success, result.content
+    report = json.loads(result.content)["knowledge_points"]
+    assert [kp["assessment_capacity"] for kp in report] == [1, None, 5, 3]
+    assert all(kp["type"] == "memory" for kp in report)
 
 
 @pytest.mark.asyncio
@@ -437,7 +584,7 @@ async def test_batch_rejects_malformed_requests(path_id):
         # An entry that changes nothing is a request to do nothing.
         (
             {"modules": [{"module_id": "test_path_m0"}]},
-            "at least one of rewrite, add or remove",
+            "at least one of rewrite, add, remove or set_capacity",
         ),
         # Without a module_id there is nothing to revise.
         ({"modules": [{"add": [{"name": "无名模块"}]}]}, "module_id"),

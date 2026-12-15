@@ -22,6 +22,7 @@ import {
 
 import { knowledgeTypeLabel, topicDisplayName, type Translate } from "./format";
 import { ObjectiveDetail } from "./ObjectiveDetail";
+import { ModuleEstimate, QuestionCount } from "./AssessmentCapacity";
 
 function statusLabel(point: MapKnowledgePoint, t: Translate) {
   if (point.mastery_source === "learner") return t("Marked as known");
@@ -112,13 +113,14 @@ export function ModuleOutline({
         <div key={module.id} className="dt-outline-module">
           <div>
             <header>
-              <div className="dt-outline-module-head">
+              <div className="dt-outline-module-head flex-wrap">
                 <span>{t("Module {{n}}", { n: moduleIndex + 1 })}</span>
                 {module.name.trim() !== topicName.trim() ? (
                   <h2>{module.name}</h2>
                 ) : (
                   <span className="flex-1" />
                 )}
+                <ModuleEstimate points={module.knowledge_points} />
                 <span>
                   {module.mastered}/{module.total}
                 </span>
@@ -155,6 +157,7 @@ export function ModuleOutline({
                       >
                         {point.name}
                       </span>
+                      <QuestionCount point={point} />
                       {current && (
                         <span className="shrink-0 rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
                           {t("Next")}
@@ -219,7 +222,7 @@ function ObjectiveDrawer({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchObjectiveReport(pathId, objectiveId, { signal: controller.signal })
+    fetchObjectiveReport(pathId, objectiveId, { signal: controller.signal, cache: "no-store" })
       .then(setReport)
       .catch(() => {
         if (!controller.signal.aborted)
@@ -234,6 +237,7 @@ function ObjectiveDrawer({
     try {
       await onOverride(objectiveId, mastered, note);
       setNoteOpen(false);
+      setNote("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("Update failed"));
     } finally {
@@ -271,9 +275,9 @@ function ObjectiveDrawer({
           </div>
           <ObjectiveDetail report={report} zh={zh} />
 
-          {!report.assessed_mastered && (
+          {(!report.assessed_mastered || report.has_learner_override) && (
             <div className="mt-5 pt-1">
-              {report.mastery_source === "learner" ? (
+              {report.mastery_source === "learner" || report.has_learner_override ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs leading-5 text-[var(--muted-foreground)]">
                     {t(
@@ -291,7 +295,9 @@ function ObjectiveDrawer({
                     ) : (
                       <Undo2 className="h-3.5 w-3.5" />
                     )}
-                    {t("Return to assessment")}
+                    {report.assessed_mastered
+                      ? t("mastery.undoConfirmation")
+                      : t("Return to assessment")}
                   </button>
                 </div>
               ) : noteOpen ? (

@@ -200,8 +200,13 @@ def test_partial_group_cannot_reuse_a_leaf_from_another_group(service):
 @pytest.mark.asyncio
 async def test_partial_grade_tool_and_status_preserve_child_identity(service, monkeypatch):
     from deeptutor.capabilities.mastery import tools
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.core.context import UnifiedContext
 
     monkeypatch.setattr(tools, "_new_service", lambda: service)
+    progress = service.store.load("p")
+    progress.modules[0].knowledge_points[0].assessment_capacity = 4
+    service.save(progress)
     synced = []
 
     async def sync(**kwargs):
@@ -215,12 +220,28 @@ async def test_partial_grade_tool_and_status_preserve_child_identity(service, mo
     assert graded.success
     assert graded.metadata["mastery_grade"]["complete"] is False
     assert graded.metadata["mastery_grade"]["remaining_question_ids"] == ["q1"]
+    assert graded.metadata["mastery_grade"]["new_question_ids"] == ["q2"]
     assert synced == ["q2"]
     status = await tools.MasteryStatusTool().execute(_mastery_path_id="p")
     pending = status.metadata["mastery_status"]["pending_interaction"]
     assert pending["answers"] == {"q2": "beta"}
     assert pending["remaining_question_ids"] == ["q1"]
     assert "PRIVATE" not in json.dumps(pending)
+
+    completed = await tools.MasteryGradeTool().execute(
+        _mastery_path_id="p", question_id="g", answers={"q1": "alpha"}
+    )
+    receipt = completed.metadata["mastery_grade"]
+    assert receipt["new_question_ids"] == ["q1"]
+    first, second = receipt["result"]["results"]
+    assert first["assessment_capacity"] == 4
+    assert second["assessment_capacity"] is None
+    assert first["threshold"] == second["threshold"] == 0.9
+    assert first["mastery"] != second["mastery"]
+    context = UnifiedContext(metadata={"mastery_card_grade": receipt})
+    seed = MasteryLoopCapability()._grade_seed(context)
+    assert "q1: correct" in seed and "q2: correct" not in seed
+    assert '"threshold": 0.9' in seed and '"assessment_capacity": 4' in seed
 
 
 def test_explicit_replacement_retains_abandoned_history(service):

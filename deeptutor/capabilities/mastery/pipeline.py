@@ -84,6 +84,7 @@ class MasteryPromptAssembler(LoopPromptAssembler):
             PromptBlock("runtime_policy", self._t("runtime_policy")),
             PromptBlock("mastery_loop", self._t("loop.system")),
             PromptBlock("mastery_playbook", self._t("playbook")),
+            PromptBlock("mastery_learner_style", self._t("learner_style")),
             PromptBlock("mastery_status_guide", status_guide(self._t("status_guide"))),
         ]
 

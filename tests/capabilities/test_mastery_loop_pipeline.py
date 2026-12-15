@@ -87,6 +87,35 @@ def test_playbook_still_reaches_a_mastery_turn_running_on_chat() -> None:
     assert "mastery_quiz" in block.content
 
 
+@pytest.mark.parametrize(
+    ("language", "markers"),
+    [
+        ("zh", ("直接做题", "先做讲解", "正确。当前进度 0.8/0.9", "讲解此题", "继续下一题", "「其他」")),
+        (
+            "en",
+            (
+                "Start with practice",
+                "Explain first",
+                "Correct. Current progress 0.8/0.9",
+                "Explain this question",
+                "Continue to the next question",
+                "“Other”",
+            ),
+        ),
+    ],
+)
+def test_teaching_choices_reach_both_loops_once(language, markers):
+    prompt = MasteryLoopPipeline(language=language)._build_system_prompt([], _mastery_context())
+    context = UnifiedContext(metadata={"mastery_mode": True, "mastery_path_id": "p1"})
+    block = MasteryLoopCapability().system_block(context, language=language, prompts={})
+    assert prompt.count("## mastery_learner_style") == 1
+    for rendered in (prompt, block.content):
+        for phrase in markers:
+            assert rendered.count(phrase) == 1
+        for name in ("ask_user", "new_question_ids", "assessment_capacity", "mastery_override"):
+            assert f"`{name}`" in rendered
+
+
 def test_tool_surface_matches_chat_plus_the_mastery_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

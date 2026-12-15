@@ -1,4 +1,4 @@
-"""Exact outline preview differences, independent of model summaries."""
+"""Outline defaults, validation and exact preview differences."""
 
 from __future__ import annotations
 
@@ -6,7 +6,32 @@ import hashlib
 import json
 from typing import Any
 
-from deeptutor.learning.models import LearningModule, LearningProgress
+from pydantic import TypeAdapter, ValidationError
+
+from deeptutor.learning.models import (
+    DEFAULT_ASSESSMENT_CAPACITY,
+    AssessmentCapacity,
+    KnowledgeType,
+    LearningModule,
+    LearningProgress,
+)
+
+_CAPACITY = TypeAdapter(AssessmentCapacity)
+
+
+def validate_capacity(name: str, value: Any) -> int:
+    try:
+        return _CAPACITY.validate_python(value)
+    except ValidationError as exc:
+        raise ValueError(
+            f"Objective {name!r} needs an integer assessment_capacity from 1 to 5."
+        ) from exc
+
+
+def new_point_capacity(name: str, kind: KnowledgeType, value: Any = None) -> int | None:
+    """Choose a default only at creation. A missing value on older points is meaningful."""
+    capacity = DEFAULT_ASSESSMENT_CAPACITY if value is None else validate_capacity(name, value)
+    return capacity if kind in (KnowledgeType.MEMORY, KnowledgeType.PROCEDURE) else None
 
 
 def reorder_modules(modules: list[LearningModule], module_order: list[str]) -> list[LearningModule]:

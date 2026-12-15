@@ -203,13 +203,14 @@ async def test_build_append_keeps_existing(path_id):
 
 
 @pytest.mark.asyncio
-async def test_build_unknown_type_defaults_to_concept(path_id):
+async def test_build_unknown_type_defaults_to_memory(path_id):
     result = await MasteryBuildTool().execute(
         _mastery_path_id=path_id,
         modules=[{"name": "M", "knowledge_points": [{"name": "Thing", "type": "nonsense"}]}],
     )
     kp = json.loads(result.content)["map"]["modules"][0]["knowledge_points"][0]
-    assert kp["type"] == "concept"
+    assert kp["type"] == "memory"
+    assert kp["assessment_capacity"] == 3
 
 
 # ── status ───────────────────────────────────────────────────────────────────
@@ -258,7 +259,7 @@ async def test_quiz_then_grade_drives_memory_gate(path_id):
         result = json.loads((await grade.execute(_mastery_path_id=path_id, answer="4")).content)
         assert result["is_correct"] is True
         mastered = result["mastered"]
-    # 0.5 -> 0.8 -> 1.0 ≥ 0.9: mastered only after the third correct answer.
+    # A new point defaults to three independent answers.
     assert mastered is True
 
 
@@ -307,7 +308,8 @@ async def test_next_card_waits_until_the_graded_answer_got_feedback(path_id):
     )
     assert claims == []
     assert refused.success is False
-    assert "one or two sentences" in refused.content
+    assert "learner_style" in refused.content
+    assert "progress line" in refused.content
     assert posed_card(refused) is None
     retry = await quiz.execute(**question)
     assert retry.success is True
@@ -408,8 +410,7 @@ async def test_grade_on_a_qualitative_objective_sends_the_tutor_to_assess(path_i
 
 
 @pytest.mark.asyncio
-async def test_grade_below_a_quantitative_gate_still_asks_for_another_question(path_id):
-    """The quantitative branch is unchanged — there, more questions do clear it."""
+async def test_grade_below_a_quantitative_gate_reports_the_current_objective(path_id):
     await _build_basic(path_id)
     status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
     kp_id = status["next"]["knowledge_point_id"]
@@ -423,9 +424,12 @@ async def test_grade_below_a_quantitative_gate_still_asks_for_another_question(p
     payload = json.loads(
         (await MasteryGradeTool().execute(_mastery_path_id=path_id, answer="4")).content
     )
-    assert payload["mastered"] is False  # 0.5 is below the 0.9 gate
+    assert payload["mastered"] is False
     assert payload["gate"] == "quantitative"
-    assert "mastery_quiz" in payload["instruction"]
+    assert payload["assessment_capacity"] == 3
+    assert payload["mastery"] < payload["threshold"] == 0.9
+    assert "learner_style" in payload["instruction"]
+    assert "mastery_quiz" not in payload["instruction"]
     assert "mastery_assess" not in payload["instruction"]
 
 
@@ -1714,7 +1718,8 @@ async def test_assess_passes_concept(path_id):
     )
     assert result["mastered"] is True
     assert result["next"]["action"] == "complete"
-    assert "path is complete" in result["instruction"]
+    assert result["mastery"] == result["threshold"] == 1.0
+    assert result["assessment_capacity"] is None
     progress = LearningStore().load(path_id)
     assert progress is not None
     assert progress.repetition_states[concept_kp].review_count == 1
@@ -1740,8 +1745,7 @@ async def _build_two_concepts(path_id):
 
 
 @pytest.mark.asyncio
-async def test_assess_pass_tells_the_tutor_to_continue_with_next(path_id):
-    """A cleared concept gate says to go on, as mastery_grade does for cards (#2323)."""
+async def test_assess_pass_leaves_feedback_to_the_teaching_rules(path_id):
     first = await _build_two_concepts(path_id)
     result = json.loads(
         (
@@ -1755,11 +1759,12 @@ async def test_assess_pass_tells_the_tutor_to_continue_with_next(path_id):
     assert result["mastered"] is True
     assert result["next"]["knowledge_point_id"] != first
     assert result["next"]["action"] != "complete"
-    assert "continue with `next` in this same reply" in result["instruction"]
+    assert "learner_style" in result["instruction"]
+    assert result["threshold"] == 1.0
 
 
 @pytest.mark.asyncio
-async def test_assess_partial_tells_the_tutor_to_teach_the_gap_and_ask_again(path_id, monkeypatch):
+async def test_assess_partial_keeps_feedback_without_forcing_a_new_question(path_id, monkeypatch):
     from deeptutor.learning import semantic_assessment
 
     async def judge(_config, items):
@@ -1782,8 +1787,10 @@ async def test_assess_partial_tells_the_tutor_to_teach_the_gap_and_ask_again(pat
         ).content
     )
     assert result["final"] is True and result["mastered"] is False
-    assert "not cleared" in result["instruction"]
-    assert "mastery_assess" in result["instruction"]
+    assert result["feedback"] == "The use case is missing."
+    assert result["threshold"] == 1.0
+    assert "learner_style" in result["instruction"]
+    assert "next_step" not in result
 
 
 @pytest.mark.asyncio

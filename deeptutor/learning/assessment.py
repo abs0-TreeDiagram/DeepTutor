@@ -314,6 +314,7 @@ def _apply_linked_retention(
         return False
 
     from deeptutor.learning.models import LearningEvidence
+    from deeptutor.learning.overrides import with_confirmed_reviews
     from deeptutor.learning.policy import find_knowledge_point
     from deeptutor.learning.review_strategy import scheduler_for_progress
 
@@ -350,17 +351,18 @@ def _apply_linked_retention(
         prior_evidence = [
             item for item in progress.learning_evidence if item.knowledge_point_id == kp.id
         ]
+        prior_evidence = with_confirmed_reviews(progress, kp.id, prior_evidence)
         progress.learning_evidence.append(evidence)
         if any(item.timestamp > evidence.timestamp for item in prior_evidence):
-            # A saved event may be retried after a newer assessment. Rebuild
-            # this objective in evidence order instead of scheduling the old
-            # event as if it had just happened.
-            ordered = sorted(
-                [*prior_evidence, evidence],
-                key=lambda item: (item.timestamp, item.evidence_id),
-            )
+            # Repairs and strategy changes replay durable append order. The
+            # scheduler keeps the clock monotone for delayed submissions.
+            claim = progress.learner_mastery_overrides.get(kp.id)
+            initial = claim.prior_state if claim else None
             progress.repetition_states[kp.id] = scheduler.replay(
-                kp.type, ordered, desired_retention=progress.desired_retention
+                kp.type,
+                [*prior_evidence, evidence],
+                desired_retention=progress.desired_retention if initial is None else None,
+                initial_state=initial,
             )
         else:
             state = progress.repetition_states.get(kp.id) or scheduler.get_initial_state(

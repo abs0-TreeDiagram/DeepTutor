@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 
 import type { MapKnowledgePoint, MasteryTopic } from "@/lib/learning-api";
+import { ModuleEstimate, QuestionCount } from "./AssessmentCapacity";
 
 /** 6px dot on the rail: filled = mastered, ring = current, hollow = ahead. */
 function PointMark({
@@ -123,13 +124,14 @@ export function StudyOutline({
       <div className="mt-5 space-y-6">
         {topic.map.modules.map((module, index) => (
           <section key={module.id}>
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="w-[18px] shrink-0 text-[10.5px] font-medium tabular-nums text-[var(--muted-foreground)]/45">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <h2 className="min-w-0 text-[12.5px] font-semibold leading-5 text-[var(--foreground)]">
                 {module.name}
               </h2>
+              <ModuleEstimate points={module.knowledge_points} />
             </div>
 
             {/* The rail is the module's spine — one continuous hairline
@@ -161,7 +163,7 @@ export function StudyOutline({
                         />
                       </span>
                       <span
-                        className={`min-w-0 text-[12px] leading-[18px] transition-colors duration-500 ${
+                        className={`min-w-0 flex-1 break-words text-[12px] leading-[18px] transition-colors duration-500 ${
                           justMastered
                             ? "font-medium text-[var(--foreground)]"
                             : current
@@ -173,6 +175,7 @@ export function StudyOutline({
                       >
                         {point.name}
                       </span>
+                      <QuestionCount point={point} />
                     </div>
                   </li>
                 );

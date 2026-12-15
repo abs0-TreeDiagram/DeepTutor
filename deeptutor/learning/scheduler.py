@@ -531,7 +531,14 @@ class SpacedRepetitionScheduler:
         """
         desired = validate_desired_retention(desired_retention)
         moment = time.time() if now is None else now
-        for kp_id, state in progress.repetition_states.items():
+        # Keep imported states without review history usable after revocation.
+        states = list(progress.repetition_states.items())
+        states.extend(
+            (key, claim.prior_state)
+            for key, claim in progress.learner_mastery_overrides.items()
+            if claim.prior_state is not None
+        )
+        for kp_id, state in states:
             kp_type = progress.knowledge_types.get(kp_id, KnowledgeType.MEMORY)
             self.hydrate(state, kp_type)
             old_desired = validate_desired_retention(state.desired_retention)
@@ -571,6 +578,8 @@ class SpacedRepetitionScheduler:
         Strategy switches use this so an immediately projected queue matches
         what replaying the same durable evidence produces later.
         """
+        from deeptutor.learning.overrides import with_confirmed_reviews
+
         moment = time.time() if now is None else now
         desired = validate_desired_retention(progress.desired_retention)
         evidence_by_kp: dict[str, list[LearningEvidence]] = {}
@@ -579,18 +588,13 @@ class SpacedRepetitionScheduler:
 
         for kp_id in list(progress.repetition_states):
             knowledge_type = progress.knowledge_types.get(kp_id, KnowledgeType.MEMORY)
-            kp_evidence = evidence_by_kp.get(kp_id, [])
-            if kp_evidence:
-                progress.repetition_states[kp_id] = self.replay(
-                    knowledge_type,
-                    kp_evidence,
-                    now=moment,
-                    desired_retention=desired,
-                )
-            else:
+            kp_evidence = with_confirmed_reviews(progress, kp_id, evidence_by_kp.get(kp_id, []))
+            claim = progress.learner_mastery_overrides.get(kp_id)
+            initial = claim.prior_state if claim else None
+            if initial is not None or not kp_evidence:
                 # Legacy imports can have review history without durable evidence.
                 # A settings edit must not turn those reviews into a fresh item.
-                state = self.hydrate(progress.repetition_states[kp_id], knowledge_type)
+                state = self.hydrate(initial or progress.repetition_states[kp_id], knowledge_type)
                 # Only the strategy that set the old deadline can identify its round.
                 if state.scheduled_round is None:
                     state.scheduled_round = (
@@ -608,6 +612,14 @@ class SpacedRepetitionScheduler:
                     rounds = self._rounds(knowledge_type)
                     state.interval_index = _snap_interval_index(rounds, interval, len(rounds) - 1)
                 # Without any historical anchor, retain the stored due time.
+            if kp_evidence:
+                progress.repetition_states[kp_id] = self.replay(
+                    knowledge_type,
+                    kp_evidence,
+                    now=moment,
+                    desired_retention=desired if initial is None else None,
+                    initial_state=initial,
+                )
 
         progress.review_queue = self.build_review_queue(progress, now=moment)
 

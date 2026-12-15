@@ -10,13 +10,11 @@ from typing import TYPE_CHECKING, Any, Literal
 import uuid
 
 from deeptutor.learning.grading import classify_error, grade_answer
-from deeptutor.learning.mastery import compute_mastery
 from deeptutor.learning.models import (
     DeferredObjective,
     ErrorRecord,
     InteractionStatus,
     KnowledgePoint,
-    LearnerMasteryOverride,
     LearnerProfile,
     LearningEvidence,
     LearningModule,
@@ -26,6 +24,7 @@ from deeptutor.learning.models import (
     PendingOption,
     PendingQuestion,
     QuizAttempt,
+    RepetitionState,
     RetryAttempt,
     TopicMetadata,
     TopicSource,
@@ -36,6 +35,7 @@ from deeptutor.learning.objective_relations import (
     resolve_relation_refs,
     validate_objective_relations,
 )
+from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.learning.storage import LearningStore
 
 if TYPE_CHECKING:
@@ -372,6 +372,10 @@ class MasteryInteractionError(RuntimeError):
     """Base error for invalid durable question lifecycle transitions."""
 
 
+class PendingOverrideConflict(MasteryInteractionError):
+    """A learner confirmation would discard a pending answer or unrelated question."""
+
+
 _UNINSPECTED_VISUAL_REPAIR = (
     "This visual practice had no verified pixel inspection. Void it and pose a "
     "supported replacement; a challenge cannot create mastery evidence."
@@ -504,9 +508,12 @@ class LearningService:
         progress.review_queue = [
             t for t in progress.review_queue if t.knowledge_point_id in new_kp_ids
         ]
-        # Clear global stage failure records — different modules should not share failure counts
-        progress.stage_failure_counts = {}
-        progress.stage_failure_notes = {}
+        # Editing the question count keeps the same modules and objectives.
+        if {m.id for m in modules} != {m.id for m in progress.modules} or new_kp_ids != {
+            kp.id for m in progress.modules for kp in m.knowledge_points
+        }:
+            progress.stage_failure_counts = {}
+            progress.stage_failure_notes = {}
 
         # Set new modules
         progress.modules = list(modules)
@@ -589,9 +596,9 @@ class LearningService:
 
     def calculate_mastery(self, progress: LearningProgress, kp_id: str) -> float:
         """Mastery 0..1 for *kp_id* from its attempt history (policy in mastery.py)."""
-        from deeptutor.learning.policy import independent_outcomes
+        from deeptutor.learning.policy import current_score
 
-        return compute_mastery(independent_outcomes(progress, kp_id))
+        return current_score(progress, kp_id)
 
     def update_mastery(self, progress: LearningProgress, kp_id: str, level: float) -> None:
         progress.mastery_levels[kp_id] = level
@@ -673,12 +680,16 @@ class LearningService:
             for rec in progress.error_records
         )
         already_scheduled = knowledge_point_id in progress.repetition_states
+        from deeptutor.learning.policy import find_knowledge_point
+
+        kp, _, _ = find_knowledge_point(progress, knowledge_point_id)
         self.record_quiz_attempt(
             progress,
             QuizAttempt(
                 question_id=question_id,
                 knowledge_point_id=knowledge_point_id,
                 module_id=module_id,
+                assessment_capacity=kp.assessment_capacity if kp else None,
                 is_correct=is_correct,
                 result=verdict["result"] if verdict else ("correct" if is_correct else "incorrect"),
                 user_answer=user_answer,
@@ -733,7 +744,7 @@ class LearningService:
                 state = progress.repetition_states.get(
                     knowledge_point_id
                 ) or scheduler.get_initial_state(
-                    kp_type, desired_retention=progress.desired_retention
+                    kp_type, now=evidence.timestamp, desired_retention=progress.desired_retention
                 )
                 progress.repetition_states[knowledge_point_id] = state
                 scheduler.schedule_review(state, kp_type, evidence)
@@ -1912,6 +1923,9 @@ class LearningService:
                 module.order = index
                 for kp_index, kp in enumerate(module.knowledge_points):
                     kp.module_id = module.id
+                    kp.assessment_capacity = new_point_capacity(
+                        kp.name, kp.type, kp.assessment_capacity
+                    )
                     candidate = f"{module.id}_kp{kp_index}"
                     if candidate in reserved:
                         kp.id = _new_objective_id(module.id, reserved)
@@ -1976,6 +1990,20 @@ class LearningService:
                     applied_modules,
                     identity_mode=identity_mode,
                 )
+            # A rebuilt map can keep an existing objective under a different module.
+            # Resolve defaults only after matching IDs. Older points may have no capacity.
+            previous = {
+                kp.id: kp for module in tx.progress.modules for kp in module.knowledge_points
+            }
+            for module in applied_modules:
+                for point in module.knowledge_points:
+                    old = previous.get(point.id)
+                    if old is None:
+                        point.assessment_capacity = new_point_capacity(
+                            point.name, point.type, point.assessment_capacity
+                        )
+                    elif point.assessment_capacity is None or identity_mode == "semantic":
+                        point.assessment_capacity = old.assessment_capacity
             sources = tx.topic_sources() if topic_sources is None else topic_sources
             self._resolve_final_relations(
                 applied_modules,
@@ -2415,34 +2443,103 @@ class LearningService:
         mastered: bool,
         note: str = "",
     ) -> LearningProgress:
-        """Set or clear an explicit learner claim without changing evidence."""
+        """Web and tutor confirmations share the same transaction."""
+        progress, _ = self.set_learner_mastery_overrides(
+            book_id, [kp_id], mastered=mastered, note=note
+        )
+        return progress
+
+    @staticmethod
+    def _close_unanswered_targets(tx, targets: set[str]) -> None:
+        active = tx.active_interaction()
+        pending = tx.progress.pending_question
+        if active and pending and active.interaction_id != pending.question_id:
+            raise PendingOverrideConflict("Refresh the path before changing the active question.")
+        card = active.question if active else pending
+        if not card:
+            return
+        graded = {
+            row["question_id"]
+            for row in (active.result.get("results", []) if active else [])
+            if row.get("final", True)
+        }
+        remaining = {
+            q.knowledge_point_id for q in card.questions or [card] if q.question_id not in graded
+        }
+        if not remaining.intersection(targets):
+            return
+        if active and (
+            active.status == InteractionStatus.ANSWERED
+            or active.user_answer
+            or set(active.answers) - graded
+        ):
+            raise PendingOverrideConflict("Grade the submitted answer before confirming mastery.")
+        if remaining - targets:
+            raise PendingOverrideConflict(
+                "Finish the other pending objectives in this group before confirming mastery."
+            )
+        tx.progress.pending_question = None
+        tx.abandon_active_interactions()
+
+    def set_learner_mastery_overrides(
+        self,
+        book_id: str,
+        kp_ids: list[str],
+        *,
+        mastered: bool,
+        note: str = "",
+        expected_revision: int | None = None,
+        session_id: str = "",
+        turn_id: str = "",
+    ) -> tuple[LearningProgress, dict]:
+        from deeptutor.learning.overrides import confirm
+        from deeptutor.learning.policy import is_mastered
+        from deeptutor.learning.review_strategy import scheduler_for_progress
+        from deeptutor.learning.storage import LearningConflictError
+
+        targets = sorted(set(kp_ids))
+        if not targets:
+            raise MasteryInteractionError("Select at least one objective.")
+        event_type = "mastery.overridden" if mastered else "mastery.override_cleared"
 
         def update(tx):
-            from deeptutor.learning.policy import find_knowledge_point
-
-            kp, _, _ = find_knowledge_point(tx.progress, kp_id)
-            if kp is None:
-                raise MasteryInteractionError(f"Unknown objective {kp_id!r}")
+            progress = tx.progress
+            if turn_id and tx.override_committed(
+                event_type, targets, session_id=session_id, turn_id=turn_id
+            ):
+                return {"changed_ids": [], "replayed": True}
+            if expected_revision is not None and expected_revision != tx.base_revision:
+                raise LearningConflictError(book_id, expected_revision, tx.base_revision)
+            points = {kp.id: kp for m in progress.modules for kp in m.knowledge_points}
+            for key in targets:
+                if key not in points:
+                    raise MasteryInteractionError(f"Unknown objective {key!r}")
+            claims = progress.learner_mastery_overrides
             if mastered:
-                tx.progress.learner_mastery_overrides[kp_id] = LearnerMasteryOverride(
-                    knowledge_point_id=kp_id,
-                    note=str(note or "").strip()[:500],
-                )
-                tx.progress.deferred_objectives.pop(kp_id, None)
-                event_type = "mastery.overridden"
+                changed = [key for key in targets if not is_mastered(progress, points[key])]
             else:
-                if kp_id not in tx.progress.learner_mastery_overrides:
-                    return
-                tx.progress.learner_mastery_overrides.pop(kp_id, None)
-                event_type = "mastery.override_cleared"
-            tx.touch()
-            tx.emit(
-                event_type,
-                {"knowledge_point_id": kp_id, "mastered": bool(mastered)},
-            )
+                changed = [key for key in targets if key in claims]
+            if not changed:
+                return {"changed_ids": [], "replayed": False}
+            scheduler = scheduler_for_progress(progress)
+            now = time.time()
+            if mastered:
+                self._close_unanswered_targets(tx, set(changed))
+                for key in changed:
+                    confirm(progress, points[key], scheduler, now=now, note=note)
+            else:
+                for key in changed:
+                    claim = claims.pop(key)
+                    if claim.simulated_correct:
+                        self._replay_reviews(progress, key, scheduler, prior_state=claim.prior_state)
+            progress.review_queue = scheduler.build_review_queue(progress, now=now)
+            payload = {"mastered": mastered, "requested_ids": targets, "changed_ids": changed}
+            if len(changed) == 1:
+                payload["knowledge_point_id"] = changed[0]
+            tx.emit(event_type, payload, session_id=session_id, turn_id=turn_id)
+            return {"changed_ids": changed, "replayed": False}
 
-        progress, _ = self._store.mutate(book_id, update)
-        return progress
+        return self._store.mutate(book_id, update)
 
     def _recompute_objective_state(
         self,
@@ -2453,8 +2550,20 @@ class LearningService:
         if not kp_id:
             return
         self.update_mastery(progress, kp_id, self.calculate_mastery(progress, kp_id))
-        if scheduler is None:
-            return
+        if scheduler is not None:
+            self._replay_reviews(progress, kp_id, scheduler)
+            progress.review_queue = scheduler.build_review_queue(progress)
+
+    @staticmethod
+    def _replay_reviews(
+        progress: LearningProgress,
+        kp_id: str,
+        scheduler: SpacedRepetitionScheduler,
+        *,
+        prior_state: RepetitionState | None = None,
+    ) -> None:
+        from deeptutor.learning.overrides import with_confirmed_reviews
+
         kp_type = progress.knowledge_types.get(kp_id)
         attempts = [
             attempt
@@ -2464,19 +2573,11 @@ class LearningService:
         events = [
             event for event in progress.learning_evidence if event.knowledge_point_id == kp_id
         ]
-        if kp_type is None or (not attempts and not events):
-            progress.repetition_states.pop(kp_id, None)
-        elif events:
-            progress.repetition_states[kp_id] = scheduler.replay(
-                kp_type,
-                # Live transitions follow durable append order. A linked
-                # assessment can arrive after a newer one with an older source
-                # timestamp; sorting it here would make repair diverge (#1541).
-                events,
-                desired_retention=progress.desired_retention,
-            )
-        else:
-            synthesized = [
+        claim = progress.learner_mastery_overrides.get(kp_id)
+        if claim:
+            prior_state = claim.prior_state
+        if not events and prior_state is None:
+            events = [
                 LearningEvidence(
                     question_id=attempt.question_id,
                     knowledge_point_id=kp_id,
@@ -2491,10 +2592,17 @@ class LearningService:
                     start=1,
                 )
             ]
+        # Preserve durable append order for delayed linked assessments (#1541).
+        events = with_confirmed_reviews(progress, kp_id, events)
+        if kp_type is None or (not events and prior_state is None):
+            progress.repetition_states.pop(kp_id, None)
+        else:
             progress.repetition_states[kp_id] = scheduler.replay(
-                kp_type, synthesized, desired_retention=progress.desired_retention
+                kp_type,
+                events,
+                desired_retention=progress.desired_retention if prior_state is None else None,
+                initial_state=prior_state,
             )
-        progress.review_queue = scheduler.build_review_queue(progress)
 
     def repair_question(
         self,
@@ -2660,6 +2768,9 @@ class LearningService:
                         "reason": note,
                     }
                     tx.put_interaction(interaction)
+                from deeptutor.learning.overrides import before_removing_evidence
+
+                before_removing_evidence(tx.progress, set(evidence_matches))
                 tx.progress.learning_evidence = [
                     event
                     for index, event in enumerate(tx.progress.learning_evidence)
@@ -3197,10 +3308,10 @@ class LearningService:
                 if progress is None:
                     continue
                 # Only count KPs from current modules (exclude stale IDs)
-                current_kp_ids = {kp.id for m in progress.modules for kp in m.knowledge_points}
-                total_kps = len(current_kp_ids)
+                points = {kp.id: kp for m in progress.modules for kp in m.knowledge_points}
+                total_kps = len(points)
                 total_mastery = sum(
-                    progress.mastery_levels.get(kp_id, 0) for kp_id in current_kp_ids
+                    policy.display_mastery(progress, kp) for kp in points.values()
                 )
                 summaries.append(
                     {

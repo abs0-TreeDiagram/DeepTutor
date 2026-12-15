@@ -305,7 +305,7 @@ async def test_a_fresh_question_after_a_partial_is_independent_evidence(path_id)
     assert graded["result"]["independent"] is True
     progress = _load(path_id)
     assert [attempt.independent for attempt in progress.quiz_attempts] == [True, True]
-    assert progress.mastery_levels[kp_id] == pytest.approx(compute_mastery([0.5, 1.0]))
+    assert progress.mastery_levels[kp_id] == pytest.approx(compute_mastery([0.5, 1.0], capacity=3))
 
 
 @pytest.mark.asyncio

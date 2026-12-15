@@ -6,7 +6,7 @@ import type { ModuleInit, TopicDraft } from "@/lib/learning-api";
 import { randomUuid } from "@/lib/random-uuid";
 import { useTranslation } from "react-i18next";
 
-import type { Translate } from "./format";
+import { QuestionCount } from "./AssessmentCapacity";
 import {
   moveRouteModule,
   moveRouteWaypoint,
@@ -17,6 +17,8 @@ import {
 function draftId(kind: "region" | "waypoint"): string {
   return `draft_${kind}_${randomUuid()}`;
 }
+
+const DEFAULT_CAPACITY = 3;
 
 /**
  * Regions an outline may hold when the server has not said otherwise.
@@ -43,6 +45,13 @@ export function RouteDraftEditor({
   moduleLimit?: number;
 }) {
   const { t } = useTranslation();
+  const newPoint = (moduleId: string) => ({
+    id: draftId("waypoint"),
+    name: t("New knowledge point"),
+    type: "memory",
+    assessment_capacity: DEFAULT_CAPACITY,
+    module_id: moduleId,
+  });
   const issues = routeDraftIssues(draft);
   const cap = Math.min(
     MAX_MODULE_LIMIT,
@@ -71,14 +80,7 @@ export function RouteDraftEditor({
           id: moduleId,
           name: t("New module {{n}}", { n: index + 1 }),
           order: index,
-          knowledge_points: [
-            {
-              id: draftId("waypoint"),
-              name: t("New knowledge point"),
-              type: "concept",
-              module_id: moduleId,
-            },
-          ],
+          knowledge_points: [newPoint(moduleId)],
         },
       ]),
     });
@@ -229,6 +231,7 @@ export function RouteDraftEditor({
                         maxLength={200}
                         className="h-8 min-w-[12rem] flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs outline-none hover:border-[var(--border)] focus:border-[var(--ring)] aria-[invalid=true]:border-red-500/50"
                       />
+                      <QuestionCount point={point} />
                       <select
                         aria-label={t("Type for “{{name}}”", {
                           name: point.name || pointIndex + 1,
@@ -236,9 +239,16 @@ export function RouteDraftEditor({
                         value={point.type}
                         onChange={(event) => {
                           const knowledgePoints = [...module.knowledge_points];
+                          const type = event.target.value;
                           knowledgePoints[pointIndex] = {
                             ...point,
-                            type: event.target.value,
+                            type,
+                            assessment_capacity:
+                              type === "concept" || type === "design"
+                                ? null
+                                : point.type === "concept" || point.type === "design"
+                                  ? DEFAULT_CAPACITY
+                                  : point.assessment_capacity,
                           };
                           updateModule(moduleIndex, {
                             ...module,
@@ -310,12 +320,7 @@ export function RouteDraftEditor({
                       ...module,
                       knowledge_points: [
                         ...module.knowledge_points,
-                        {
-                          id: draftId("waypoint"),
-                          name: t("New knowledge point"),
-                          type: "concept",
-                          module_id: module.id,
-                        },
+                        newPoint(module.id),
                       ],
                     })
                   }

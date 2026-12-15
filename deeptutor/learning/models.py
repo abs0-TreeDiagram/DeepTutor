@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 import re
 import time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
@@ -78,6 +78,10 @@ class LearningStage(str, Enum):
         return cls(mapped) if mapped else None
 
 
+AssessmentCapacity = Annotated[StrictInt, Field(ge=1, le=5)]
+DEFAULT_ASSESSMENT_CAPACITY = 3
+
+
 class KnowledgePoint(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -85,6 +89,8 @@ class KnowledgePoint(BaseModel):
     name: str
     type: KnowledgeType
     module_id: str
+    # Missing on existing paths. Apply defaults at creation, never on load.
+    assessment_capacity: AssessmentCapacity | None = None
     # Required objectives, not a presentation order. Empty on legacy paths.
     prerequisite_ids: list[str] = Field(default_factory=list)
     # Selected non-goal sources that justify this objective. They are curriculum
@@ -127,6 +133,8 @@ class QuizAttempt(BaseModel):
     knowledge_point_id: str
     module_id: str = ""
     is_correct: bool
+    # Changing an outline must not alter the scoring rules for earlier attempts.
+    assessment_capacity: AssessmentCapacity | None = None
     result: Literal["correct", "partial", "incorrect"] | None = None
     user_answer: Any = None
     error_type: ErrorType | None = None
@@ -617,6 +625,15 @@ class LearnerMasteryOverride(BaseModel):
     knowledge_point_id: str
     note: str = ""
     created_at: float = Field(default_factory=time.time)
+    # None identifies old routing-only claims. Keep simulated reviews out of
+    # quiz history and the evidence table used by the calendar.
+    simulated_correct: int | None = Field(default=None, ge=0, le=5)
+    assessment_capacity: AssessmentCapacity | None = None
+    after_attempt_id: str = ""
+    after_attempt_occurrence: int = Field(default=1, ge=1)
+    after_evidence_id: str = ""
+    # Some legacy imports have scheduling state but no replayable history.
+    prior_state: RepetitionState | None = None
 
 
 class DeferredObjective(BaseModel):
@@ -820,6 +837,8 @@ class LearningProgress(BaseModel):
 
 
 __all__ = [
+    "AssessmentCapacity",
+    "DEFAULT_ASSESSMENT_CAPACITY",
     "LearnerProfile",
     "KnowledgeType",
     "ErrorType",

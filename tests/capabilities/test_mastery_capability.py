@@ -480,6 +480,7 @@ def test_silent_quiz_after_a_grade_is_sent_back_once():
 
     _grade_round(capability, context)
     assert _quiz_round(capability, context) is True
+    assert capability.finish_instruction(context, "讲解此题还是继续下一题？") is None
     assert _quiz_round(capability, context) is False
 
 
@@ -572,6 +573,10 @@ def test_seed_hands_the_tutor_a_ruling_it_did_not_have_to_make():
     context.metadata["mastery_card_grade"] = {
         "is_correct": True,
         "mastered": False,
+        "mastery": 0.667,
+        "threshold": 0.9,
+        "assessment_capacity": 3,
+        "next": {"threshold": 1.0},
         "result": {"question_id": "q-1", "learner_answer": "C", "explanation": "why"},
     }
 
@@ -580,11 +585,41 @@ def test_seed_hands_the_tutor_a_ruling_it_did_not_have_to_make():
     assert "already graded" in seed
     assert "correct" in seed
     assert "do not call mastery_grade" in seed
-    assert "mastery_quiz" in seed
+    assert '"mastery": 0.667' in seed and '"threshold": 0.9' in seed
+    assert '"assessment_capacity": 3' in seed
+    assert "mastery_quiz" not in seed
 
 
 def test_seed_is_silent_when_the_turn_graded_nothing():
     assert MasteryLoopCapability().pre_loop_seed(_context()) == ""
+
+
+def test_override_receives_the_current_request_and_runtime_identity():
+    context = _context()
+    context.user_message = "把这两个知识点标记为已掌握。"
+    bound = MasteryLoopCapability().augment_kwargs(
+        "mastery_override",
+        {"_learner_message": "other", "_mastery_path_id": "other", "_turn_id": "other"},
+        context,
+    )
+    assert bound["_learner_message"] == context.user_message
+    assert bound["_mastery_path_id"] == "path-1"
+    assert bound["_session_id"] == "session-1"
+    assert bound["_turn_id"] == "turn-2"
+
+
+def test_incorrect_mastered_review_can_end_with_a_choice_after_early_card_grading():
+    context = _context()
+    context.metadata["mastery_card_grade"] = {
+        "mastered": True,
+        "result": {"is_correct": False, "result": "incorrect"},
+    }
+    capability = MasteryLoopCapability()
+    seed = capability.pre_loop_seed(context)
+    assert "incorrect" in seed and '"mastered": true' in seed
+    assert "continue with" not in seed and "mastery_quiz" not in seed
+    assert _quiz_round(capability, context) is True
+    assert capability.finish_instruction(context, "讲解此题还是继续下一题？") is None
 
 
 def test_seed_tells_the_tutor_the_declined_question_is_already_gone():

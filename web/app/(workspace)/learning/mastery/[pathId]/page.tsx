@@ -235,7 +235,7 @@ export default function MasteryTopicPage() {
         ? { ...previous, map: result.map, path_revision: result.path_revision }
         : previous,
     );
-    await loadTopic();
+    await refresh();
   };
 
   /**
@@ -380,7 +380,7 @@ export default function MasteryTopicPage() {
 
   const startBoardTutoring = (knowledgePointName: string) => {
     setPendingPrompt(
-      `Please tutor me on: ${knowledgePointName}. Start with a quick check of what I already know, then guide me step by step.`,
+      t("mastery.studyPoint", { name: knowledgePointName }),
       "mastery_path",
     );
     router.push(masterySessionsRoute(pathId));

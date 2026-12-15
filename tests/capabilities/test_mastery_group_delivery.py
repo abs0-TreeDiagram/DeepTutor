@@ -165,6 +165,8 @@ async def test_tool_resumes_without_constructing_throwaway_question(service, mon
     assert card["question_id"] == "parent"
     receipt = result.metadata["mastery_grade"]
     assert receipt["replayed"] and not receipt["complete"]
+    assert receipt["new_question_ids"] == []
+    assert receipt["result"]["results"][0]["threshold"] == 0.9
     assert receipt["remaining_question_ids"] == ["two"]
     assert receipt["result"]["results"][0]["learner_answer"] == "answer"
     assert ended == [True]

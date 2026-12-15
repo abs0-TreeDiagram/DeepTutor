@@ -22,11 +22,13 @@ function topicDraft(topic: MasteryTopic): TopicDraft {
       (module): ModuleInit => ({
         id: module.id,
         name: module.name,
+        objective: module.objective,
         order: module.order,
         knowledge_points: module.knowledge_points.map((point) => ({
           id: point.id,
           name: point.name,
           type: point.type,
+          assessment_capacity: point.assessment_capacity,
           module_id: module.id,
           prerequisite_ids: point.prerequisite_ids,
           topic_source_ids: point.topic_source_ids,

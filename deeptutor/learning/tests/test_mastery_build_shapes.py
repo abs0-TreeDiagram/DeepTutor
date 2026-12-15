@@ -9,6 +9,8 @@ error the learner could see.
 
 from __future__ import annotations
 
+import pytest
+
 from deeptutor.capabilities.mastery.tools import _parse_modules
 
 
@@ -112,7 +114,42 @@ def test_unreadable_input_explains_the_expected_shape() -> None:
     modules, error = _parse_modules([], "p1", 0)
     assert modules == []
     assert error is not None
-    assert "knowledge_points" in error and "memory|procedure|concept|design" in error
+    assert "knowledge_points" in error and "memory|procedure" in error
+    assert "assessment_capacity" in error
+
+
+def test_build_capacities_and_legacy_types() -> None:
+    modules, error = _parse_modules(
+        [
+            {"name": "Recall"},
+            {"name": "Calculation", "type": "procedure", "assessment_capacity": 4},
+            {"name": "Legacy", "type": "concept"},
+        ],
+        "p1",
+        0,
+    )
+    assert error is None
+    assert [(kp.type.value, kp.assessment_capacity) for kp in modules[0].knowledge_points] == [
+        ("memory", 3),
+        ("procedure", 4),
+        ("concept", None),
+    ]
+
+
+@pytest.mark.parametrize("value", [0, 6, "2", False, 2.0])
+def test_build_rejects_invalid_capacity_with_point_name(value) -> None:
+    modules, error = _parse_modules(
+        [
+            {
+                "name": "Arithmetic",
+                "knowledge_points": [{"name": "Sums", "assessment_capacity": value}],
+            }
+        ],
+        "p1",
+        0,
+    )
+    assert not modules
+    assert "Sums" in error and "assessment_capacity" in error
 
 
 def test_modules_without_any_readable_objective_are_rejected() -> None:

@@ -19,7 +19,7 @@ function draft(): TopicDraft {
         order: 0,
         knowledge_points: [
           { id: "kp1", name: "One", type: "concept", module_id: "m1" },
-          { id: "kp2", name: "Two", type: "procedure", module_id: "m1" },
+          { id: "kp2", name: "Two", type: "procedure", module_id: "m1", assessment_capacity: 5 },
         ],
       },
       {
@@ -27,7 +27,7 @@ function draft(): TopicDraft {
         name: "Second",
         order: 1,
         knowledge_points: [
-          { id: "kp3", name: "Three", type: "memory", module_id: "m2" },
+          { id: "kp3", name: "Three", type: "memory", module_id: "m2", assessment_capacity: null },
         ],
       },
     ],
@@ -45,6 +45,12 @@ test("route reorder carries stable ids while normalizing positional fields", () 
   );
 
   const reorderedWaypoints = moveRouteWaypoint(draft(), 0, 1, 0);
+  assert.equal(reorderedModules.modules[0].knowledge_points[0].assessment_capacity, null);
+  assert.equal(reorderedModules.modules[1].knowledge_points[1].assessment_capacity, 5);
+  assert.deepEqual(
+    reorderedWaypoints.modules[0].knowledge_points.map((point) => point.assessment_capacity),
+    [5, undefined],
+  );
   assert.deepEqual(
     reorderedWaypoints.modules[0].knowledge_points.map((point) => point.id),
     ["kp2", "kp1"],

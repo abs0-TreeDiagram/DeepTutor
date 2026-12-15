@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ObjectiveReport } from "@/lib/learning-api";
 
-import { formatAbsolute, formatRelative, type Translate } from "./format";
+import { formatAbsolute, formatRelative } from "./format";
 
 /**
  * The evidence behind one objective.
@@ -30,6 +30,12 @@ export function ObjectiveDetail({
   return (
     <div className="mt-1 mb-2 ml-5 space-y-3 border-l border-[var(--border)] pl-3">
       <GateBar report={report} />
+
+      {!qualitative && report.assessment_capacity != null && (
+        <Row label={t("mastery.minimumAttempts")}>
+          {report.assessment_capacity}
+        </Row>
+      )}
 
       {report.review && (
         <Row label={t("Spaced review")}>
@@ -179,11 +185,6 @@ function GateBar({ report }: { report: ObjectiveReport }) {
       : 0
     : Math.round(report.mastery * 100);
   const thresholdPct = Math.round(report.threshold * 100);
-  const perfectButBelowGate =
-    report.gate === "quantitative" &&
-    report.attempts.length > 0 &&
-    report.correct_count === report.attempts.length &&
-    report.mastery < report.threshold;
   return (
     <div>
       <div className="flex items-baseline justify-between text-xs">
@@ -214,14 +215,6 @@ function GateBar({ report }: { report: ObjectiveReport }) {
           />
         )}
       </div>
-      {perfectButBelowGate && (
-        <p className="mt-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
-          {t(
-            "Even with {{correct}}/{{total}} correct so far, mastery also weighs evidence volume, difficulty, and recent consistency. One more discriminating practice can raise it further.",
-            { correct: report.correct_count, total: report.attempts.length },
-          )}
-        </p>
-      )}
       {qualitative && !report.mastered && report.attempts.length > 0 && (
         <p className="mt-1.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
           {t(

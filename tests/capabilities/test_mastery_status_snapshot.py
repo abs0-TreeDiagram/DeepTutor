@@ -203,9 +203,13 @@ def test_snapshot_keeps_guidance_that_is_specific_to_this_card():
     from deeptutor.capabilities.mastery.snapshot import compact_status
 
     full = _full_status()
+    full["next"]["assessment_capacity"] = 2
+    full["map"]["modules"][0]["knowledge_points"][0]["assessment_capacity"] = 2
     full["pending_interaction"]["instruction"] = "This pending card belongs to an earlier one."
     full["learner_profile"]["teaching_focus"]["observations"] = [{"key": "k", "text": "Lost"}]
     brief = compact_status(full)
+    assert brief["next"]["assessment_capacity"] == 2
+    assert brief["map"]["modules"][0]["knowledge_points"][0]["assessment_capacity"] == 2
     assert brief["pending_interaction"]["instruction"] == full["pending_interaction"]["instruction"]
     assert brief["learner_profile"]["teaching_focus"] == {
         "knowledge_point_id": "kp0",
