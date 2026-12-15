@@ -20,7 +20,7 @@
 | 1 | 阅读器：去掉 agent 操控页面跳转 | — | 已结案：现有开关即可满足，无需改代码 |
 | 2 | AI 生成时强制锁定在最新位置，无法从头阅读 | — | 已结案：核实为 v1.7.4 行为，当前版本已变，无需改动 |
 | 3 | 精通之路 Profile / Preference 机制 | — | 调查完成，设计已讲解；等待用户提出改造方向 |
-| 4 | 取消精通之路复习到期时打开新会话自动发送复习文案 | 是（前端改动） | 已调查并记录；取消方式与范围待用户确认 |
+| 4 | 取消精通之路复习到期时打开新会话自动发送复习文案 | 是（前端改动） | 触发入口已确认（学习看板到期卡片）；取消方式与其余入口范围待用户确认 |
 
 ---
 
@@ -115,12 +115,20 @@
 
 **链路**（全部在前端，后端不参与发送）
 
-写入点，即把复习开场文案存进待发送槽位的地方，槽位键为 `mastery_opening:<复习会话路由>`：
+写入点，即把开场文案存进待发送槽位的地方，槽位键为 `mastery_opening:<会话路由>`：
 
-1. `web/app/(workspace)/learning/mastery/[pathId]/page.tsx:389-398`：`ReviewTrail` 的「开始复习」按钮。
-2. 同一文件 `:590-602`：页面顶部的「下一步」入口，当 `topic.next.action === "review"`（即复习到期）时写入。
-3. `web/components/space/learning/TopicAtlas.tsx:89-99`：到期复习卡片，取前 5 条 `review.due` 的知识点名。
-4. `web/components/learning/LearningDashboard.tsx:88` 与 `web/features/ui-layout/classic/ClassicLearningDashboard.tsx:130`：学习看板上的到期复习入口。
+| # | 位置 | 入口 | 模式 | 是否自动发送 |
+|---|---|---|---|---|
+| 1 | `web/components/learning/LearningDashboard.tsx:88` | 学习看板「该做的事」到期复习卡片（现代布局） | review | 是 |
+| 2 | `web/features/ui-layout/classic/ClassicLearningDashboard.tsx:130` | 同上（经典布局） | review | 是 |
+| 3 | `web/components/space/learning/TopicAtlas.tsx:90` | 精通之路总览页到期横幅「开始复习：<名称>」 | review | 是 |
+| 4 | `web/app/(workspace)/learning/mastery/[pathId]/page.tsx:390` | 复习计划里的「开始复习」（`startReview`） | review | 是 |
+| 5 | 同一文件 `:593` | 页面顶部「下一步」，当 `topic.next.action === "review"` | review | 是 |
+| 6 | 同一文件 `:640` | 「Design the outline with the tutor」 | outline | 是 |
+| 7 | `web/app/(workspace)/learning/mastery/page.tsx:85` | 新建目标后直接进入大纲会话 | outline | 是 |
+| 8 | 同一文件 `:382` | 看板上的「辅导我这个知识点」（`startBoardTutoring`） | — | 否，槽位为 `mastery_path`，由 `MasteryStudy.tsx:388-398` 取出后填进输入框 |
+
+`web/components/chat/home/MasteryHandoffCard.tsx:117` 同第 8 行，走 `mastery_path` 槽位，只预填不发送。
 
 文案由 `web/lib/mastery-mode.ts:96-114` 的 `masteryOpeningMessage()` 生成：有点名时为「Let's review what is due today: {{items}}.」，无点名时为「Let's review what I have already learned.」。
 
@@ -138,24 +146,27 @@
 
 用户点名的两个入口，核对结果如下。
 
-入口一（用户确认）：学习看板「需要关注」里的到期复习卡片，点击后跳入复习会话并自动发送。位置 `LearningDashboard.tsx:78-99` 与 `ClassicLearningDashboard.tsx:120-141`，两套布局各一处。这是本次要取消的主要目标。
+入口一（用户确认）：学习看板「该做的事」里的到期复习卡片，点击后跳入复习会话并自动发送。位置 `LearningDashboard.tsx:78-99` 与 `ClassicLearningDashboard.tsx:120-141`，两套布局各一处。这是本次要取消的主要目标。
 
-入口二：精通之路详情页「精通会话」面板的「从新视角开启会话」。位置 `web/components/space/learning/SessionCamp.tsx:137-144`，调用 `openStudy()` 跳到 `masterySessionsRoute(pathId)`，不带模式参数，因此 `requestedMode` 归一化为 `study`（`sessions/page.tsx`），新建会话时写入 `masterySessionMode: requestedMode`（`ChatStateAdapter.tsx:773-775`）。study 模式的开场文案为空（`mastery-mode.ts:114`），所以**当前版本这个入口不会自动发送**，用户目前也复现不出来。
+入口二：精通之路详情页「精通会话」面板的「从新视角开启会话」。位置 `web/components/space/learning/SessionCamp.tsx:137-144`，调用 `openStudy()` 跳到 `masterySessionsRoute(pathId)`，不带模式参数，因此 `requestedMode` 归一化为 `study`（`sessions/page.tsx`），新建会话时写入 `masterySessionMode: requestedMode`（`ChatStateAdapter.tsx:773-775`）。study 模式的开场文案为空（`mastery-mode.ts:114`），所以**当前版本这个入口不会自动发送**。
 
 旧版本会。v1.7.4 的待发送槽位是单一全局键 `mastery_opening`（`MASTERY_OPENING_SCOPE`），任何入口写入的复习文案会被随后打开的任意精通会话取走并发送。v1.7.7 的提交 `495d0d2af`（#3229）把槽位改为按路径与模式隔离（`masteryOpeningScope`），串号消失。`SessionCamp.tsx` 自 v1.7.4 起没有改动。
 
-**入口二的偶发意外发送（暂存观察）**
+**触发入口最终确认（2026-12-15 16:28）**
 
-用户报告在升级到 1.7.7 之后仍遇到过一次意外发送，目前无法复现。源码里存在一条可能的路径，值得下次复现时核对：
+用户再次遇到自动发送，并更正了此前的记忆：触发点就是学习看板「该做的事」里的到期复习卡片，不是「从新视角开启会话」。截图显示的是经典布局（通用工作区 + 左侧对话栏），对应 `ClassicLearningDashboard.tsx:130`；现代布局的同一处在 `LearningDashboard.tsx:88`。
 
-`useMasteryStudySession.ts:327-328` 的会话模式取自 `state.masterySessionMode || requestedMode`。草稿路由的 `sessionLoading` 可以经由 `isMasteryDraftSessionReady` 变为假（`mastery-study-route.ts:11-31`），而该判定只检查会话 id 与路径，不检查模式。若此时 `state.masterySessionMode` 仍残留上一段会话的 `review`，`sessionMode` 会算成 review，`useMasteryOpening` 随即按复习模式取槽位，槽位为空时还会回落到兜底文案并发送。
+旁证：左侧「学习记录」里多条会话标题为「我们来复习今天到期…」与「我们先复习今天到期的这几项：…」，与 `masteryOpeningMessage("review", …)` 的中文文案（`web/locales/zh/app.json:3623`「我们来复习今天到期的这几项：{{items}}。」）一致，说明这些会话都是由到期入口自动发出的。
 
-下次遇到时，用发出的文案即可区分来源：
+因此入口二排除，此前记录的「偶发意外发送」假设（`useMasteryStudySession.ts:327-328` 模式残留）作废，不再需要观察。
 
-- 「我们来复习一下我已经学过的内容。」对应兜底回落，说明模式被算成了 review。
-- 「我们来复习今天到期的这几项：X。」对应残留槽位，说明先前有入口写过文案但未被消费。
+截图左下角的 `localhost:3782/learning/practice?dt_workspace=` 是鼠标悬停时的链接预览，不是触发点；已核实 `web/app/(workspace)/learning/practice/` 不写任何待发送槽位。
 
-同时记录当时的操作顺序（是否先点过到期复习入口、是否中途返回），以便定位。
+**实施要点**
+
+只删除到期卡片的 `onClick` 写入并不够。卡片仍跳到 review 模式会话，`useMasteryOpening.ts:40-42` 在槽位为空时会回落到 `masteryOpeningMessage(sessionMode, t)`，于是自动发出兜底文案「我们来复习一下我已经学过的内容。」。因此 review 模式的自动开场必须整体关闭：槽位写入与兜底回落要一起处理。
+
+若采用「保留文案、改为填入输入框」，可复用现成的预填通道：`MasteryStudy.tsx:388-398` 已在消费 `mastery_path` 槽位并通过 `prefillInputRef` 填入输入框。
 
 **可选的取消方式（待确认）**
 
@@ -166,9 +177,9 @@ B. 完全不产生文案：复习会话打开即空会话，用户自行输入�
 **待确认**
 
 1. 采用 A 还是 B。
-2. 范围：本次确认要取消的是学习看板的到期复习卡片（两套布局各一处）。其余写入点（精通之路总览页的到期横幅按钮、详情页顶部「下一步」、复习计划的「开始复习」）是否一并取消。
-3. 是否连 outline 模式的自动发送一并取消。
-4. 入口二的偶发发送暂存观察，等用户再次遇到时按上面的判别方法定位。
+2. 范围：已确认要取消的是学习看板的到期复习卡片（两套布局各一处）。其余 review 写入点（精通之路总览页到期横幅按钮、详情页顶部「下一步」、复习计划的「开始复习」）是否一并取消。由于 review 模式的兜底回落会统一发送，是否取消全部 review 入口比逐个取消更彻底。
+3. 是否连 outline 模式的自动发送一并取消（写入点 6、7）。
+4. 取消后，到期复习的入口按钮是否需要相应调整文案或提示。
 
 **实施影响**：改动位于 `web/`，需重建前端并重启服务，约 5–10 分钟不可用；`web/tests/mastery-opening.spec.tsx` 与 `web/tests/mastery-mode.test.ts` 覆盖了现有行为，改动后需同步更新。
 
@@ -182,3 +193,4 @@ B. 完全不产生文案：复习会话打开即空会话，用户自行输入�
 - 2026-12-15：新增事项 4（取消复习到期时打开新会话自动发送复习文案），完成只读调查并记录链路与待确认问题；未改动代码，服务未中断。
 - 2026-12-15：事项 2 结案。核实确认运行构建与源码一致（指纹匹配），共用 hook 自 v1.7.4 未变，变化在 `MasteryStudy.tsx` 的 `onScroll`（v1.7.4 流式期间只武装不释放，当前版本改用共用 handler）。用户对当前行为满意，不再处理。
 - 2026-12-15：事项 4 入口核对。「从新视角开启会话」在当前版本不会自动发送（旧版本因全局槽位串号会发送，v1.7.7 的 #3229 已隔离）；精通之路总览页的卡片不发送，会发送的是同页到期横幅按钮与学习看板的到期复习卡片。
+- 2026-12-15：事项 4 触发入口最终确认。用户更正记忆，自动发送发生在学习看板「该做的事」的到期复习卡片（经典布局 `ClassicLearningDashboard.tsx:130`），与入口一一致；「从新视角开启会话」排除，偶发发送假设作废。记录了完整的写入点清单与实施要点（review 兜底回落必须一并处理）。
