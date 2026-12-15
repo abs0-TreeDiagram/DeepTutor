@@ -138,11 +138,24 @@
 
 用户点名的两个入口，核对结果如下。
 
-入口二：精通之路详情页「精通会话」面板的「从新视角开启会话」。位置 `web/components/space/learning/SessionCamp.tsx:137-144`，调用 `openStudy()` 跳到 `masterySessionsRoute(pathId)`，不带模式参数，因此 `requestedMode` 归一化为 `study`（`sessions/page.tsx`），新建会话时写入 `masterySessionMode: requestedMode`（`ChatStateAdapter.tsx:773-775`）。study 模式的开场文案为空（`mastery-mode.ts:114`），所以**当前版本这个入口不会自动发送**。
+入口一（用户确认）：学习看板「需要关注」里的到期复习卡片，点击后跳入复习会话并自动发送。位置 `LearningDashboard.tsx:78-99` 与 `ClassicLearningDashboard.tsx:120-141`，两套布局各一处。这是本次要取消的主要目标。
+
+入口二：精通之路详情页「精通会话」面板的「从新视角开启会话」。位置 `web/components/space/learning/SessionCamp.tsx:137-144`，调用 `openStudy()` 跳到 `masterySessionsRoute(pathId)`，不带模式参数，因此 `requestedMode` 归一化为 `study`（`sessions/page.tsx`），新建会话时写入 `masterySessionMode: requestedMode`（`ChatStateAdapter.tsx:773-775`）。study 模式的开场文案为空（`mastery-mode.ts:114`），所以**当前版本这个入口不会自动发送**，用户目前也复现不出来。
 
 旧版本会。v1.7.4 的待发送槽位是单一全局键 `mastery_opening`（`MASTERY_OPENING_SCOPE`），任何入口写入的复习文案会被随后打开的任意精通会话取走并发送。v1.7.7 的提交 `495d0d2af`（#3229）把槽位改为按路径与模式隔离（`masteryOpeningScope`），串号消失。`SessionCamp.tsx` 自 v1.7.4 起没有改动。
 
-入口一：展示所有精通之路的界面里点击精通之路卡片。`/learning/mastery` 的卡片是 `TopicMapCard`，只链接到详情页，不写槽位也不发送，自 v1.7.4 起无改动。同页会发送的是到期横幅里的「开始复习：<名称>」按钮（`TopicAtlas.tsx:83-106`），它是横幅按钮而非卡片。卡片形态且会发送的是学习看板「需要关注」里的到期复习卡片：`LearningDashboard.tsx:78-99` 与 `ClassicLearningDashboard.tsx:120-141`。
+**入口二的偶发意外发送（暂存观察）**
+
+用户报告在升级到 1.7.7 之后仍遇到过一次意外发送，目前无法复现。源码里存在一条可能的路径，值得下次复现时核对：
+
+`useMasteryStudySession.ts:327-328` 的会话模式取自 `state.masterySessionMode || requestedMode`。草稿路由的 `sessionLoading` 可以经由 `isMasteryDraftSessionReady` 变为假（`mastery-study-route.ts:11-31`），而该判定只检查会话 id 与路径，不检查模式。若此时 `state.masterySessionMode` 仍残留上一段会话的 `review`，`sessionMode` 会算成 review，`useMasteryOpening` 随即按复习模式取槽位，槽位为空时还会回落到兜底文案并发送。
+
+下次遇到时，用发出的文案即可区分来源：
+
+- 「我们来复习一下我已经学过的内容。」对应兜底回落，说明模式被算成了 review。
+- 「我们来复习今天到期的这几项：X。」对应残留槽位，说明先前有入口写过文案但未被消费。
+
+同时记录当时的操作顺序（是否先点过到期复习入口、是否中途返回），以便定位。
 
 **可选的取消方式（待确认）**
 
@@ -152,11 +165,10 @@ B. 完全不产生文案：复习会话打开即空会话，用户自行输入�
 
 **待确认**
 
-1. 入口一指的是哪一个界面：精通之路总览页的到期横幅按钮，还是学习看板「需要关注」里的到期复习卡片。总览页的卡片本身不发送。
-2. 入口二在当前版本已不发送。若用户在当前版本仍观察到发送，需要先复现确认，再决定是否改动。
-3. 采用 A 还是 B。
-4. 范围：只改 review 模式，还是连 outline 模式的自动发送一并取消。
-5. 其余写入点（详情页顶部「下一步」、复习计划「开始复习」）是否一并取消。
+1. 采用 A 还是 B。
+2. 范围：本次确认要取消的是学习看板的到期复习卡片（两套布局各一处）。其余写入点（精通之路总览页的到期横幅按钮、详情页顶部「下一步」、复习计划的「开始复习」）是否一并取消。
+3. 是否连 outline 模式的自动发送一并取消。
+4. 入口二的偶发发送暂存观察，等用户再次遇到时按上面的判别方法定位。
 
 **实施影响**：改动位于 `web/`，需重建前端并重启服务，约 5–10 分钟不可用；`web/tests/mastery-opening.spec.tsx` 与 `web/tests/mastery-mode.test.ts` 覆盖了现有行为，改动后需同步更新。
 
