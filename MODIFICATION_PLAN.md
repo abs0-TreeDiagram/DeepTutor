@@ -157,32 +157,85 @@
 - `learner_profile` 是 `capabilities/mastery/history.py` 的共享字段，新增全局字段会进入每轮快照；旧快照与新快照不再相同只会导致不再共享，不破坏，但需回归检查。
 - 改动同时涉及 `web/`（卡片与按钮）与 `deeptutor/`（存储、工具、注入），前端重建会中断服务约 5–10 分钟，因此暂存，等用户下令。
 
-### 偏好来源归因：模型默认 vs DT 提示词（2026-12-15）
+### 偏好来源归因：模型默认 vs DT 提示词（2026-12-15，含更正）
 
-结论：六条偏好里，只有一条是 DT 提示词明确要求过的；其余五条既不是模型天生如此，也不是 DT 提示词要求，而是**两边的空白**——提示词没写、模型默认倾向于是那样，偏好层是唯一的纠正通道。
+**更正记录**：初版把 `correct_answer_reply_format` 归为「模型默认 + 工具返回形状」，这是错的。用户指出它是自己加的偏好。查聊天记录证实：2026-12-05 19:58 用户原话是「硬性要求：每次我回答正确时，将你那些解释思路的文字换成：'正确。当前进度<当前掌握度>/<门槛掌握度>'，除此之外不要再提关于已作答题目的任何事情」。同一会话 19:33 的答对回复是「复习题通过（…两点都答对了）。下一个知识点：…」这种带解释的旧格式；19:59 确认记住后，20:47 起就变成「正确。当前进度 0.8/0.9」。全库 137 条「正确…当前进度」回复中最早一条是 12-05 20:47，正好在偏好写入之后。这条偏好确实是你写的，DT 提示词从未规定过这种格式。
+
+其余五条同样查到了用户原话：
+
+| 偏好 | 用户原话出处 | 写入时间 |
+|---|---|---|
+| `correct_answer_reply_format` | 12-05 19:58「硬性要求：每次我回答正确时，将你那些解释思路的文字换成…」 | 12-07 21:48 |
+| `no_provenance_meta` | 12-05 19:38「请记住，'以下是我的讲解与推导，幻灯片本身只给公式'这种话今后也不要出现」 | 12-05 19:37 |
+| `wrong_answer_flow` | 12-05 19:58「我的回答不正确或不完全正确时，你的用语必须柔和、有耐心，此时你可以根据答案猜测我的思路或错因，但必须询问我你的猜测是否正确，且必须询问我下一步是针对我的错因讲解此题还是继续下一题」 | 12-05 19:37 |
+| `direct_answer_no_restating` | 12-09 00:39「给出的回复必须正面且直接地回应问题，禁止通过复述或解释原问题的方式淹没核心判断」 | 12-09 00:42 |
+| `ask_choice_on_new_kp` | 12-11 13:49「请在本精通之路的profile中记住：从现在开始，进入新知识点时，先询问我'直接做题'还是'先做讲解'」 | 12-11 13:49 |
+| `explanation_quality` | 12-11 13:59「讲解新知识时，将我视为当前知识点的初学者…说明每个符号的含义、公式的设计动机及推导过程，最后通过简单的数值例子展示完整计算」 | 12-11 13:49 |
+
+六条全部是用户在对话中逐条提出来、被记入偏好层的。DT 提示词从未规定过其中任何一条的具体格式。
 
 精通之路的提示词包只有两个文件：`deeptutor/capabilities/mastery/prompts/{zh,en}/mastery_loop.yaml`，叠加在 chat 的 `agentic_chat.yaml` 之上（`_merge_prompt_packs`，`deeptutor/agents/loop/pipeline.py:204-218`；`MasteryLoopPipeline.prompt_base_module = "chat"`，`deeptutor/capabilities/mastery/pipeline.py:98-100`）。`MasteryPromptAssembler.foundation_blocks`（`pipeline.py:79-89`）列出的块是：mastery_tutor、mastery_session_modes、runtime_context、runtime_policy、mastery_loop、mastery_playbook、mastery_status_guide。chat 的 `general` 块被 mastery's `general` 覆盖，所以 chat 的身份描述不进精通之路。
 
-逐条归因：
+### 与 DT 提示词的冲突清单（2026-12-15）
 
-| 偏好 | DT 有无对应提示 | 实际来源 |
-|---|---|---|
-| `direct_answer_no_restating` | 有，但只针对「复述工具返回」与「复述定义原话」两处 | 模型默认。提示词 `:30` 要求「不要复述工具返回了什么」，`:135` 要求出题「考的是辨析与应用，而不是复述定义原话」，`agentic_chat.yaml:81` 的「先给结论」属于 chat 的 loop 段而 mastery 用自己的 `loop.system` 覆盖了它。**「学习者提问时正面给结论」这一条，精通之路的提示词里没有。** |
-| `correct_answer_reply_format` | 无 | 模型默认 + 工具返回形状。`mastery_grade` 返回 `mastery`、`threshold`、`mastered`、`instruction`（`tools.py:2170-2215`），instruction 明确说「卡片已显示判定与答案，不要复述答案要点，说说这次作答说明了什么，然后继续」。模型据此输出「正确。当前进度 x/y」是自然组合；提示词从未规定这种格式，也从未要求不要解释思路。 |
-| `wrong_answer_flow` | 部分有：「答错后对照原始来源讲解，提供其他有依据的例子，不要立即循环相同问题」（`:111`）、「语气温暖鼓励」（`:36`）、`followup_agent.yaml:8`「当学习者答错时，要准确指出错因」 | 模型默认 + 部分提示。提示词要求指出错因，但没有要求「先猜错因再让学习者确认」，也没有要求「必须问讲解此题还是继续下一题并等选择」。后半段完全是模型自主行为。 |
-| `ask_choice_on_new_kp` | 有，但是另一件事 | 提示词的 `teach`/`probe` 分支（`:118-119`）只按 `teaching_strategy` 自动决定「先讲还是先测」，模型不能问；「进入新知识点先问直接做题还是先做讲解」这一问本身不在提示词里。`teaching_strategy` 是全局二选一，没有中间档。 |
-| `explanation_quality` | 部分有：「简洁但讲清楚…先讲必要的含义以及一个有用联系或具体例子」（`:108`）、区分来源事实与自己的解释性推理（`:142`） | 模型默认。提示词要求「讲清楚、先讲含义和例子」，但「每个符号含义、设计动机、完整推导、最后简单数值例子走完计算」这个四段式没有任何提示对应。「按初学者讲」也不在提示词里。 |
-| `no_provenance_meta` | 无 | 模型默认。提示词只要求区分来源事实与解释性推理（`:142`）、如实说明可见答案线索（`:111`），没有任何一处禁止「以下是我的讲解与推导，幻灯片本身只给公式」这类自我标注的套话。这类措辞是模型解释来源时的常见修辞。 |
+这是决定改造方向的核心。逐条核对六条偏好与提示词、工具指令的冲突面。
 
-一个关键机制解释了为什么这些空白没造成更大困扰：`mastery_grade` 的 `instruction` 是**每轮随工具结果返回**的硬指令，且 `_profile_status` 每轮把 `learner_profile` 与 `teaching_guidance` 一并交给模型（`tools.py:657-695`），`teaching_preferences` 也在其中。所以偏好层一旦写入，是每轮都在场的强约束，胜过提示词里的泛化措辞。
+**冲突一：`correct_answer_reply_format` 与 `mastery_grade` 的 instruction 直接矛盾。**
 
-但偏好层有上限：6 条偏好 / 12 条观察（`teaching.py:104-119`）。六条占满后就没有位置写新的，这正是复用问题的另一个成因。
+`mastery_grade` 每轮返回的 instruction（`deeptutor/capabilities/mastery/tools.py:2208-2214`）写的是：
 
-设计含义：
+> The card now shows the verdict, the correct option and your explanation, so do not restate the answer key. **Say what this attempt tells you about their grasp of the objective**, then keep … Never end the turn without saying anything.
 
-- 偏好层不该只用来「补提示词的漏」。提示词缺的通用行为（先给结论、答对时简洁、答错时确认）应该补进提示词，让所有路径、所有会话都受益；偏好层留给**提示词不该硬编码的个人口味**（例如不要「以下是我的讲解与推导」这种套话的具体措辞）。
-- 目前六条里，`explanation_quality`、`ask_choice_on_new_kp`、`correct_answer_reply_format` 有机会上移为提示词的通用规则，因为它们的适用范围不依赖学科。
-- 提示词层改一处会影响全部精通之路会话（需要重建前端吗？否，提示词在 `deeptutor/` 内，重启进程即可），比每条路径各写一遍更省事，也更符合上游合并的取舍。
+即「说说这次作答说明了你对该知识点的掌握情况」。你的偏好要求「除此之外不要再提关于已作答题目的任何事情」。两条指令要求模型做相反的事。模型能同时满足是因为它选了折中：只报进度数字，不展开说明——但这条 instruction 并没有要求它报进度数字，格式完全来自你的偏好。
+
+**冲突二：`wrong_answer_flow` 与 `mastery_grade` 的 `next_move` 直接矛盾。**
+
+答错时 `next_move`（`tools.py:2144-2148`）是：
+
+> going on the same objective — **teach the gap this attempt exposed**, and when you pose the next question with mastery_quiz put that call last, since it ends the turn.
+
+即「就地讲解这次作答暴露的缺口，然后出下一题」。你的偏好要求「必须询问我选'讲解此题'还是'继续下一题'；**必须等我选完，下一轮才能讲解或出新题**」。工具指令明确要求本轮就讲解并出题，偏好要求停下来等选择。模型在实战里选了按偏好停下来（12-08 13:48「正确。当前进度0.588/0.9 | 第一题你选的 0.245 是 y=2 的概率，我猜你把…我猜得对不对？下一步你选「讲解此题」还是「继续下一题」？」），说明 `TEACHING_GUIDANCE` 里「Honor the learner's current explicit request over older preferences」压过了工具返回的 `next_move`。这是靠偏好的措辞强度赢的，不是靠提示词优先级。
+
+**冲突三：`ask_choice_on_new_kp` 与 probe/teach 分支矛盾。**
+
+提示词 `:118-119` 把新知识点的第一动作规定为二选一自动分支：`probe`（先简短探查）或 `teach`（先讲解），由 `teaching_strategy` 决定，模型没有提问的余地；`:125` 还要求「它返回 `mastered: true` 后，在同一条回复里直接继续 `next`，不要只预告下一步就结束」。你的偏好要求「每进入一个新知识点，先询问我'直接做题'还是'先做讲解'」，这是在每一步插入一个模型不被允许的决策点。
+
+**冲突四：`explanation_quality` 的四段式与「简洁但讲清楚」有张力。**
+
+`:108`：「按学习者需要的深度，先讲必要的含义以及一个有用联系或具体例子，再考核…**没有固定字数配额**，也不要求每一步之后都出题」，`:142` 还要求「区分来源事实和你自己的解释性推理或类比」。你的偏好要求固定四段式（背景直觉 → 概念 → 公式含符号含义与动机 → 数值例子走完计算），并且「每次只引入当前阶段必需的知识」。
+
+严格说这不算硬矛盾：`:108` 说的是「按学习者需要的深度」，你的偏好正好定义了深度；`TEACHING_GUIDANCE` 也写着「Apply pacing as a preference, not a rigid chunk counter」。但「固定四段式」与「按需要调整深度」之间存在张力，模型面对「时间紧」这类指令时可能两个都不满足。
+
+**冲突五：`no_provenance_meta` 与来源标注要求方向相反。**
+
+`:142` 要求「区分来源事实和你自己的解释性推理或类比」，`:111` 要求「如实说明可见答案线索」。你的偏好禁止「以下是我的讲解与推导，幻灯片本身只给公式」这类**出处对比式自我标注**，同时要求「需要出处就直接给页码或式号」。
+
+这不矛盾，反而是收窄：`:142` 要求区分事实与推理，但没说必须用哪种措辞；你的偏好只是把「区分」的具体形式定死为「给页码或式号，不做对比套话」。属于提示词空白被偏好填满。
+
+**不冲突的两条**：`direct_answer_no_restating` 与提示词 `:30`「不要把内部推演写进正文」方向一致，属于同向加强；`explanation_quality` 的「按初学者讲」也无对应提示，属于纯偏好。
+
+### 归因小结
+
+| 偏好 | 与 DT 提示词的关系 |
+|---|---|
+| `correct_answer_reply_format` | **硬冲突**：与 `mastery_grade` 的 instruction 相反 |
+| `wrong_answer_flow` | **硬冲突**：与 `mastery_grade` 的 `next_move` 相反 |
+| `ask_choice_on_new_kp` | **硬冲突**：与 probe/teach 自动分支 + 「不要只预告就结束」相反 |
+| `explanation_quality` | **软张力**：固定四段式 vs 「按需要的深度」「没有固定字数配额」 |
+| `no_provenance_meta` | 不冲突：收窄了 `:142` 的「区分来源事实与推理」的表达形式 |
+| `direct_answer_no_restasting` | 同向加强 |
+
+### 改造方向的含义
+
+三处硬冲突决定了改造不能只做「新增全局偏好层」，还要动提示词与工具指令，否则新路径上模型会先听工具指令、再听偏好：
+
+1. `correct_answer_reply_format`：工具 instruction 要求「说说这次作答说明了什么」，与你的格式直接相反。要么改工具 instruction，要么这条偏好只能继续靠「偏好优先」的措辞强度压住。改工具 instruction 影响所有路径的所有批改反馈。
+2. `wrong_answer_flow`：工具 `next_move` 要求本轮就讲解并出题，你的偏好要求停下来等选择。这条实际上要求**在引擎层面引入一个等待点**，不是提示词能解决的——工具返回的 `next_move` 是每轮随结果返回的硬指令。
+3. `ask_choice_on_new_kp`：提示词的 probe/teach 分支不允许模型在每步插入提问。
+
+因此更合理的分层是：偏好层保留「不依赖引擎的格式与口味」（如 `no_provenance_meta`、`direct_answer_no_restating`、`explanation_quality` 的深度要求），而「影响引擎下一步动作」的三条（答对格式、答错流程、新知识点提问）应当作为**引擎能力**而不是提示词或偏好——例如给 `mastery_grade` 一个可选的「反馈格式」参数，或给 `next_objective` 一个「先问再动」的分支。
+
+这是本次调查最有价值的发现：偏好层能压住提示词，但压不住工具返回的硬指令；凡是要求「停顿」「改变下一步动作」的偏好，都需要一个引擎侧的实现。
 
 ### 已知的可改造点（供后续讨论）
 
@@ -326,3 +379,4 @@
 **用户原话**：「这些偏好都是我在与AI交互过程中总结出来的『避雷』事项，一个问题是，没加这些偏好时那些我不习惯的表现，到底是模型本身偏好这样，还是DT另有提示词引导？」
 - 2026-12-15：事项 3 偏好成因分析。确认机器学习的教学偏好源于模型先验与 DT 提示词混合，逐条归因写入本节。偏好首次写入 12-04 13:42，此前数小时 AI 就已出现 textbook 四步解释、压成一题一点，显示提示词正把模型拉向教学脚手架；但部分避雷项（出处对比套话、答对仍长篇解释）更多是模型先验。原文未改动，服务未中断。
 - 2026-12-15：事项 3 补充「偏好来源归因」。逐条核对六条偏好对应的 DT 提示词：只有 `direct_answer_no_restating` 有部分对应，其余五条落在提示词与模型默认之间的空白地带；结论是偏好层目前同时承担「补提示词漏洞」与「表达个人口味」两种职责，建议前者上移为提示词通用规则、后者留给偏好层。
+- 2026-12-15：事项 3 更正 `correct_answer_reply_format` 的归因（是用户偏好，非模型默认），并补齐六条偏好的用户原话出处。随后完成「与 DT 提示词的冲突清单」：三处硬冲突（答对格式 vs grade instruction、答错流程 vs grade next_move、新知识点提问 vs probe/teach 分支）、一处软张力（讲解四段式 vs 按需要的深度）、两处不冲突。核心结论：偏好层能压住提示词，但压不住工具返回的硬指令；凡要求「停顿」或「改变下一步动作」的偏好都需要引擎侧实现。
