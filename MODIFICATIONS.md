@@ -36,6 +36,12 @@
 - **验证**：`vitest run tests/mastery-opening.spec.tsx` 15 项通过（新增「哨兵槽位不发送」一项）；`node ./scripts/typecheck.mjs` 通过；改动文件 eslint 通过。`run-node-tests.mjs` 有 1 项既有失败（`Notebook uses the Prism palette for every saved theme`），在未改动的源码上同样失败，与本次改动无关。
 - **上游状态**：上游 1.7.7 无此改动。合并上游时若这两个看板文件冲突，保留本改动。
 
+## 4. 让笔记配色测试兼容 Windows 换行
+
+在 Windows 上检出仓库时，Git 可能把样式表的换行符转为 CRLF。`web/tests/code-block-themes.test.ts` 读取文件后统一换行符，仍逐一核对所有主题的选择器、背景色和文字色。网页样式未改动。
+
+在 `web/` 运行 `npm run test:node`，1,538 项全部通过。提交可用 `git log --grep="Prism palettes"` 查找。
+
 ## 未迁移的旧补丁
 
 - **按已覆盖来源判分（#2366）**：上游 1.7.7 已实现且更完整，本仓库不再携带。
