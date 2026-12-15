@@ -148,7 +148,7 @@ def topic_cards(*, query: str = "", store: LearningStore | None = None) -> dict[
 
 
 def find_topic(path_id: str, *, store: LearningStore | None = None) -> dict[str, Any] | None:
-    """One topic's card, or ``None`` when nothing is stored under *path_id*.
+    """One topic's card, or ``None`` when it is unavailable for study.
 
     Used to validate a model-supplied id before it becomes a hand-off the
     learner can click: a card pointing at a path that does not exist would
@@ -167,6 +167,8 @@ def find_topic(path_id: str, *, store: LearningStore | None = None) -> dict[str,
     if summary["counts"]["total"] <= 0:
         return None
     topic = store.get_topic(path_id, progress=progress)
+    if topic is not None and topic.metadata.status == "archived":
+        return None
     modules, modules_clipped = _module_outline(summary)
     return {
         "path_id": progress.book_id,

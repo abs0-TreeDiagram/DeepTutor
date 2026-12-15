@@ -127,6 +127,9 @@ def _load_position(path_id: str) -> tuple[str, str, str, str, str, str, str]:
     progress = store.load(path_id)
     if progress is None:
         return ("", "", "", "", "", "", "")
+    topic = store.get_topic(path_id, progress=progress)
+    if topic is not None and topic.metadata.status == "archived":
+        return ("", "", "", "", "", "", "")
     step = learning_policy.next_objective(progress)
     kp, _module_id, module_name = learning_policy.find_knowledge_point(
         progress, step.knowledge_point_id
@@ -134,7 +137,6 @@ def _load_position(path_id: str) -> tuple[str, str, str, str, str, str, str]:
     # The goal lives on the topic, not on the progress aggregate. Description
     # first: it is the sentence a learner wrote about what they are after,
     # whereas ``goal`` is often just the topic's own name typed twice.
-    topic = store.get_topic(path_id, progress=progress)
     goal = ""
     if topic is not None:
         goal = str(topic.metadata.description or topic.metadata.goal or "")
@@ -183,7 +185,7 @@ async def _load_transcript(session_id: str) -> tuple[list[tuple[str, str]], str]
 async def _collect(path_id: str, session_id: str) -> _Material:
     position = await asyncio.to_thread(_load_position, path_id)
     path_name, goal, module_name, waypoint, kp_type, status, kp_id = position
-    transcript, anchor = await _load_transcript(session_id)
+    transcript, anchor = await _load_transcript(session_id) if waypoint else ([], "")
     return _Material(
         path_name=path_name,
         goal=goal,

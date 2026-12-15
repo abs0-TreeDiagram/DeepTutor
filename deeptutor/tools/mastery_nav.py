@@ -85,8 +85,8 @@ async def _topic_or_error(path_id: str) -> tuple[dict[str, Any] | None, ToolResu
     topic = await asyncio.to_thread(navigation.find_topic, ref)
     if topic is None:
         return None, _failure(
-            f"No mastery topic {ref!r} exists (or it has no knowledge map yet). "
-            "Call mastery_topics for the topics you can send the learner to."
+            f"Mastery topic {ref!r} is unavailable for study. "
+            "Call mastery_topics to find an active topic."
         )
     return topic, None
 
@@ -210,7 +210,7 @@ class MasteryTopicsTool(_NavTool):
         return ToolDefinition(
             name="mastery_topics",
             description=(
-                "List the learner's Mastery Path topics — each one's name, how "
+                "List the learner's active Mastery Path topics — each one's name, how "
                 "many objectives are mastered vs still being learned, reviews "
                 "due, how many study conversations it has, and its lesson "
                 "(module) outline. Use it whenever the learner refers to "
@@ -237,9 +237,9 @@ class MasteryTopicsTool(_NavTool):
         if not payload["topics"]:
             hint = (
                 "No mastery topic matches that. Call mastery_topics with no "
-                "query to see everything the learner has."
+                "query to see all active topics."
                 if payload.get("query")
-                else "This learner has no mastery topics yet. One is built on "
+                else "This learner has no mastery topics available for study. One is built on "
                 "the Mastery Path screen, or inside a mastery study session."
             )
             return _result({**payload, "instruction": hint}, meta_key="mastery_topics")

@@ -114,7 +114,8 @@ async def test_invalid_second_leaf_hints_reject_group_before_building_first_leaf
 
     from deeptutor.capabilities.mastery import tools
 
-    monkeypatch.setattr(tools, "_new_service", lambda: object())
+    store = SimpleNamespace(is_topic_archived=lambda _: False)
+    monkeypatch.setattr(tools, "_new_service", lambda: SimpleNamespace(store=store))
     monkeypatch.setattr(tools, "_load_path", lambda *_: LearningProgress(book_id="synthetic"))
     builder = AsyncMock(side_effect=AssertionError("No source-bearing leaf should be built"))
     monkeypatch.setattr(MasteryQuizTool, "_build_question", builder)

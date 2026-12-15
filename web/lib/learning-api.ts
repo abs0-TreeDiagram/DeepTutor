@@ -647,6 +647,7 @@ export interface MasteryTopicLabel {
   path_id: string;
   name: string;
   emoji: string;
+  status?: TopicMetadata["status"];
 }
 
 /**
@@ -657,10 +658,10 @@ export interface MasteryTopicLabel {
  * would ship kilobytes per topic to render a header.
  */
 export async function fetchMasteryTopicIndex(
-  init?: RequestInit,
+  { status, ...init }: RequestInit & { status?: "all" } = {},
 ): Promise<MasteryTopicLabel[]> {
   const result = await masteryJson<{ topics: MasteryTopicLabel[] }>(
-    "/api/mastery-paths/topics/index",
+    `/api/mastery-paths/topics/index${status === "all" ? "?status=all" : ""}`,
     init,
     "load topic index",
   );
@@ -690,6 +691,22 @@ export function fetchMasteryTopic(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}`,
     init,
     "load topic",
+  );
+}
+
+export function updateMasteryTopicStatus(
+  pathId: string,
+  status: TopicMetadata["status"],
+  expectedRevision: number,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/status`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, expected_revision: expectedRevision }),
+    },
+    "update topic status",
   );
 }
 

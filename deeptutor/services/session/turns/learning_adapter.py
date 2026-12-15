@@ -464,7 +464,7 @@ class LearningTurnAdapter:
         requested_path_id: str,
         remembered_path_id: str,
     ) -> None:
-        """Reject a topic URL paired with a conversation held on another path.
+        """Reject archived topics and mismatched conversations before saving an answer.
 
         A conversation is on exactly one path, so this is a comparison against
         one value: the membership the store holds, or — for a conversation
@@ -475,7 +475,7 @@ class LearningTurnAdapter:
         legitimate move is never seen here as a mismatch.
         """
 
-        from deeptutor.learning.storage import LearningStore
+        from deeptutor.learning.storage import ArchivedTopicError, LearningStore
 
         learning_store = LearningStore()
         current = await asyncio.to_thread(
@@ -488,3 +488,5 @@ class LearningTurnAdapter:
                 "mastery_session_topic_mismatch: "
                 f"session {session_id!r} is on path {expected!r}, not {requested_path_id!r}"
             )
+        if await asyncio.to_thread(learning_store.is_topic_archived, requested_path_id):
+            raise ArchivedTopicError()

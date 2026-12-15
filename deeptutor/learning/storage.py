@@ -23,7 +23,7 @@ from pathlib import Path
 import sqlite3
 import threading
 import time
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 import uuid
 
 from pydantic import ValidationError
@@ -82,6 +82,13 @@ _ALLOWED_INTERACTION_TRANSITIONS: dict[InteractionStatus, frozenset[InteractionS
 
 class LearningStoreError(RuntimeError):
     """Base error for durable mastery state operations."""
+
+
+class ArchivedTopicError(LearningStoreError):
+    """An archived topic remains readable until the learner restores it."""
+
+    def __init__(self) -> None:
+        super().__init__("This mastery topic is archived. Restore it before continuing.")
 
 
 class LearningConflictError(LearningStoreError):
@@ -1155,6 +1162,7 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                self._require_active_topic(conn, path_id)
                 row = conn.execute(
                     "SELECT revision, created_at, state_json FROM mastery_paths WHERE path_id = ?",
                     (path_id,),
@@ -1243,6 +1251,7 @@ class LearningStore:
         book_id: str,
         *,
         create: bool = False,
+        _changing_status: bool = False,
     ) -> Iterator[LearningTransaction]:
         """Lock one path, run a unit of work, and commit one revision.
 
@@ -1258,6 +1267,8 @@ class LearningStore:
             conn.execute("BEGIN IMMEDIATE")
             tx: LearningTransaction | None = None
             try:
+                if not _changing_status:
+                    self._require_active_topic(conn, path_id)
                 row = conn.execute(
                     "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
                 ).fetchone()
@@ -1370,6 +1381,7 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                self._require_active_topic(conn, path_id)
                 conn.execute("DELETE FROM mastery_paths WHERE path_id = ?", (path_id,))
                 conn.commit()
             except Exception:
@@ -1401,16 +1413,24 @@ class LearningStore:
                 return True
         return self._path(path_id).exists()
 
-    def list_all(self) -> list[str]:
+    def list_all(self, *, include_archived: bool = True) -> list[str]:
         with self._connect() as conn:
             stored = {
                 str(row["path_id"])
                 for row in conn.execute("SELECT path_id FROM mastery_paths").fetchall()
             }
+            archived = set()
+            if not include_archived:
+                archived = {
+                    str(row["path_id"])
+                    for row in conn.execute(
+                        "SELECT path_id FROM mastery_topic_meta WHERE status = 'archived'"
+                    )
+                }
         legacy = {
             path.stem for path in Path(self._root).glob("*.json") if not path.name.startswith(".")
         }
-        return sorted(stored | legacy)
+        return sorted((stored | legacy) - archived)
 
     # ---- account review interval strategies -------------------------------
 
@@ -1699,6 +1719,62 @@ class LearningStore:
             raise LearningStoreError(f"Failed to persist topic {path_id!r}")
         return topic
 
+    @staticmethod
+    def _is_archived(conn: sqlite3.Connection, path_id: str) -> bool:
+        row = conn.execute(
+            "SELECT 1 FROM mastery_topic_meta WHERE path_id = ? AND status = 'archived'",
+            (path_id,),
+        ).fetchone()
+        return row is not None
+
+    def is_topic_archived(self, path_id: str) -> bool:
+        with self._connect() as conn:
+            return self._is_archived(conn, self._validate_id(path_id))
+
+    @classmethod
+    def _require_active_topic(cls, conn: sqlite3.Connection, path_id: str) -> None:
+        if cls._is_archived(conn, path_id):
+            raise ArchivedTopicError()
+
+    def set_topic_status(
+        self,
+        path_id: str,
+        status: Literal["active", "archived"],
+        *,
+        expected_revision: int,
+    ) -> None:
+        """Change visibility without rewriting sources, session flags or review deadlines."""
+        path_id = self._validate_id(path_id)
+        if status not in {"active", "archived"}:
+            raise ValueError("Invalid topic status")
+        with self.transaction(path_id, _changing_status=True) as tx:
+            row = tx._conn.execute(
+                "SELECT status FROM mastery_topic_meta WHERE path_id = ?", (path_id,)
+            ).fetchone()
+            if (row["status"] if row else "active") == status:
+                return
+            if expected_revision != tx.base_revision:
+                raise LearningConflictError(path_id, expected_revision, tx.base_revision)
+            # Check the lease under the same write lock as the status change.
+            # A concurrent tutor can finish its turn without losing a submitted answer.
+            lease = self._lease_from_row(
+                tx._conn.execute(
+                    "SELECT * FROM mastery_path_leases WHERE path_id = ?", (path_id,)
+                ).fetchone()
+            )
+            if lease is not None:
+                raise PathLeaseConflictError(lease)
+            # A legacy path may still have only the synthesized metadata from get_topic.
+            tx._conn.execute(
+                """INSERT INTO mastery_topic_meta (path_id, map_seed, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(path_id) DO UPDATE SET
+                       status = excluded.status, updated_at = excluded.updated_at""",
+                (path_id, self._default_map_seed(path_id), status, tx.progress.created_at, time.time()),
+            )
+            event = "topic.archived" if status == "archived" else "topic.restored"
+            tx.emit(event, {"status": status})
+
     def get_topic(
         self,
         path_id: str,
@@ -1786,16 +1862,16 @@ class LearningStore:
                 """
                 SELECT p.* FROM mastery_paths p
                 JOIN mastery_topic_meta m ON m.path_id = p.path_id
-                WHERE m.status = ?
+                WHERE (m.status = ? OR ? = 'all')
                 ORDER BY p.updated_at DESC
                 """,
-                (status,),
+                (status, status),
             ).fetchall()
             meta_rows = {
                 str(row["path_id"]): row
                 for row in conn.execute(
-                    "SELECT * FROM mastery_topic_meta WHERE status = ?",
-                    (status,),
+                    "SELECT * FROM mastery_topic_meta WHERE status = ? OR ? = 'all'",
+                    (status, status),
                 ).fetchall()
             }
             source_rows: dict[str, list[sqlite3.Row]] = {}
@@ -1803,10 +1879,10 @@ class LearningStore:
                 """
                 SELECT s.* FROM mastery_topic_sources s
                 JOIN mastery_topic_meta m ON m.path_id = s.path_id
-                WHERE m.status = ?
+                WHERE (m.status = ? OR ? = 'all')
                 ORDER BY s.path_id, s.position ASC, s.created_at ASC
                 """,
-                (status,),
+                (status, status),
             ).fetchall():
                 source_rows.setdefault(str(row["path_id"]), []).append(row)
             session_counts = {
@@ -1816,10 +1892,10 @@ class LearningStore:
                     SELECT b.path_id, COUNT(*) AS session_count
                     FROM mastery_path_sessions b
                     JOIN mastery_topic_meta m ON m.path_id = b.path_id
-                    WHERE m.status = ?
+                    WHERE (m.status = ? OR ? = 'all')
                     GROUP BY b.path_id
                     """,
-                    (status,),
+                    (status, status),
                 ).fetchall()
             }
             placeholders = ",".join("?" for _ in _ACTIVE_INTERACTION_STATES)
@@ -1829,9 +1905,9 @@ class LearningStore:
                     f"""
                     SELECT i.* FROM mastery_interactions i
                     JOIN mastery_topic_meta m ON m.path_id = i.path_id
-                    WHERE m.status = ? AND i.status IN ({placeholders})
+                    WHERE (m.status = ? OR ? = 'all') AND i.status IN ({placeholders})
                     """,  # nosec B608 - generated placeholders; values remain bound
-                    (status, *_ACTIVE_INTERACTION_STATES),
+                    (status, status, *_ACTIVE_INTERACTION_STATES),
                 ).fetchall()
             }
 
@@ -1906,6 +1982,7 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                self._require_active_topic(conn, path_id)
                 previous = conn.execute(
                     "SELECT path_id FROM mastery_path_sessions WHERE session_id = ?",
                     (session_id,),
@@ -2146,6 +2223,7 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                self._require_active_topic(conn, path_id)
                 row = conn.execute(
                     "SELECT * FROM mastery_path_leases WHERE path_id = ?", (path_id,)
                 ).fetchone()
@@ -2354,6 +2432,7 @@ class LearningStore:
 
 
 __all__ = [
+    "ArchivedTopicError",
     "LearningConflictError",
     "LearningStore",
     "LearningStoreError",

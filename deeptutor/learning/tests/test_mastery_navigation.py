@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import pytest
 
@@ -245,6 +246,57 @@ def test_the_gate_opens_once_a_topic_exists(store, monkeypatch):
 
 
 # ── the tools ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_archiving_disables_chat_handoffs_but_preserves_session_history(
+    store, session_store, monkeypatch
+):
+    monkeypatch.setattr(LearningStore, "default_db_path", staticmethod(lambda: store.db_path))
+    _create_topic()
+    session = await session_store.create_session(title="Sampling questions")
+    store.bind_session("stats_101", session["id"])
+    store.set_topic_status(
+        "stats_101", "archived", expected_revision=store.load("stats_101").version
+    )
+
+    assert navigation.learner_has_topics() is False
+    assert navigation.find_topic("stats_101") is None
+    assert _payload(await MasteryTopicsTool().execute())["topics"] == []
+    for tool in (MasterySessionsTool(), MasteryOpenSessionTool(), MasteryNewSessionTool()):
+        result = await tool.execute(path_id="stats_101", session_id=session["id"])
+        assert not result.success
+        assert "mastery_topics" in result.content
+    history = await navigation.topic_sessions("stats_101")
+    assert [row["session_id"] for row in history] == [session["id"]]
+
+    store.set_topic_status(
+        "stats_101", "active", expected_revision=store.load("stats_101").version
+    )
+    assert navigation.learner_has_topics() is True
+    result = await MasteryOpenSessionTool().execute(path_id="stats_101", session_id=session["id"])
+    assert result.success
+
+
+@pytest.mark.asyncio
+async def test_archived_topics_never_reuse_a_cached_question_hint(store, monkeypatch):
+    from deeptutor.services import mastery_hints
+
+    _create_topic()
+
+    async def generate(path_id, session_id, key_hint):
+        return mastery_hints.AskHint(
+            hint="How is the mean computed?", knowledge_point_id="kp1", generated_at=time.time()
+        )
+
+    monkeypatch.setattr(mastery_hints._hint_cache, "values", {})
+    monkeypatch.setattr(mastery_hints, "_generate", generate)
+    assert (await mastery_hints.get_ask_hint("stats_101"))["hint"]
+    store.set_topic_status(
+        "stats_101", "archived", expected_revision=store.load("stats_101").version
+    )
+    result = await mastery_hints.get_ask_hint("stats_101")
+    assert result["hint"] == result["knowledge_point_id"] == ""
 
 
 @pytest.mark.asyncio

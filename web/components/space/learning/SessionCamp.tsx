@@ -14,6 +14,7 @@ export function SessionCamp({
   pathId,
   sessions,
   loading,
+  readOnly = false,
   stale = false,
   onRetry,
   zh,
@@ -21,6 +22,7 @@ export function SessionCamp({
   pathId: string;
   sessions: TopicSession[];
   loading: boolean;
+  readOnly?: boolean;
   /** The last fetch failed; whatever is listed may be out of date. */
   stale?: boolean;
   onRetry?: () => void;
@@ -55,14 +57,16 @@ export function SessionCamp({
               </button>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => openStudy()}
-            className="dt-quiet-button is-icon -mr-2 h-7 w-7"
-            aria-label={t("Start a new learning session")}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => openStudy()}
+              className="dt-quiet-button is-icon -mr-2 h-7 w-7"
+              aria-label={t("Start a new learning session")}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
       <div className="dt-panel-body flex-1 overflow-y-auto">
@@ -76,19 +80,23 @@ export function SessionCamp({
             <p className="mt-3 text-sm font-medium text-[var(--foreground)]">
               {t("No sessions yet")}
             </p>
-            <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-[var(--muted-foreground)]">
-              {t(
-                "Start your first session. Later you can resume this thread or begin again from a fresh angle.",
-              )}
-            </p>
-            <button
-              type="button"
-              onClick={() => openStudy()}
-              className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-medium text-[var(--primary-foreground)]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t("Begin learning")}
-            </button>
+            {!readOnly && (
+              <>
+                <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-[var(--muted-foreground)]">
+                  {t(
+                    "Start your first session. Later you can resume this thread or begin again from a fresh angle.",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openStudy()}
+                  className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-medium text-[var(--primary-foreground)]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t("Begin learning")}
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-0.5">
@@ -134,14 +142,16 @@ export function SessionCamp({
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => openStudy()}
-              className="dt-panel-row mt-1 text-[12.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t("Start from a fresh angle")}
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => openStudy()}
+                className="dt-panel-row mt-1 text-[12.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t("Start from a fresh angle")}
+              </button>
+            )}
           </div>
         )}
       </div>

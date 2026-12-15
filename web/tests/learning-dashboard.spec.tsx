@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { LearningWays } from '@/components/learning/LearningWays'
 import { LearningDashboard } from '@/components/learning/LearningDashboard'
+import { ClassicLearningDashboard } from '@/features/ui-layout/classic/ClassicLearningDashboard'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/learning', useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
@@ -93,6 +94,27 @@ beforeEach(() => {
     },
   ])
 })
+
+it.each([LearningDashboard, ClassicLearningDashboard])(
+  '%s refreshes recent courses and due reviews when a course is archived or restored',
+  async Dashboard => {
+    const course = {
+      path_id: 'algebra', name: 'Algebra', updated_at: 21,
+      metadata: { status: 'active', created_at: 1 },
+      map: { counts: { mastered: 1, total: 2 } }, reviews: [{ due: true }],
+    }
+    mock.topics.mockResolvedValue([course])
+    render(<Dashboard />)
+    await waitFor(() => expect(screen.getAllByText('Algebra')).toHaveLength(2))
+    mock.topics.mockResolvedValue([])
+    await act(async () => { window.dispatchEvent(new Event('mastery-topics-changed')) })
+    await waitFor(() => expect(screen.queryByText('Algebra')).toBeNull())
+    expect(screen.queryByText('What needs your attention')).toBeNull()
+    mock.topics.mockResolvedValue([course])
+    await act(async () => { window.dispatchEvent(new Event('mastery-topics-changed')) })
+    await waitFor(() => expect(screen.getAllByText('Algebra')).toHaveLength(2))
+  }
+)
 
 it('a failed source preserves other activities and user titles are never translated', async () => {
   mock.reading.mockRejectedValue(new Error('offline'))

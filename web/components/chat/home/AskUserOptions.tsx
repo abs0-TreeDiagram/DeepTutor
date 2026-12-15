@@ -984,11 +984,13 @@ function normaliseAskUserPayload(
  */
 export const AskUserOptions = memo(function AskUserOptions({
   data,
+  readOnly = false,
   onSubmit,
   collapsible,
   defaultCollapsed,
 }: {
   data: AskUserCardData;
+  readOnly?: boolean;
   /**
    * Deliver the answers. Resolving ``false`` means they never reached a turn
    * that was waiting for them, and the card returns to editable so the
@@ -1016,6 +1018,28 @@ export const AskUserOptions = memo(function AskUserOptions({
         collapsible={collapsible ?? false}
         defaultCollapsed={defaultCollapsed ?? false}
       />
+    );
+  }
+  if (readOnly) {
+    return (
+      <div className="mt-3 space-y-2 border-l-2 border-[var(--border)] pl-4 text-sm">
+        {data.payload.intro && <InlineMarkdown content={data.payload.intro} />}
+        {data.payload.questions.map((question) => (
+          <div key={question.id}>
+            <InlineMarkdown content={question.prompt} />
+            {question.options.length > 0 && (
+              <ul className="list-disc pl-5 text-[var(--muted-foreground)]">
+                {question.options.map((option, index) => (
+                  <li key={index}>
+                    <InlineMarkdown content={option.label} />
+                    {option.description && <InlineMarkdown content={option.description} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
     );
   }
   return (

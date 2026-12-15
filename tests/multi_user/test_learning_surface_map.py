@@ -43,6 +43,7 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         # Mastery Path: the learner's own per-user progress, all methods.
         ("/api/mastery-paths/topics", "GET", "chat"),
         ("/api/mastery-paths/topics/index", "GET", "chat"),
+        ("/api/mastery-paths/topics/abc/status", "PUT", "chat"),
         ("/api/mastery-paths/progress/book-1", "GET", "chat"),
         ("/api/mastery-paths/progress/book-1", "PATCH", "chat"),
         ("/api/mastery-paths/progress/book-1/redo", "POST", "chat"),

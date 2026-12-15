@@ -16,7 +16,13 @@ import { TEACH_FIRST_PROFILE_LABEL } from "./next-step-copy";
  * and reshapes the outline when the correction makes it wrong. An edit form
  * here would be a second writer with no way to do that second half.
  */
-export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null }) {
+export function LearnerProfileCard({
+  profile,
+  readOnly = false,
+}: {
+  profile: LearnerProfile | null;
+  readOnly?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const normalizedLang = (i18n.language || "").toLowerCase().replaceAll("_", "-");
   const isSimplifiedZh =
@@ -43,6 +49,8 @@ export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null
       ).filter(([, value]) => value.trim())
     : [];
 
+  if (readOnly && rows.length === 0) return null;
+
   return (
     <section className="dt-panel shrink-0 lg:max-h-[46%]">
       <div className="dt-panel-head">
@@ -67,9 +75,11 @@ export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null
               </dd>
             </div>
           ))}
-          <p className="px-4 py-2.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
-            {t("Tell the tutor in a session if any of this has changed.")}
-          </p>
+          {!readOnly && (
+            <p className="px-4 py-2.5 text-[11px] leading-4 text-[var(--muted-foreground)]">
+              {t("Tell the tutor in a session if any of this has changed.")}
+            </p>
+          )}
         </dl>
       )}
     </section>

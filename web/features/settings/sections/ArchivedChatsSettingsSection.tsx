@@ -49,7 +49,7 @@ export default function ArchivedChatsSettingsSection() {
   const load = useCallback(async () => {
     const [nextSessions, nextTopics, nextCollections] = await Promise.all([
       listAllSessions({ force: true, allWorkspaces: true }),
-      fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
+      fetchMasteryTopicIndex({ status: "all" }).catch(() => [] as MasteryTopicLabel[]),
       fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
     ]);
     setSessions(nextSessions);

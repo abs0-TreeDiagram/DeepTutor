@@ -9,8 +9,9 @@ import {
 } from '@/components/learning/LearningShell'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Compass, Plus, Sparkles } from 'lucide-react'
+import { Archive, ArrowRight, Compass, Plus, Sparkles } from 'lucide-react'
 
 import type { MasteryTopic } from '@/lib/learning-api'
 import {
@@ -38,7 +39,10 @@ export function TopicAtlas({
   onRetry: () => void
 }) {
   const { t } = useTranslation()
-  const activeTopics = topics.filter(topic => topic.metadata.status === 'active')
+  const [status, setStatus] = useState<'active' | 'archived'>('active')
+  const activeTopics = topics.filter(topic => topic.metadata.status !== 'archived')
+  const archivedTopics = topics.filter(topic => topic.metadata.status === 'archived')
+  const visibleTopics = status === 'active' ? activeTopics : archivedTopics
   const dueCount = activeTopics.reduce(
     (count, topic) => count + topic.reviews.filter(review => review.due).length,
     0
@@ -53,6 +57,29 @@ export function TopicAtlas({
       subtitle={t(
         "Work through each topic's knowledge points, then pick up any session where you left off."
       )}
+      tabs={
+        <div className="inline-flex gap-1 rounded-lg bg-[var(--muted)] p-1">
+          {([
+            ['active', t('mastery.archive.active'), activeTopics.length],
+            ['archived', t('mastery.archive.archived'), archivedTopics.length],
+          ] as const).map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={status === value}
+              onClick={() => setStatus(value)}
+              className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-[13px] font-medium transition ${
+                status === value
+                  ? 'bg-[var(--background)] text-[var(--foreground)] shadow-sm'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {label}{' '}
+              {!loading && <span className="text-xs tabular-nums opacity-75">{count}</span>}
+            </button>
+          ))}
+        </div>
+      }
       action={
         <button
           type="button"
@@ -64,8 +91,8 @@ export function TopicAtlas({
         </button>
       }
     >
-      {dueCount > 0 && (
-        <section className="mt-8 flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--muted-foreground)]/[0.07] px-4 py-3.5 text-sm text-[var(--foreground)] sm:flex-row sm:items-center">
+      {status === 'active' && dueCount > 0 && (
+        <section className="mb-6 flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--muted-foreground)]/[0.07] px-4 py-3.5 text-sm text-[var(--foreground)] sm:flex-row sm:items-center">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--muted-foreground)]/15 text-[var(--muted-foreground)]">
             <Sparkles className="h-4 w-4" />
           </span>
@@ -110,16 +137,20 @@ export function TopicAtlas({
       {error && <LearningErrorState message={error} onRetry={onRetry} />}
       {loading ? (
         <LearningSkeleton count={6} />
-      ) : activeTopics.length > 0 ? (
+      ) : visibleTopics.length > 0 ? (
         <section
-          aria-label={t('Active learning topics')}
-          className={`mt-9 ${pageGridClass(3)}`}
+          aria-label={status === 'active' ? t('Active learning topics') : t('mastery.archive.archived')}
+          className={pageGridClass(3)}
         >
-          {activeTopics.map(topic => (
+          {visibleTopics.map(topic => (
             <TopicMapCard key={libraryItemKey(topic, topic.path_id)} topic={topic} />
           ))}
         </section>
-      ) : !error ? (
+      ) : error ? null : status === 'archived' ? (
+        <LearningEmptyState icon={<Archive size={28} />} title={t('mastery.archive.empty')} />
+      ) : archivedTopics.length > 0 ? (
+        <LearningEmptyState icon={<Compass size={28} />} title={t('mastery.archive.noneActive')} />
+      ) : (
         <LearningEmptyState
           icon={<Compass size={28} />}
           title={t('Your atlas is still uncharted')}
@@ -137,7 +168,7 @@ export function TopicAtlas({
             </button>
           }
         />
-      ) : null}
+      )}
     </LearningShell>
   )
 }

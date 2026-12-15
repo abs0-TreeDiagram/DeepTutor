@@ -37,7 +37,7 @@ function MasteryPathRoute() {
   const loadTopics = useCallback(async () => {
     setError(null);
     try {
-      const result = await learningLibrary<MasteryTopic>("mastery");
+      const result = await learningLibrary<MasteryTopic>("mastery", { status: "all" });
       setTopics(result.items);
     } catch (reason) {
       setError(
@@ -52,6 +52,8 @@ function MasteryPathRoute() {
 
   useEffect(() => {
     void loadTopics();
+    window.addEventListener("mastery-topics-changed", loadTopics);
+    return () => window.removeEventListener("mastery-topics-changed", loadTopics);
   }, [loadTopics]);
 
 

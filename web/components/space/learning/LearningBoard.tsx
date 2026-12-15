@@ -44,12 +44,14 @@ export function LearningBoard({
   modules,
   revision,
   zh,
+  readOnly = false,
   onStartTutoring,
 }: {
   pathId: string;
   modules: BoardModule[];
   revision: number;
   zh: boolean;
+  readOnly?: boolean;
   onStartTutoring: (knowledgePointName: string) => void;
 }) {
   const { t } = useTranslation();
@@ -150,7 +152,7 @@ export function LearningBoard({
                           {Math.round(card.mastery_level * 100)}%
                         </span>
                       </div>
-                      {card.next_review_at && (
+                      {!readOnly && card.next_review_at && (
                         <div className="mt-1.5 flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                           <BookOpen className="h-3 w-3" />
                           {t("Review")} {formatRelative(card.next_review_at, zh)}
@@ -162,15 +164,17 @@ export function LearningBoard({
                       <div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3">
                         {loaded && report ? (
                           <>
-                            <ObjectiveDetail report={report} zh={zh} />
-                            <button
-                              type="button"
-                              onClick={() => onStartTutoring(card.name)}
-                              className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-xs font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
-                            >
-                              <MessageSquare className="h-3.5 w-3.5" />
-                              {t("Start tutoring")}
-                            </button>
+                            <ObjectiveDetail report={report} zh={zh} hideReview={readOnly} />
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                onClick={() => onStartTutoring(card.name)}
+                                className="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-xs font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
+                              >
+                                <MessageSquare className="h-3.5 w-3.5" />
+                                {t("Start tutoring")}
+                              </button>
+                            )}
                           </>
                         ) : reportError ? (
                           <p className="py-3 text-center text-xs text-[var(--muted-foreground)]">

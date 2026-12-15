@@ -204,6 +204,7 @@ export function MasteryStudy({
   const confirmResearchOutline = useResearchOutlineContinuation();
   const {
     topic,
+    archived,
     topicError,
     knowledgeBases,
     sessionError,
@@ -214,6 +215,7 @@ export function MasteryStudy({
     routeSessionId,
     requestedMode,
   );
+  const canStudy = Boolean(topic) && !archived;
   const hasMessages = state.messages.length > 0;
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
@@ -385,10 +387,11 @@ export function MasteryStudy({
   // held until the composer exists: on the first render this screen is still
   // waiting on the topic and has nothing to type into.
   useEffect(() => {
+    if (!canStudy) return;
     const pending = consumePendingPrompt("mastery_path");
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (pending) setPendingPrompt(pending);
-  }, []);
+  }, [canStudy]);
 
   useEffect(() => {
     if (!pendingPrompt || !prefillInputRef.current) return;
@@ -404,7 +407,7 @@ export function MasteryStudy({
   // call costs nothing but the offer.
   const [askHint, setAskHint] = useState("");
   useEffect(() => {
-    if (state.isStreaming || sessionLoading || sessionError) return;
+    if (!canStudy || state.isStreaming || sessionLoading || sessionError) return;
     let cancelled = false;
     void fetchMasteryAskHint(pathId, state.sessionId ?? "")
       .then((hint) => {
@@ -417,6 +420,7 @@ export function MasteryStudy({
       cancelled = true;
     };
   }, [
+    canStudy,
     pathId,
     sessionError,
     sessionLoading,
@@ -438,7 +442,7 @@ export function MasteryStudy({
     pointId: string;
   } | null>(null);
   useEffect(() => {
-    if (!topic) return;
+    if (!topic || archived) return;
     const nextStatus = new Map<string, string>();
     for (const region of topic.map.modules) {
       for (const point of region.knowledge_points) {
@@ -461,17 +465,17 @@ export function MasteryStudy({
         }
       }
     }
-  }, [topic]);
+  }, [archived, topic]);
 
   const submit = useCallback(
     (value: string) => {
       const content = value.trim();
-      if (!content || state.isStreaming || sessionLoading || sessionError)
+      if (!canStudy || !content || state.isStreaming || sessionLoading || sessionError)
         return false;
       sendMessage(content);
       return true;
     },
-    [sendMessage, sessionError, sessionLoading, state.isStreaming],
+    [canStudy, sendMessage, sessionError, sessionLoading, state.isStreaming],
   );
 
   // Answering a question card starts the next turn: posing the question ended
@@ -545,7 +549,7 @@ export function MasteryStudy({
 
   useMasteryOpening({
     pathId,
-    topicReady: Boolean(topic),
+    topicReady: canStudy,
     hasMessages,
     sessionLoading,
     sessionError,
@@ -618,6 +622,22 @@ export function MasteryStudy({
   }
 
   const displayName = topicDisplayName(topic, t);
+  const archiveNotice = archived && (
+    <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-[var(--border)] px-4 py-4 text-sm text-[var(--muted-foreground)]">
+      <span>{routeSessionId ? t("mastery.archive.history") : t("mastery.archive.archived")}</span>
+      <Link href={masteryTopicRoute(pathId)} className="font-medium text-[var(--primary)] hover:underline">
+        {t("mastery.archive.restoreFromDetails")}
+      </Link>
+    </div>
+  );
+  if (archived && !routeSessionId) {
+    return (
+      <div className="mastery-shell flex h-full flex-col items-center justify-center px-6 text-center">
+        <h1 className="mb-4 font-semibold">{displayName}</h1>
+        {archiveNotice}
+      </div>
+    );
+  }
   const waypoint = currentWaypoint(topic, displayName, t);
   const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
@@ -681,12 +701,12 @@ export function MasteryStudy({
             fix that for me" — and that question can only be asked by someone
             who can see the other two exist. */}
         <PageBarSlot name="actions" className="contents">
-        <ModeSwitch
+        {!archived && <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}
           disabled={state.isStreaming || modeBusy || sessionLoading}
           className="shrink-0"
-        />
+        />}
 
         <div className="flex shrink-0 items-center gap-1.5 pl-2">
           <button
@@ -773,7 +793,7 @@ export function MasteryStudy({
                     question "have we started learning yet?" is asked by
                     someone scrolled halfway down, not by someone looking at a
                     blank screen. */}
-                {MODE_PRESENTATION[sessionMode].noteKey && (
+                {!archived && MODE_PRESENTATION[sessionMode].noteKey && (
                   <p className="mb-6 rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-3.5 py-2.5 text-[12px] leading-5 text-[var(--muted-foreground)]">
                     {t(MODE_PRESENTATION[sessionMode].noteKey)}
                   </p>
@@ -792,14 +812,14 @@ export function MasteryStudy({
                     <p className="mt-2 text-xs leading-5 text-[var(--muted-foreground)]">
                       {sessionError}
                     </p>
-                    <Link
+                    {!archived && <Link
                       href={masterySessionsRoute(pathId)}
                       className="mt-4 inline-flex rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-medium text-[var(--primary-foreground)]"
                     >
                       {t("Start a new session")}
-                    </Link>
+                    </Link>}
                   </div>
-                ) : !hasMessages ? (
+                ) : !hasMessages && archived ? null : !hasMessages ? (
                   // Reached only when nothing was sent for the learner — a
                   // study conversation, or an opening the send refused. It
                   // therefore has to offer a way in rather than describing
@@ -841,7 +861,7 @@ export function MasteryStudy({
                   </div>
                 ) : (
                   <div className="space-y-9">
-                    {sessionMode === "outline" && total > 0 && (
+                    {!archived && sessionMode === "outline" && total > 0 && (
                       // The outline exists, so this sitting has produced what
                       // it was opened for. Learning happens in a different
                       // kind of session, and nothing on this screen would
@@ -870,6 +890,8 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
+                      key={archived ? "history" : "study"}
+                      readOnly={archived}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}
@@ -922,7 +944,8 @@ export function MasteryStudy({
             <SelectionSpeechToolbar rootRef={messagesContainerRef} />
           </div>
 
-          {!sessionError && (
+          {archiveNotice}
+          {!archived && !sessionError && (
             <div
               ref={composerBoxRef}
               className="shrink-0 bg-[var(--background)]"
@@ -966,7 +989,7 @@ export function MasteryStudy({
         </div>
       )}
 
-      {celebration && (
+      {!archived && celebration && (
         <LevelUpCelebration
           key={celebration.key}
           onDone={() => setCelebration(null)}

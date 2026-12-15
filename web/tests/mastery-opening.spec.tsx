@@ -6,6 +6,7 @@ import {
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
 import { useMasteryStudySession } from "@/hooks/useMasteryStudySession";
+import { MasteryStudy } from "@/components/space/learning/MasteryStudy";
 import { useMasteryOpening } from "@/hooks/useMasteryOpening";
 import { isMasteryDraftSendReady } from "@/lib/mastery-study-route";
 import { setPendingPrompt } from "@/lib/pending-prompt";
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   revision: 0,
   topic: vi.fn(),
+  hint: vi.fn(),
   sessions: vi.fn(),
   getSession: vi.fn(),
   replace: vi.fn(),
@@ -32,7 +34,11 @@ const router = { replace: mocks.replace };
 vi.mock("@/lib/learning-api", () => ({
   fetchMasteryTopic: mocks.topic,
   fetchMasteryTopicSessions: mocks.sessions,
+  fetchMasteryAskHint: mocks.hint,
 }));
+vi.mock("@/components/chat/home/ChatViewerBridges", () => ({ ChatViewerBridges: () => null }));
+vi.mock("@/components/layout/instance-crumbs", () => ({ MasteryPathCrumb: () => null }));
+vi.mock("@/components/space/learning/MasteryComposer", () => ({ MasteryComposer: () => <textarea /> }));
 vi.mock("@/lib/session-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session-api")>()),
   getSession: mocks.getSession,
@@ -111,7 +117,7 @@ function Harness({
   );
   useMasteryOpening({
     pathId,
-    topicReady: Boolean(session.topic),
+    topicReady: Boolean(session.topic) && !session.archived,
     hasMessages: state.messages.length > 0,
     sessionLoading: session.sessionLoading,
     sessionError: session.sessionError,
@@ -143,9 +149,55 @@ beforeEach(() => {
   mocks.requests.length = 0;
   mocks.emit = undefined;
   mocks.topic.mockReset();
+  mocks.hint.mockResolvedValue("");
   mocks.sessions.mockReset();
   mocks.getSession.mockReset();
   mocks.replace.mockClear();
+});
+
+describe("archived mastery sessions", () => {
+  const archived = {
+    ...topic("algebra"),
+    name: "Algebra",
+    metadata: { status: "archived" },
+    next: {},
+  };
+
+  it("links an archived draft back to the course without starting a conversation", async () => {
+    mocks.topic.mockResolvedValue(archived);
+    render(<ChatStateAdapterProvider>
+      <MasteryStudy pathId="algebra" requestedMode="review" />
+    </ChatStateAdapterProvider>);
+    expect(await screen.findByRole("link", { name: "Restore from course details" }))
+      .toHaveAttribute("href", "/learning/mastery/algebra");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(mocks.hint).not.toHaveBeenCalled();
+    expect(mocks.sessions).not.toHaveBeenCalled();
+    expect(starts()).toHaveLength(0);
+  });
+
+  it.each([true, false])("opens an archived lesson read-only even when empty (%s)", async (empty) => {
+    mocks.topic.mockResolvedValue(archived);
+    mocks.sessions.mockResolvedValue([{ session_id: "lesson" }]);
+    mocks.getSession.mockResolvedValue({
+      session_id: "lesson",
+      messages: empty ? [] : [{ id: 1, role: "user", content: "My saved explanation" }],
+      preferences: { workspace_mode: "mastery_path", mastery_path_id: "algebra", mastery_session_mode: "review" },
+    });
+    render(<ChatStateAdapterProvider>
+      <MasteryStudy pathId="algebra" routeSessionId="lesson" />
+    </ChatStateAdapterProvider>);
+    expect(await screen.findByText("This course is archived. You can still read this conversation."))
+      .toBeInTheDocument();
+    await waitFor(() => expect(mocks.getSession).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText("Reopening this session…")).toBeNull());
+    if (!empty) expect(await screen.findByText("My saved explanation")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Review what is due today|Edit/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Start a new session" })).toBeNull();
+    expect(mocks.hint).not.toHaveBeenCalled();
+    expect(starts()).toHaveLength(0);
+  });
 });
 
 describe("mastery opening binding", () => {

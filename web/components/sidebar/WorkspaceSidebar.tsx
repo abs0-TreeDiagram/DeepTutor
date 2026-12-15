@@ -31,6 +31,7 @@ import {
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
 import { readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
+import { sessionsOutsideArchivedTopics } from "@/lib/sidebar-entries";
 
 export default function WorkspaceSidebar() {
   const { t } = useTranslation();
@@ -63,18 +64,16 @@ export default function WorkspaceSidebar() {
       setLoadingSessions(true);
     }
     try {
-      // Only this workspace's conversations: switching workspace is switching
-      // stores. Topic labels only name a group heading, so a failure to load
-      // them must not cost the session list.
+      // Retain previously known archive flags when the topic index is unavailable.
       const [nextSessions, nextTopics, nextCollections] =
         await Promise.all([
           listAllSessions({ force: true }),
-          fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
+          fetchMasteryTopicIndex({ status: "all" }).catch(() => null),
           fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
       if (request !== refreshRequestRef.current) return;
       setSessions(nextSessions);
-      setMasteryTopics(nextTopics);
+      if (nextTopics) setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
     } catch (error) {
@@ -96,10 +95,14 @@ export default function WorkspaceSidebar() {
   // The token above covers mutations made through the chat runtime. A restore
   // from Settings › Archive, or a delete from another surface, arrives on the
   // bus instead.
-  useEffect(
-    () => subscribeSessionChanges(() => void refreshSessions()),
-    [refreshSessions],
-  );
+  useEffect(() => {
+    const unsubscribe = subscribeSessionChanges(refreshSessions);
+    window.addEventListener("mastery-topics-changed", refreshSessions);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("mastery-topics-changed", refreshSessions);
+    };
+  }, [refreshSessions]);
 
   // What the runtime knows about turns in flight, folded onto the server's
   // list so a row's avatar spins for the turn it is actually running.
@@ -111,7 +114,7 @@ export default function WorkspaceSidebar() {
   // ordering by it would nail a long-dead conversation to the top.
   const liveSessions = useMemo(
     () =>
-      sessions.map((session) => {
+      sessionsOutsideArchivedTopics(sessions, masteryTopics).map((session) => {
         const runtime = sessionStatuses[session.session_id];
         return runtime
           ? {
@@ -121,7 +124,7 @@ export default function WorkspaceSidebar() {
             }
           : session;
       }),
-    [sessionStatuses, sessions],
+    [sessionStatuses, sessions, masteryTopics],
   );
   const liveSessionIds = useMemo(
     () => new Set(Object.keys(sessionStatuses)),

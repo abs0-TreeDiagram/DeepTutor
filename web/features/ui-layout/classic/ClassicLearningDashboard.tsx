@@ -75,12 +75,15 @@ export function ClassicLearningDashboard() {
       busy = false
     }
     void refresh()
+    const onTopicsChanged = () => setReload(value => value + 1)
+    window.addEventListener('mastery-topics-changed', onTopicsChanged)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     const timer = window.setInterval(refresh, 30_000)
     return () => {
       alive = false
       window.clearInterval(timer)
+      window.removeEventListener('mastery-topics-changed', onTopicsChanged)
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }

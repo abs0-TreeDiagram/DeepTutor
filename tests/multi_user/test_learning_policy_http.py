@@ -318,11 +318,12 @@ def test_mastery_library_obeys_chat_surface(learner_client, monkeypatch, surface
     _save_learner_grant(learner["id"], "assigned", allowed_surfaces=surfaces)
     calls = []
 
-    async def topics():
-        calls.append(True)
+    async def topics(status="active"):
+        calls.append(status)
         return {"topics": [{"id": "topic"}]}
 
     monkeypatch.setattr(mastery_path, "list_topics", topics)
-    response = client.get("/api/dashboard/learning-library/mastery")
-    assert response.status_code == expected, response.text
-    assert bool(calls) == (expected == 200)
+    for query in ("", "?status=archived", "?status=all"):
+        response = client.get(f"/api/dashboard/learning-library/mastery{query}")
+        assert response.status_code == expected, response.text
+    assert calls == (["active", "archived", "all"] if expected == 200 else [])

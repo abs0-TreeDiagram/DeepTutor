@@ -19,9 +19,11 @@ import { formatAbsolute, formatRelative } from "./format";
 export function ObjectiveDetail({
   report,
   zh,
+  hideReview = false,
 }: {
   report: ObjectiveReport;
   zh: boolean;
+  hideReview?: boolean;
 }) {
   const { t } = useTranslation();
   const qualitative = report.gate === "qualitative";
@@ -37,7 +39,7 @@ export function ObjectiveDetail({
         </Row>
       )}
 
-      {report.review && (
+      {!hideReview && report.review && (
         <Row label={t("Spaced review")}>
           {report.review.due_at
             ? t("Due {{relative}} · {{absolute}}", {

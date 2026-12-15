@@ -1,7 +1,8 @@
 "use client";
 
 import { PageBarSlot } from "@/components/layout/PageChrome";
-import { PageContainer, PAGE_DESCRIPTION_CLASS } from '@/components/layout/FeaturePage'
+import { PageContainer, PAGE_DESCRIPTION_CLASS, PAGE_TITLE_CLASS } from '@/components/layout/FeaturePage'
+import { invalidateClientCache } from "@/lib/client-cache";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { MASTERY_HOME, masterySessionRoute as existingMasterySessionRoute, masterySessionsRoute } from "@/lib/learning-routes";
 
@@ -10,6 +11,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -19,9 +22,7 @@ import {
   Loader2,
   MoreHorizontal,
   PencilRuler,
-  Radio,
   RotateCcw,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 
@@ -54,6 +55,7 @@ import {
   redoProgress,
   renameProgress,
   setMasteryObjectiveOverride,
+  updateMasteryTopicStatus,
   updateMasteryReviewSettings,
   bindMasteryReviewStrategy,
   createMasteryReviewStrategy,
@@ -75,6 +77,7 @@ export default function MasteryTopicPage() {
   const { t, i18n } = useTranslation();
   const zh = Boolean(i18n.language?.toLowerCase().startsWith("zh"));
   const [topic, setTopic] = useState<MasteryTopic | null>(null);
+  const archived = topic?.metadata.status === "archived";
   const [sessions, setSessions] = useState<TopicSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [sessionsLoading, setSessionsLoading] = useState(true);
@@ -91,6 +94,7 @@ export default function MasteryTopicPage() {
   const [boardError, setBoardError] = useState(false);
   const [boardRequestNonce, setBoardRequestNonce] = useState(0);
   const [mutationBusy, setMutationBusy] = useState(false);
+  const [statusError, setStatusError] = useState(false);
   const [retentionBusy, setRetentionBusy] = useState(false);
   const [retentionError, setRetentionError] = useState<string | null>(null);
   const [strategies, setStrategies] = useState<
@@ -126,7 +130,11 @@ export default function MasteryTopicPage() {
   const loadTopic = useCallback(async () => {
     try {
       const next = await fetchMasteryTopic(pathId, { cache: "no-store" });
-      setTopic(next);
+      setTopic((current) =>
+        current?.path_id === next.path_id && current.path_revision > next.path_revision
+          ? current
+          : next,
+      );
       setError(null);
     } catch (reason) {
       setError(
@@ -206,12 +214,10 @@ export default function MasteryTopicPage() {
     if (!stillThere) setSelectedId(null);
   }, [selectedId, topic]);
 
-  const sourceLabels = useMemo(
-    () =>
-      topic?.sources.filter((source) => source.kind !== "goal").slice(0, 5) ??
-      [],
-    [topic],
-  );
+  const sourceLabels = useMemo(() => {
+    const materials = topic?.sources.filter((source) => source.kind !== "goal") ?? [];
+    return archived ? materials : materials.slice(0, 5);
+  }, [topic, archived]);
   const displayName = topic ? topicDisplayName(topic, t) : "";
 
   const refresh = async () => {
@@ -356,6 +362,25 @@ export default function MasteryTopicPage() {
     }
   };
 
+  const changeStatus = async (status: MasteryTopic["metadata"]["status"]) => {
+    if (!topic || mutationBusy) return;
+    setMutationBusy(true);
+    setStatusError(false);
+    try {
+      const saved = await updateMasteryTopicStatus(pathId, status, topic.path_revision);
+      setTopic(saved);
+      invalidateClientCache("navigation:learning-index");
+      window.dispatchEvent(new Event("mastery-topics-changed"));
+      activity.refresh();
+    } catch {
+      // A concurrent edit or active turn can block the change. Never retry a write automatically.
+      setStatusError(true);
+      await loadTopic();
+    } finally {
+      setMutationBusy(false);
+    }
+  };
+
   const handleReset = async () => {
     setMutationBusy(true);
     try {
@@ -462,76 +487,106 @@ export default function MasteryTopicPage() {
             {t("Learning topics")}
           </Link>
           {/* The goal's own actions go up to the page bar, top right. */}
-          <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
-            <button
-              type="button"
-              onClick={(event) => openMaterials(event.currentTarget)}
-              className="dt-quiet-button"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("Edit materials")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={(event) => openEditor(event.currentTarget)}
-              className="dt-quiet-button"
-            >
-              <PencilRuler className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("Edit modules")}</span>
-            </button>
-            <details className="relative">
-              <summary className="dt-quiet-button is-icon cursor-pointer list-none">
-                <MoreHorizontal className="h-4 w-4" />
-                <span className="sr-only">{t("More actions")}</span>
-              </summary>
-              <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 text-xs shadow-xl">
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    openConfirmation("reset", event.currentTarget)
-                  }
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> {t("Reset progress")}
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    openConfirmation("delete", event.currentTarget)
-                  }
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-600 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> {t("Delete topic")}
-                </button>
-              </div>
-            </details>
-          </PageBarSlot>
+          {!archived && (
+            <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(event) => openMaterials(event.currentTarget)}
+                className="dt-quiet-button"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t("Edit materials")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={(event) => openEditor(event.currentTarget)}
+                className="dt-quiet-button"
+              >
+                <PencilRuler className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t("Edit modules")}</span>
+              </button>
+              <details className="relative">
+                <summary className="dt-quiet-button is-icon cursor-pointer list-none">
+                  <MoreHorizontal className="h-4 w-4" />
+                  <span className="sr-only">{t("More actions")}</span>
+                </summary>
+                <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 text-xs shadow-xl">
+                  <button
+                    type="button"
+                    disabled={mutationBusy || strategyBusy || retentionBusy}
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      void changeStatus("archived");
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)] disabled:opacity-50"
+                  >
+                    <Archive className="h-3.5 w-3.5" /> {t("mastery.archive.archive")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openConfirmation("reset", event.currentTarget)
+                    }
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> {t("Reset progress")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openConfirmation("delete", event.currentTarget)
+                    }
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-600 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t("Delete topic")}
+                  </button>
+                </div>
+              </details>
+            </PageBarSlot>
+          )}
         </div>
 
         <header className="dt-page-header mt-2 mb-6 flex flex-col gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-3">
               <div className="min-w-0">
-                <PathTitle
-                  displayName={displayName}
-                  storedName={topic.name}
-                  onRename={handleRename}
-                />
+                {archived ? (
+                  <h1 className={PAGE_TITLE_CLASS}>{displayName}</h1>
+                ) : (
+                  <PathTitle
+                    displayName={displayName}
+                    storedName={topic.name}
+                    onRename={handleRename}
+                  />
+                )}
                 <p className={PAGE_DESCRIPTION_CLASS}>
                   {topic.metadata.description || topic.metadata.goal}
                 </p>
               </div>
             </div>
             {sourceLabels.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                {sourceLabels.map((source) => (
-                  <span
-                    key={source.id}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--muted)] px-2.5 py-1 text-[10px] text-[var(--muted-foreground)]"
-                  >
-                    <BookOpen className="h-3 w-3" /> {source.label}
-                  </span>
-                ))}
+              <div
+                role="group"
+                aria-label={t("Materials")}
+                className="mt-4 flex max-h-36 flex-wrap items-center gap-2 overflow-y-auto"
+              >
+                {sourceLabels.map((source) =>
+                  archived && source.excerpt?.trim() ? (
+                    <details key={source.id} className="max-w-full rounded-lg bg-[var(--muted)] px-2.5 py-1 open:w-full">
+                      <summary className="cursor-pointer break-words text-xs">{source.label}</summary>
+                      <p className="my-2 whitespace-pre-wrap break-words text-xs leading-5">
+                        {source.excerpt}
+                      </p>
+                    </details>
+                  ) : (
+                    <span
+                      key={source.id}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--muted)] px-2.5 py-1 text-[10px] text-[var(--muted-foreground)]"
+                    >
+                      <BookOpen className="h-3 w-3" /> {source.label}
+                    </span>
+                  ),
+                )}
               </div>
             )}
           </div>
@@ -555,69 +610,97 @@ export default function MasteryTopicPage() {
           </div>
         </header>
 
-        <section className="dt-next-up mt-2">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <span className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
-              {t("Next up")}
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-[14px] font-medium text-[var(--foreground)]">
-                {needsRouteRepair
-                  ? t("Design the outline")
-                  : topic.next.knowledge_point_name ||
-                    t("Celebrate completion")}
+        {statusError && (
+          <p role="alert" className="mb-2 text-sm text-[var(--destructive)]">
+            {t("mastery.archive.error")}
+          </p>
+        )}
+        {archived ? (
+          <section className="dt-next-up mt-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <Archive className="h-4 w-4 shrink-0 text-[var(--muted-foreground)]" />
+              <div role="status">
+                <h2 className="text-sm font-medium">{t("mastery.archive.archived")}</h2>
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                  {t("mastery.archive.notice")}
+                </p>
               </div>
-              <p className="mt-0.5 truncate text-[12px] text-[var(--muted-foreground)]">
-                {needsRouteRepair
-                  ? t(
-                      "This goal has no outline yet. Open a session and the tutor will design one with you.",
-                    )
-                  : nextCopy}
-              </p>
             </div>
-          </div>
-          {needsRouteRepair ? (
             <button
               type="button"
-              onClick={(event) => openEditor(event.currentTarget)}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
+              disabled={mutationBusy}
+              onClick={() => void changeStatus("active")}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90 disabled:opacity-50"
             >
-              <PencilRuler className="h-4 w-4" />
-              {t("Add modules")}
-              <ArrowRight className="h-3.5 w-3.5" />
+              {mutationBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}
+              {t("mastery.archive.restore")}
             </button>
-          ) : (
-            <Link
-              onClick={() => {
-                if (topic.next.action === "review") {
-                  setPendingPrompt(
-                    masteryOpeningMessage("review", t as Translate, {
-                      dueTitles: topic.next.knowledge_point_name
-                        ? [topic.next.knowledge_point_name]
-                        : [],
-                    }),
-                    masteryOpeningScope(pathId, "review"),
-                  );
+          </section>
+        ) : (
+          <section className="dt-next-up mt-2">
+            <div className="flex min-w-0 items-baseline gap-3">
+              <span className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
+                {t("Next up")}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[14px] font-medium text-[var(--foreground)]">
+                  {needsRouteRepair
+                    ? t("Design the outline")
+                    : topic.next.knowledge_point_name ||
+                      t("Celebrate completion")}
+                </div>
+                <p className="mt-0.5 truncate text-[12px] text-[var(--muted-foreground)]">
+                  {needsRouteRepair
+                    ? t(
+                        "This goal has no outline yet. Open a session and the tutor will design one with you.",
+                      )
+                    : nextCopy}
+                </p>
+              </div>
+            </div>
+            {needsRouteRepair ? (
+              <button
+                type="button"
+                onClick={(event) => openEditor(event.currentTarget)}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
+              >
+                <PencilRuler className="h-4 w-4" />
+                {t("Add modules")}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <Link
+                onClick={() => {
+                  if (topic.next.action === "review") {
+                    setPendingPrompt(
+                      masteryOpeningMessage("review", t as Translate, {
+                        dueTitles: topic.next.knowledge_point_name
+                          ? [topic.next.knowledge_point_name]
+                          : [],
+                      }),
+                      masteryOpeningScope(pathId, "review"),
+                    );
+                  }
+                }}
+                href={
+                  topic.next.action === "review"
+                    ? masterySessionRoute(pathId, "review")
+                    : continuationSessionId
+                      ? existingMasterySessionRoute(pathId, continuationSessionId)
+                      : masterySessionsRoute(pathId)
                 }
-              }}
-              href={
-                topic.next.action === "review"
-                  ? masterySessionRoute(pathId, "review")
-                  : continuationSessionId
-                    ? existingMasterySessionRoute(pathId, continuationSessionId)
-                    : masterySessionsRoute(pathId)
-              }
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
-            >
-              {nextCta
-                ? t(nextCta.en)
-                : topic.session_count > 0
-                  ? t("Continue learning")
-                  : t("Begin first waypoint")}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          )}
-        </section>
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[13px] font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
+              >
+                {nextCta
+                  ? t(nextCta.en)
+                  : topic.session_count > 0
+                    ? t("Continue learning")
+                    : t("Begin first waypoint")}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </section>
+        )}
 
         <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
           {needsRouteRepair ? (
@@ -630,32 +713,36 @@ export default function MasteryTopicPage() {
               <h2 className="mt-4 text-lg font-semibold">
                 {t("No outline yet")}
               </h2>
-              <p className="mt-2 max-w-md text-sm leading-6 text-[var(--muted-foreground)]">
-                {t(
-                  "Open a session and the tutor will read your materials, ask what you already know and how much time you have, then design the outline with you.",
-                )}
-              </p>
-              <Link
-                onClick={() =>
-                  setPendingPrompt(
-                    masteryOpeningMessage("outline", t),
-                    masteryOpeningScope(pathId, "outline"),
-                  )
-                }
-                href={masterySessionRoute(pathId, "outline")}
-                className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
-              >
-                {t("Design the outline with the tutor")}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <button
-                type="button"
-                onClick={(event) => openEditor(event.currentTarget)}
-                className="mt-3 inline-flex h-9 items-center gap-2 rounded-xl px-3 text-[13px] text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-              >
-                <PencilRuler className="h-3.5 w-3.5" />
-                {t("Write the modules myself")}
-              </button>
+              {!archived && (
+                <>
+                  <p className="mt-2 max-w-md text-sm leading-6 text-[var(--muted-foreground)]">
+                    {t(
+                      "Open a session and the tutor will read your materials, ask what you already know and how much time you have, then design the outline with you.",
+                    )}
+                  </p>
+                  <Link
+                    onClick={() =>
+                      setPendingPrompt(
+                        masteryOpeningMessage("outline", t),
+                        masteryOpeningScope(pathId, "outline"),
+                      )
+                    }
+                    href={masterySessionRoute(pathId, "outline")}
+                    className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] transition hover:opacity-90"
+                  >
+                    {t("Design the outline with the tutor")}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={(event) => openEditor(event.currentTarget)}
+                    className="mt-3 inline-flex h-9 items-center gap-2 rounded-xl px-3 text-[13px] text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+                  >
+                    <PencilRuler className="h-3.5 w-3.5" />
+                    {t("Write the modules myself")}
+                  </button>
+                </>
+              )}
             </section>
           ) : (
             <div className="flex min-h-0 min-w-0 flex-col gap-5 lg:h-full">
@@ -724,6 +811,7 @@ export default function MasteryTopicPage() {
                   modules={board.modules}
                   revision={Math.max(topic.path_revision, activity.revision)}
                   zh={zh}
+                  readOnly={archived}
                   onStartTutoring={startBoardTutoring}
                 />
               ) : boardError ? (
@@ -736,50 +824,53 @@ export default function MasteryTopicPage() {
                 </div>
               )}
               </div>
-              <ReviewTrail
-                key={pathId}
-                reviews={topic.reviews}
-                desiredRetention={
-                  topic.review_settings?.desired_retention ??
-                  topic.reviews[0]?.desired_retention ??
-                  0.9
-                }
-                retentionBusy={retentionBusy}
-                retentionError={retentionError}
-                onRetentionChange={(value) => void handleRetentionChange(value)}
-                strategies={strategies}
-                selectedStrategyId={
-                  topic.review_settings?.strategy?.template_id ?? ""
-                }
-                strategyLoading={strategiesLoading}
-                strategyError={strategiesError ?? strategyError}
-                strategyBusy={strategyBusy}
-                onStrategyChange={handleStrategyChange}
-                onRetryStrategies={strategiesError ? loadStrategies : undefined}
-                onStrategySave={handleStrategySave}
-                onStrategyDuplicate={handleStrategyDuplicate}
-                onStrategyDelete={handleStrategyDelete}
-                zh={zh}
-                onSelect={(objectiveId) => {
-                  setSelectedId(objectiveId);
-                  document
-                    .getElementById("mastery-outline-start")
-                    ?.scrollIntoView({
-                      behavior: window.matchMedia(
-                        "(prefers-reduced-motion: reduce)",
-                      ).matches
-                        ? "auto"
-                        : "smooth",
-                    });
-                }}
-                onStartReview={startReview}
-              />
+              {!archived && (
+                <ReviewTrail
+                  key={pathId}
+                  reviews={topic.reviews}
+                  desiredRetention={
+                    topic.review_settings?.desired_retention ??
+                    topic.reviews[0]?.desired_retention ??
+                    0.9
+                  }
+                  retentionBusy={retentionBusy}
+                  retentionError={retentionError}
+                  onRetentionChange={(value) => void handleRetentionChange(value)}
+                  strategies={strategies}
+                  selectedStrategyId={
+                    topic.review_settings?.strategy?.template_id ?? ""
+                  }
+                  strategyLoading={strategiesLoading}
+                  strategyError={strategiesError ?? strategyError}
+                  strategyBusy={strategyBusy}
+                  onStrategyChange={handleStrategyChange}
+                  onRetryStrategies={strategiesError ? loadStrategies : undefined}
+                  onStrategySave={handleStrategySave}
+                  onStrategyDuplicate={handleStrategyDuplicate}
+                  onStrategyDelete={handleStrategyDelete}
+                  zh={zh}
+                  onSelect={(objectiveId) => {
+                    setSelectedId(objectiveId);
+                    document
+                      .getElementById("mastery-outline-start")
+                      ?.scrollIntoView({
+                        behavior: window.matchMedia(
+                          "(prefers-reduced-motion: reduce)",
+                        ).matches
+                          ? "auto"
+                          : "smooth",
+                      });
+                  }}
+                  onStartReview={startReview}
+                />
+              )}
             </div>
           )}
           <div className="flex min-h-0 min-w-0 flex-col gap-5 lg:h-full">
-            <LearnerProfileCard profile={topic.learner_profile} />
+            <LearnerProfileCard profile={topic.learner_profile} readOnly={archived} />
             <SessionCamp
               pathId={pathId}
+              readOnly={archived}
               sessions={sessions}
               loading={sessionsLoading}
               stale={sessionsError}
@@ -789,7 +880,7 @@ export default function MasteryTopicPage() {
           </div>
         </div>
       </PageContainer>
-      {materialsOpen && (
+      {!archived && materialsOpen && (
         <EditTopicMaterialsDialog
           topic={topic}
           returnFocusRef={materialsTriggerRef}
@@ -801,7 +892,7 @@ export default function MasteryTopicPage() {
           }}
         />
       )}
-      {editorOpen && (
+      {!archived && editorOpen && (
         <EditTopicRouteDialog
           topic={topic}
           returnFocusRef={editorTriggerRef}
@@ -814,7 +905,7 @@ export default function MasteryTopicPage() {
           }}
         />
       )}
-      {confirmAction === "reset" && (
+      {!archived && confirmAction === "reset" && (
         <ConfirmDialog
           title={t("Reset learning progress?")}
           description={t(
@@ -828,7 +919,7 @@ export default function MasteryTopicPage() {
           onClose={() => setConfirmAction(null)}
         />
       )}
-      {confirmAction === "delete" && (
+      {!archived && confirmAction === "delete" && (
         <ConfirmDialog
           title={t("Permanently delete this topic?")}
           description={t(

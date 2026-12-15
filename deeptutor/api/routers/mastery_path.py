@@ -8,6 +8,7 @@ import html
 import json
 import re
 import time
+from typing import Literal
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -38,7 +39,12 @@ from deeptutor.learning.objective_relations import (
 )
 from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.learning.service import LearningService
-from deeptutor.learning.storage import LearningConflictError, LearningStore
+from deeptutor.learning.storage import (
+    ArchivedTopicError,
+    LearningConflictError,
+    LearningStore,
+    PathLeaseConflictError,
+)
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
@@ -154,10 +160,10 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 @asynccontextmanager
 async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
-    from deeptutor.learning.storage import PathLeaseConflictError
-
-    await _cancel_active_learning_turn(book_id)
     store = LearningStore()
+    if await asyncio.to_thread(store.is_topic_archived, book_id):
+        raise HTTPException(status_code=409, detail=str(ArchivedTopicError()))
+    await _cancel_active_learning_turn(book_id)
     operation_id = f"api-{uuid.uuid4().hex}"
     try:
         await asyncio.to_thread(
@@ -170,6 +176,8 @@ async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = 
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+    except ArchivedTopicError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except PathLeaseConflictError as exc:
         raise HTTPException(
             status_code=409,
@@ -294,6 +302,11 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     modules: list[ModuleInput] = Field(default_factory=list, max_length=MAX_MODULE_LIMIT)
 
 
+class TopicStatusRequest(BaseModel):
+    status: Literal["active", "archived"]
+    expected_revision: StrictInt = Field(ge=0)
+
+
 class EditTopicMapRequest(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
     modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
@@ -406,11 +419,15 @@ def _review_queue(progress, *, now: float | None = None) -> list[dict]:
     ]
 
 
-def _read_projection(progress, *, now: float | None = None):
+def _read_projection(progress, *, now: float | None = None, archived: bool = False):
     """Build a fresh queue for reads without persisting hydration or time drift."""
     from deeptutor.learning.review_strategy import scheduler_for_progress
 
     projected = progress.model_copy(deep=True)
+    if archived:
+        # Suppress recommendations without changing durable deadlines or losing history.
+        projected.review_queue = []
+        return projected
     moment = time.time() if now is None else now
     projected.review_queue = scheduler_for_progress(projected).build_review_queue(
         projected, now=moment
@@ -464,7 +481,7 @@ def _topic_payload_from_snapshot(
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
-    projected = _read_projection(progress, now=moment)
+    projected = _read_projection(progress, now=moment, archived=topic.metadata.status == "archived")
     # A stored source says what the learner chose, not that its knowledge base
     # still exists. Override the flag for this response only; the snapshot is
     # never rewritten.
@@ -524,19 +541,19 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 
 
 @router.get("/topics")
-async def list_topics():
+async def list_topics(status: Literal["active", "archived", "all"] = "active"):
     store = LearningStore()
     topics = await asyncio.to_thread(
         lambda: [
             _topic_payload_from_snapshot(*snapshot)
-            for snapshot in store.list_topic_snapshots(status="active")
+            for snapshot in store.list_topic_snapshots(status=status)
         ]
     )
     return {"topics": topics}
 
 
 @router.get("/topics/index")
-async def list_topic_index():
+async def list_topic_index(status: Literal["active", "archived", "all"] = "active"):
     """Just enough to *name* a topic: id, title, emoji.
 
     The sidebar groups study conversations under their topic, and it refreshes
@@ -556,9 +573,10 @@ async def list_topic_index():
                     "path_id": progress.book_id,
                     "name": learning_policy.path_display_name(progress),
                     "emoji": topic.metadata.emoji,
+                    **({"status": topic.metadata.status} if status != "active" else {}),
                 }
                 for progress, topic, _session_count, _interaction in store.list_topic_snapshots(
-                    status="active"
+                    status=status
                 )
             ]
         )
@@ -677,6 +695,36 @@ async def create_topic(body: ConfirmTopicRequest):
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.put("/topics/{path_id}/status")
+async def set_topic_status(path_id: str, body: TopicStatusRequest):
+    """Archive or restore a course without interrupting an active tutor turn."""
+    _validate_book_id(path_id)
+    store = LearningStore()
+    # After a restart a completed turn can still own the path. Only release
+    # that specific turn. The write transaction checks ownership again.
+    lease = await asyncio.to_thread(store.get_path_lease, path_id)
+    if lease is not None and lease.session_id != "__path_api__":
+        from deeptutor.core.turn_status import TERMINAL_TURN_STATUSES
+        from deeptutor.services.session import get_session_store
+
+        turn = await get_session_store().get_turn(lease.turn_id)
+        if turn and turn["status"] in TERMINAL_TURN_STATUSES:
+            await asyncio.to_thread(store.release_path_lease, path_id, turn_id=lease.turn_id)
+    try:
+        await asyncio.to_thread(
+            store.set_topic_status, path_id, body.status, expected_revision=body.expected_revision
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+    except LearningConflictError as exc:
+        raise HTTPException(status_code=409, detail="Refresh the topic and try again.") from exc
+    except PathLeaseConflictError as exc:
+        raise HTTPException(
+            status_code=409, detail="Wait for the current learning turn to finish and try again."
+        ) from exc
+    return await asyncio.to_thread(_topic_payload, store, path_id)
 
 
 @router.put("/topics/{path_id}/sources")
@@ -1100,6 +1148,8 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
         )
 
     store = LearningStore()
+    if await asyncio.to_thread(store.is_topic_archived, path_id):
+        raise HTTPException(status_code=409, detail=str(ArchivedTopicError()))
     progress = await asyncio.to_thread(store.load, path_id)
     has_outline = progress is not None and any(
         module.knowledge_points for module in progress.modules
@@ -1259,11 +1309,21 @@ async def get_progress(book_id: str):
     if progress is None:
         raise HTTPException(status_code=404, detail="Mastery progress not found")
     payload = progress.model_dump(mode="json")
+    if await asyncio.to_thread(service.store.is_topic_archived, book_id):
+        payload["review_queue"] = []
     if progress.pending_question is not None:
         from deeptutor.learning.pending import public_pending_question
 
         payload["pending_question"] = public_pending_question(progress.pending_question).to_dict()
     return payload
+
+
+def _progress_for_display(book_id: str, now: float):
+    service = get_learning_service()
+    progress = service.store.load(book_id)
+    if progress is None:
+        progress = service.get_or_create(book_id)
+    return _read_projection(progress, now=now, archived=service.store.is_topic_archived(book_id))
 
 
 @router.get("/progress/{book_id}/map")
@@ -1272,10 +1332,8 @@ async def get_progress_map(book_id: str):
     every objective's status (new / learning / mastered). The per-type gate
     lives in ``learning.policy`` so the dashboard and the tutor agree."""
     _validate_book_id(book_id)
-    service = get_learning_service()
-    progress = service.get_or_create(book_id)
     moment = time.time()
-    progress = _read_projection(progress, now=moment)
+    progress = await asyncio.to_thread(_progress_for_display, book_id, moment)
     return {
         "book_id": book_id,
         "name": learning_policy.path_display_name(progress),
@@ -1292,10 +1350,8 @@ async def get_progress_board(book_id: str):
     the module order. A read-only projection of the same mastery data the
     tutor and the map view use."""
     _validate_book_id(book_id)
-    service = get_learning_service()
-    progress = service.get_or_create(book_id)
     moment = time.time()
-    progress = _read_projection(progress, now=moment)
+    progress = await asyncio.to_thread(_progress_for_display, book_id, moment)
     summary = learning_policy.map_summary(progress, now=moment)
 
     due_by_kp = {task.knowledge_point_id: task.due_at for task in progress.review_queue}
@@ -1354,10 +1410,13 @@ async def get_objective_report(book_id: str, kp_id: str):
     if progress is None:
         raise HTTPException(status_code=404, detail="Progress not found")
     moment = time.time()
-    progress = _read_projection(progress, now=moment)
+    archived = await asyncio.to_thread(store.is_topic_archived, book_id)
+    progress = _read_projection(progress, now=moment, archived=archived)
     report = learning_policy.objective_report(progress, kp_id, now=moment)
     if report is None:
         raise HTTPException(status_code=404, detail="Objective not found")
+    if archived:
+        report["review"] = None
 
     from deeptutor.learning.pending import public_pending_question
 

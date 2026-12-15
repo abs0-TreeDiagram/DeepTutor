@@ -59,6 +59,7 @@ const fixture = vi.hoisted(() => ({
     renameSessionTitle: vi.fn(async () => undefined),
   },
   routeSessionId: null as string | null,
+  replace: vi.fn(),
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
   listProps: null as {
@@ -94,7 +95,7 @@ vi.mock('@/features/chat/ChatStateAdapter', () => ({
 vi.mock('@/features/chat/controllers/useChatRouteSession', () => ({
   useChatRouteSession: () => ({
     sessionId: fixture.routeSessionId,
-    router: { push: vi.fn(), replace: vi.fn() },
+    router: { push: vi.fn(), replace: fixture.replace },
   }),
 }))
 
@@ -348,6 +349,18 @@ describe('ChatWorkspace smoke', () => {
     fixture.extraCapabilities = []
     fixture.adapter.state = emptyChatState()
     window.localStorage.clear()
+  })
+
+  it('sends a saved chat link through the course archive check before showing a composer', async () => {
+    fixture.routeSessionId = 'lesson'
+    applyState({
+      sessionId: 'lesson', workspaceId: 'math', workspaceMode: 'mastery_path', masteryPathId: 'algebra',
+    })
+    renderWorkspace()
+    await waitFor(() => expect(fixture.replace).toHaveBeenCalledWith(
+      '/learning/mastery/algebra/sessions/lesson?dt_workspace=math', { scroll: false },
+    ))
+    expect(fixture.composerProps).toBeNull()
   })
 
   it('aborts the old cold load when the route remounts for another session', async () => {

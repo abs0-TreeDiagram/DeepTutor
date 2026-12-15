@@ -42,6 +42,15 @@ const pace = question("pace", "How fast should we go?", [
   "Deep dive",
 ]);
 
+it("shows unresolved questions in history without marking them skipped or allowing a reply", () => {
+  render(<AskUserOptions data={card([pace])} onSubmit={vi.fn()} readOnly />);
+  expect(screen.getByText(pace.prompt)).toBeInTheDocument();
+  expect(screen.getByText("Steady pace")).toBeInTheDocument();
+  expect(screen.queryByText("(skipped)")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
 describe("picking an option by its number", () => {
   it("selects the row carrying that number, and still waits for Submit", async () => {
     const submit = vi.fn();

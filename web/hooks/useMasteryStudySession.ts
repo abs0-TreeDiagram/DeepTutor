@@ -56,7 +56,9 @@ export function useMasteryStudySession(
     showCachedSession,
   } = useChatStateAdapter();
 
-  const [topic, setTopic] = useState<MasteryTopic | null>(null);
+  const [loadedTopic, setTopic] = useState<MasteryTopic | null>(null);
+  const topic = loadedTopic?.path_id === pathId ? loadedTopic : null;
+  const archived = topic?.metadata?.status === "archived";
   const [topicError, setTopicError] = useState<string | null>(null);
   const currentRouteKey = `${pathId}:${routeSessionId || "new"}`;
   const [sessionResolution, setSessionResolution] = useState<{
@@ -85,6 +87,11 @@ export function useMasteryStudySession(
   const sessionLoadRef = useRef<AbortController | null>(null);
   const draftRouteGuardRef = useRef<MasteryDraftRouteGuard | null>(null);
   const activity = useMasteryPathActivity(pathId || null);
+
+  useEffect(() => {
+    window.addEventListener("mastery-topics-changed", activity.refresh);
+    return () => window.removeEventListener("mastery-topics-changed", activity.refresh);
+  }, [activity.refresh]);
 
   useEffect(() => {
     let active = true;
@@ -162,7 +169,7 @@ export function useMasteryStudySession(
   );
 
   useEffect(() => {
-    if (topic?.path_id !== pathId) return;
+    if (!topic || (archived && !routeSessionId)) return;
     const routeKey = currentRouteKey;
     if (initializedRouteRef.current === routeKey) return;
     initializedRouteRef.current = routeKey;
@@ -247,6 +254,7 @@ export function useMasteryStudySession(
         });
       });
   }, [
+    archived,
     configureSession,
     currentRouteKey,
     loadSession,
@@ -264,6 +272,7 @@ export function useMasteryStudySession(
   useEffect(() => {
     const newSessionId = state.sessionId;
     if (
+      archived ||
       routeSessionId ||
       !newSessionId ||
       !isMasteryDraftSessionReady({
@@ -281,6 +290,7 @@ export function useMasteryStudySession(
       { scroll: false },
     );
   }, [
+    archived,
     currentRouteKey,
     pathId,
     routeSessionId,
@@ -329,6 +339,7 @@ export function useMasteryStudySession(
 
   return {
     topic,
+    archived,
     topicError,
     knowledgeBases,
     sessionError,

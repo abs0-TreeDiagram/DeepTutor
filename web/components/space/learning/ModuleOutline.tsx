@@ -96,7 +96,8 @@ export function ModuleOutline({
   ) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const nextId = topic.next.knowledge_point_id;
+  const archived = topic.metadata?.status === "archived";
+  const nextId = archived ? null : topic.next.knowledge_point_id;
   const topicName = topicDisplayName(topic, t);
 
   return (
@@ -178,6 +179,7 @@ export function ModuleOutline({
                         pathId={topic.path_id}
                         objectiveId={point.id}
                         revision={revision}
+                        readOnly={archived}
                         zh={zh}
                         onClose={() => onSelect(null)}
                         onOverride={onOverride}
@@ -198,6 +200,7 @@ function ObjectiveDrawer({
   pathId,
   objectiveId,
   revision,
+  readOnly,
   zh,
   onClose,
   onOverride,
@@ -205,6 +208,7 @@ function ObjectiveDrawer({
   pathId: string;
   objectiveId: string;
   revision: number;
+  readOnly: boolean;
   zh: boolean;
   onClose: () => void;
   onOverride: (
@@ -273,9 +277,9 @@ function ObjectiveDrawer({
               {t("Collapse")}
             </button>
           </div>
-          <ObjectiveDetail report={report} zh={zh} />
+          <ObjectiveDetail report={report} zh={zh} hideReview={readOnly} />
 
-          {(!report.assessed_mastered || report.has_learner_override) && (
+          {!readOnly && (!report.assessed_mastered || report.has_learner_override) && (
             <div className="mt-5 pt-1">
               {report.mastery_source === "learner" || report.has_learner_override ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">

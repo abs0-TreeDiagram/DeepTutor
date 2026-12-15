@@ -15,6 +15,7 @@ race on a shared object.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 import asyncio
 import json
 import logging
@@ -876,7 +877,31 @@ async def _unbuilt_status_message(
     )
 
 
-class MasteryStatusTool(BaseTool):
+class _StudyTool(BaseTool):
+    """Run a tutor action only on a path available for study."""
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.learning.storage import ArchivedTopicError
+
+        path_id = _resolve_path_id(kwargs)
+        if not path_id:
+            return _no_path_result()
+        service = _new_service()
+        try:
+            # Resuming a card or changing mode may never write to the path.
+            if await asyncio.to_thread(service.store.is_topic_archived, path_id):
+                raise ArchivedTopicError()
+            return await self._run(service, path_id, kwargs)
+        except ArchivedTopicError as exc:
+            return ToolResult(content=str(exc), success=False)
+
+    @abstractmethod
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult: ...
+
+
+class MasteryStatusTool(_StudyTool):
     """Read current state, or refresh a current-turn runtime snapshot."""
 
     @staticmethod
@@ -946,14 +971,12 @@ class MasteryStatusTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         include_history = kwargs.get("include_teaching_history", False)
         if type(include_history) is not bool:
             return ToolResult(content="include_teaching_history must be a boolean.", success=False)
-        service = _new_service()
         progress = _load_path(service, path_id)
         # Which goal this is, in the learner's own words. The tutor had no way
         # to see it before: the map carries a name, and the sentence the
@@ -1059,7 +1082,7 @@ class MasteryStatusTool(BaseTool):
         return _json_result(payload, meta_key="mastery_status")
 
 
-class MasteryNoteExplainedTool(BaseTool):
+class MasteryNoteExplainedTool(_StudyTool):
     """Record teaching without pretending that explanation is an assessment."""
 
     def get_definition(self) -> ToolDefinition:
@@ -1099,13 +1122,12 @@ class MasteryNoteExplainedTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_note_explained", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         kp_id = str(kwargs.get("knowledge_point_id") or "")
         summary = str(kwargs.get("summary") or "").strip()[:2000]
         if not summary:
@@ -1176,7 +1198,6 @@ class MasteryNoteExplainedTool(BaseTool):
             "event_seq_range": [matched[0][0], matched[-1][0]],
             "event_timestamp_range": [matched[0][1], matched[-1][1]],
         }
-        service = _new_service()
         if _load_path(service, path_id) is None:
             return _no_built_path_result("mastery_note_explained")
 
@@ -1277,7 +1298,7 @@ def _without_annotations(
     return out
 
 
-class MasteryQuizTool(BaseTool):
+class MasteryQuizTool(_StudyTool):
     """Register an objective-type question; the engine holds the answer."""
 
     def get_definition(self) -> ToolDefinition:
@@ -1504,7 +1525,9 @@ class MasteryQuizTool(BaseTool):
         definition.raw_parameters = schema
         return definition
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_quiz", kwargs)
         if refusal is not None:
             return refusal
@@ -1524,10 +1547,6 @@ class MasteryQuizTool(BaseTool):
                 ),
                 success=False,
             )
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
-        service = _new_service()
         progress = _load_path(service, path_id)
         if progress is None:
             return _no_built_path_result("mastery_quiz")
@@ -1920,7 +1939,7 @@ def _graded_objective(progress: LearningProgress, kp: KnowledgePoint | None) -> 
     }
 
 
-class MasteryGradeTool(BaseTool):
+class MasteryGradeTool(_StudyTool):
     """Grade the learner's answer to the pending question (deterministic)."""
 
     def get_definition(self) -> ToolDefinition:
@@ -1971,13 +1990,12 @@ class MasteryGradeTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_grade", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         from deeptutor.learning.review_strategy import scheduler_for_path
         from deeptutor.learning.service import MasteryInteractionError
 
@@ -1986,7 +2004,6 @@ class MasteryGradeTool(BaseTool):
             if "_learner_message" in kwargs
             else kwargs.get("answer") or ""
         )
-        service = _new_service()
         # Scheduling follows the path's bound review strategy (#1908).
         scheduler = scheduler_for_path(service.store, path_id)
         submitted_question_id = str(kwargs.get("question_id") or "").strip()
@@ -2297,7 +2314,7 @@ class MasteryGradeTool(BaseTool):
         )
 
 
-class MasteryAssessTool(BaseTool):
+class MasteryAssessTool(_StudyTool):
     """Record the qualitative (CONCEPT / DESIGN) gate from a Feynman check."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2345,23 +2362,21 @@ class MasteryAssessTool(BaseTool):
         lock = kwargs.get("_assessment_lock")
         if isinstance(lock, asyncio.Lock):
             async with lock:
-                return await self._assess(**kwargs)
-        return await self._assess(**kwargs)
+                return await super().execute(**kwargs)
+        return await super().execute(**kwargs)
 
-    async def _assess(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_assess", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
 
         kp_id = str(kwargs.get("knowledge_point_id") or "").strip()
         if not kp_id:
             return ToolResult(content="mastery_assess needs a knowledge_point_id.", success=False)
         learner_answer = str(kwargs.get("_learner_message") or "").strip()
 
-        service = _new_service()
         progress = _load_path(service, path_id)
         if progress is None:
             return _no_built_path_result("mastery_assess")
@@ -2518,7 +2533,7 @@ class MasteryAssessTool(BaseTool):
         return _json_result(payload, meta_key="mastery_assess")
 
 
-class MasterySkipQuestionTool(BaseTool):
+class MasterySkipQuestionTool(_StudyTool):
     """Abandon the open question without inventing a graded result."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2535,15 +2550,13 @@ class MasterySkipQuestionTool(BaseTool):
             parameters=[],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_skip_question", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
 
-        service = _new_service()
         if _load_path(service, path_id) is None:
             return _no_built_path_result("mastery_skip_question")
 
@@ -2566,7 +2579,7 @@ class MasterySkipQuestionTool(BaseTool):
         return _json_result(payload, meta_key="mastery_skip_question")
 
 
-class MasteryRepairQuestionTool(BaseTool):
+class MasteryRepairQuestionTool(_StudyTool):
     """Void or re-key an invalid question so it cannot keep poisoning mastery."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2607,17 +2620,15 @@ class MasteryRepairQuestionTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_repair_question", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         from deeptutor.learning.review_strategy import scheduler_for_path
         from deeptutor.learning.service import MasteryInteractionError
 
-        service = _new_service()
         if _load_path(service, path_id) is None:
             return _no_built_path_result("mastery_repair_question")
         try:
@@ -2685,7 +2696,7 @@ class MasteryRepairQuestionTool(BaseTool):
         return _json_result(payload, meta_key="mastery_repair_question")
 
 
-class MasteryOverrideTool(BaseTool):
+class MasteryOverrideTool(_StudyTool):
     """Apply an explicit learner confirmation with the path's usual review schedule."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2719,7 +2730,9 @@ class MasteryOverrideTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         from deeptutor.learning.policy import mastery_source
         from deeptutor.learning.service import MasteryInteractionError
         from deeptutor.learning.storage import LearningConflictError
@@ -2727,9 +2740,6 @@ class MasteryOverrideTool(BaseTool):
         refusal = _wrong_mode_result("mastery_override", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         quote = kwargs.get("learner_request")
         message = kwargs.get("_learner_message")
         if (
@@ -2754,7 +2764,6 @@ class MasteryOverrideTool(BaseTool):
                 content="Provide an action, objective IDs and path revision in a live turn.",
                 success=False,
             )
-        service = _new_service()
         if _load_path(service, path_id) is None:
             return _no_built_path_result("mastery_override")
         targets = list(dict.fromkeys(key.strip() for key in ids))
@@ -2799,7 +2808,7 @@ class MasteryOverrideTool(BaseTool):
         )
 
 
-class MasteryDeferObjectiveTool(BaseTool):
+class MasteryDeferObjectiveTool(_StudyTool):
     """Leave the current objective for later without claiming it is mastered."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2828,16 +2837,14 @@ class MasteryDeferObjectiveTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_defer_objective", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         from deeptutor.learning.service import MasteryInteractionError
 
-        service = _new_service()
         if _load_path(service, path_id) is None:
             return _no_built_path_result("mastery_defer_objective")
         try:
@@ -2867,7 +2874,7 @@ class MasteryDeferObjectiveTool(BaseTool):
         return _json_result(payload, meta_key="mastery_defer_objective")
 
 
-class MasteryBuildTool(BaseTool):
+class MasteryBuildTool(_StudyTool):
     """Create / extend the skill map from objectives the tutor designed."""
 
     def get_definition(self) -> ToolDefinition:
@@ -2974,18 +2981,16 @@ class MasteryBuildTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_build", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         mode = str(kwargs.get("mode") or "replace").strip().lower()
         if mode not in {"replace", "append"}:
             mode = "replace"
 
-        service = _new_service()
         new_modules, relation_refs, error = _parse_modules_with_refs(
             kwargs.get("modules"),
             path_id,
@@ -3026,7 +3031,7 @@ class MasteryBuildTool(BaseTool):
         )
 
 
-class MasteryModeTool(BaseTool):
+class MasteryModeTool(_StudyTool):
     """Move this conversation between designing, learning and reviewing.
 
     The mode is what the sitting is *doing*: it picks the tutor's framing and
@@ -3072,11 +3077,9 @@ class MasteryModeTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
-
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         requested = str(kwargs.get("mode") or "").strip().lower()
         if requested not in MODES:
             return ToolResult(
@@ -3088,7 +3091,6 @@ class MasteryModeTool(BaseTool):
             )
 
         current = _mode_of(kwargs)
-        service = _new_service()
         progress = _load_path(service, path_id)
         has_outline = progress is not None and any(
             module.knowledge_points for module in progress.modules
@@ -3120,7 +3122,7 @@ class MasteryModeTool(BaseTool):
         )
 
 
-class MasteryProfileTool(BaseTool):
+class MasteryProfileTool(_StudyTool):
     """Record what the learner said about themselves.
 
     Intake is not a form and not a moment. The first session asks; later
@@ -3255,11 +3257,9 @@ class MasteryProfileTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
-
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         fields = {
             key: kwargs[key]
             for key in (
@@ -3292,7 +3292,6 @@ class MasteryProfileTool(BaseTool):
                 success=False,
             )
 
-        service = _new_service()
         from deeptutor.learning.storage import LearningConflictError, LearningStoreError
 
         try:
@@ -3347,7 +3346,7 @@ class MasteryProfileTool(BaseTool):
         )
 
 
-class MasteryReviseTool(BaseTool):
+class MasteryReviseTool(_StudyTool):
     """Reshape one module's knowledge points without moving its goalposts.
 
     ``mastery_build`` is the blunt instrument: it replaces the whole outline,
@@ -3556,13 +3555,12 @@ class MasteryReviseTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         refusal = _wrong_mode_result("mastery_revise", kwargs)
         if refusal is not None:
             return refusal
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
 
         from deeptutor.learning.storage import LearningConflictError
 
@@ -3573,7 +3571,6 @@ class MasteryReviseTool(BaseTool):
             action = None
         if action not in (None, "preview", "commit"):
             return ToolResult(content="Use action preview or commit, or omit it.", success=False)
-        service = _new_service()
         kwargs = _omitting_idle_placeholders(kwargs, commit=action == "commit")
         if action == "commit":
             if any(
@@ -3718,13 +3715,13 @@ class MasteryReviseTool(BaseTool):
 
 
 class MasteryPathsTool(BaseTool):
-    """List every path the learner owns and which one this turn is on."""
+    """List paths available for study and which one this turn is on."""
 
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_paths",
             description=(
-                "List every mastery path this learner has — name, how many "
+                "List mastery paths available for study — name, how many "
                 "objectives are mastered vs still being learned, reviews due, "
                 "and which one this conversation is currently on. Use it when "
                 "the learner asks what they are studying or what is finished, "
@@ -4441,7 +4438,7 @@ __all__ = [
 ]
 
 
-class MasteryPrepareLessonTool(BaseTool):
+class MasteryPrepareLessonTool(_StudyTool):
     """Demand-driven preparation; the loop only delivers validated cached pages."""
 
     def get_definition(self) -> ToolDefinition:
@@ -4470,7 +4467,9 @@ class MasteryPrepareLessonTool(BaseTool):
             ],
         )
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def _run(
+        self, service: LearningService, path_id: str, kwargs: dict[str, Any]
+    ) -> ToolResult:
         from deeptutor.learning.lesson_evidence import (
             LessonUnavailable,
             lesson_context,
@@ -4478,10 +4477,6 @@ class MasteryPrepareLessonTool(BaseTool):
         )
         from deeptutor.services.llm.config import get_llm_config
 
-        service = _new_service()
-        path_id = _resolve_path_id(kwargs)
-        if not path_id:
-            return _no_path_result()
         try:
             from deeptutor.runtime.stream_bus import get_bus
 

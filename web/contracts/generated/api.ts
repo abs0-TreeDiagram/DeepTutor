@@ -4496,6 +4496,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/status": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Set Topic Status
+     * @description Archive or restore a course without interrupting an active tutor turn.
+     */
+    readonly put: operations["set_topic_status_api_mastery_paths_topics__path_id__status_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/draft": {
     readonly parameters: {
       readonly query?: never;
@@ -18283,6 +18303,16 @@ export interface components {
        */
       readonly source_id: string;
     };
+    /** TopicStatusRequest */
+    readonly TopicStatusRequest: {
+      /** Expected Revision */
+      readonly expected_revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "active" | "archived";
+    };
     /** TourCompletePayload */
     readonly TourCompletePayload: {
       /** Catalog */
@@ -20080,6 +20110,8 @@ export type SchemaToolsListResponse =
 export type SchemaTopicSourceKind = components["schemas"]["TopicSourceKind"];
 export type SchemaTopicSourceRequest =
   components["schemas"]["TopicSourceRequest"];
+export type SchemaTopicStatusRequest =
+  components["schemas"]["TopicStatusRequest"];
 export type SchemaTourCompletePayload =
   components["schemas"]["TourCompletePayload"];
 export type SchemaTtsRequest = components["schemas"]["TTSRequest"];
@@ -23775,6 +23807,7 @@ export interface operations {
         readonly limit?: number;
         readonly offset?: number;
         readonly search?: string;
+        readonly status?: "active" | "archived" | "all";
       };
       readonly header?: {
         readonly Authorization?: string | null;
@@ -29282,7 +29315,9 @@ export interface operations {
   };
   readonly list_topics_api_mastery_paths_topics_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly status?: "active" | "archived" | "all";
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -29728,6 +29763,45 @@ export interface operations {
       };
     };
   };
+  readonly set_topic_status_api_mastery_paths_topics__path_id__status_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["TopicStatusRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly generate_topic_route_api_mastery_paths_topics_draft_post: {
     readonly parameters: {
       readonly query?: never;
@@ -29767,7 +29841,9 @@ export interface operations {
   };
   readonly list_topic_index_api_mastery_paths_topics_index_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly status?: "active" | "archived" | "all";
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

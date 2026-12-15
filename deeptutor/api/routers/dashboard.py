@@ -9,7 +9,7 @@ never be reached.
 """
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
@@ -219,7 +219,13 @@ async def get_source_library(kind: str, limit: int = 50, offset: int = 0, search
 
 
 @router.get("/learning-library/{kind}")
-async def get_learning_library(kind: str, limit: int = 50, offset: int = 0, search: str = ""):
+async def get_learning_library(
+    kind: str,
+    limit: int = 50,
+    offset: int = 0,
+    search: str = "",
+    status: Literal["active", "archived", "all"] = "active",
+):
     """The request's workspace library of one kind."""
     can_create = True
     total = 0
@@ -239,7 +245,7 @@ async def get_learning_library(kind: str, limit: int = 50, offset: int = 0, sear
         if kind == "mastery":
             from deeptutor.api.routers.mastery_path import list_topics
 
-            return (await list_topics())["topics"]
+            return (await list_topics(status=status))["topics"]
         if kind == "reading":
             from deeptutor.api.routers.reading import list_workspaces
 

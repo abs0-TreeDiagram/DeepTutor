@@ -8,7 +8,7 @@ import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
 import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
-import { watchingRoute } from "@/lib/learning-routes";
+import { masterySessionRoute, watchingRoute } from "@/lib/learning-routes";
 
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useComposerResources } from "@/hooks/useComposerResources";
@@ -734,11 +734,19 @@ export default function ChatWorkspace() {
   const isQuizMode = activeCap.value === "deep_question";
   const isVisualizeMode = activeCap.value === "visualize";
   const isResearchMode = activeCap.value === "deep_research";
+  // A saved /chat link must open a course conversation on the same surface
+  // as the sidebar, where the course's current archive status is checked.
+  const masteryHref = sessionIdParam && state.sessionId === sessionIdParam &&
+    state.workspaceMode === "mastery_path" && state.masteryPathId
+    ? masterySessionRoute(state.masteryPathId, sessionIdParam, state.workspaceId || "")
+    : null;
   useEffect(() => {
-    if (sessionIdParam && state.sessionId === sessionIdParam && state.activeCapability === "immersive_watching") {
+    if (masteryHref) {
+      router.replace(masteryHref, { scroll: false });
+    } else if (sessionIdParam && state.sessionId === sessionIdParam && state.activeCapability === "immersive_watching") {
       router.replace(watchingRoute(sessionIdParam, state.workspaceId || ""), { scroll: false });
     }
-  }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
+  }, [masteryHref, state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
   const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
   const returnedResearchTurnRef = useRef<string | null>(null);
 
@@ -2702,6 +2710,7 @@ export default function ChatWorkspace() {
     downloadChatMarkdown(state.messages, { title });
   }, [state.messages]);
 
+  if (masteryHref) return <div role="status" className="m-auto text-sm">{t("Reopening this session…")}</div>;
   return (
     <ResourceReuseContext.Provider value={resourceReuse}>
     <QuizFollowupProvider>

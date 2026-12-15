@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from deeptutor.learning.models import InteractionStatus, PendingQuestion
+from deeptutor.learning.models import InteractionStatus, PendingQuestion, TopicMetadata
 from deeptutor.learning.storage import LearningStore
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.tools.mastery_tool import (
@@ -1931,6 +1931,89 @@ async def test_paths_tool_hides_paths_with_nothing_to_teach(path_id):
     payload = json.loads((await MasteryPathsTool().execute(_mastery_path_id="calculus")).content)
 
     assert [entry["path_id"] for entry in payload["paths"]] == ["calculus"]
+
+
+@pytest.mark.asyncio
+async def test_archived_paths_hidden_from_tutor_and_progress_but_legacy_paths_remain(path_id):
+    from deeptutor.learning.service import LearningService
+
+    await _build_named("calculus", "Calculus")
+    await _build_named("algebra", "Algebra")
+    store = LearningStore()
+    store.put_topic(TopicMetadata(path_id="algebra"), [])
+    store.set_topic_status("algebra", "archived", expected_revision=store.load("algebra").version)
+
+    payload = tool_payload(await MasteryPathsTool().execute(_mastery_path_id="calculus"))
+    assert [entry["path_id"] for entry in payload["paths"]] == ["calculus"]
+    summaries = LearningService().list_progress()["summaries"]
+    assert [entry["book_id"] for entry in summaries] == ["calculus"]
+
+
+@pytest.mark.asyncio
+async def test_archived_path_cannot_reissue_a_card_grade_or_change_mode(path_id):
+    from deeptutor.capabilities.mastery.tools import MasteryModeTool
+
+    await _build_basic(path_id)
+    store = LearningStore()
+    store.put_topic(TopicMetadata(path_id=path_id), [])
+    active = {"_mastery_path_id": path_id}
+    status = tool_payload(await MasteryStatusTool().execute(**active))
+    quiz = await MasteryQuizTool().execute(
+        **active,
+        knowledge_point_id=status["next"]["knowledge_point_id"],
+        question="2+2?",
+        expected_answer="4",
+    )
+    question_id = tool_payload(quiz)["question_id"]
+    store.set_topic_status(path_id, "archived", expected_revision=store.load(path_id).version)
+    before = store.load(path_id)
+    modes: list[str] = []
+    resume = {"pending_action": "resume", "resume_question_id": question_id}
+    for result in (
+        await MasteryStatusTool().execute(**active),
+        await MasteryQuizTool().execute(**active, **resume),
+        await MasteryGradeTool().execute(**active, answer="4"),
+        await MasterySkipQuestionTool().execute(**active),
+        await MasteryModeTool().execute(**active, mode="review", _bind_active_mode=modes.append),
+    ):
+        assert not result.success and "archived" in result.content
+        assert not posed_card(result)
+    assert not modes
+    assert store.load(path_id) == before
+
+    store.set_topic_status(path_id, "active", expected_revision=before.version)
+    assert posed_card(await MasteryQuizTool().execute(**active, **resume))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archive_during_switch", [False, True])
+async def test_archived_switch_keeps_the_original_lease_and_session(
+    path_id, monkeypatch, archive_during_switch
+):
+    await _build_named("calculus", "Calculus")
+    await _build_named("algebra", "Algebra")
+    store = LearningStore()
+    store.acquire_path_lease("calculus", "session-1", "turn-1")
+    store.put_topic(TopicMetadata(path_id="algebra"), [])
+    store.set_topic_status("algebra", "archived", expected_revision=store.load("algebra").version)
+    if archive_during_switch:
+        # Simulate an archive committed between the early check and lease acquisition.
+        monkeypatch.setattr(LearningStore, "is_topic_archived", lambda self, target: False)
+
+    bound: list[str] = []
+    result = await MasterySwitchTool().execute(
+        path_id="algebra",
+        _mastery_path_id="calculus",
+        _session_id="session-1",
+        _turn_id="turn-1",
+        _bind_active_path=bound.append,
+    )
+    assert not result.success
+    assert "archived" in result.content
+    assert bound == []
+    assert store.path_id_for_session("session-1") == "calculus"
+    assert store.get_path_lease("calculus").turn_id == "turn-1"
+    assert store.get_path_lease("algebra") is None
 
 
 @pytest.mark.asyncio

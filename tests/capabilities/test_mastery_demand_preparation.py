@@ -191,7 +191,8 @@ async def test_prepare_tool_passes_focused_task_and_runtime_request(monkeypatch)
 
     evidence = {"id": "packet", "coverage": {"complete": False, "missing": "One detail"}}
     prepare = AsyncMock(return_value=evidence)
-    monkeypatch.setattr(tools, "_new_service", lambda: SimpleNamespace(store="store"))
+    store = SimpleNamespace(is_topic_archived=lambda _: False)
+    monkeypatch.setattr(tools, "_new_service", lambda: SimpleNamespace(store=store))
     monkeypatch.setattr(lesson_evidence, "prepare_lesson", prepare)
     monkeypatch.setattr(lesson_evidence, "lesson_context", lambda _: "Teach the supported part")
     monkeypatch.setattr(lesson_evidence, "public_sources", lambda _: [])

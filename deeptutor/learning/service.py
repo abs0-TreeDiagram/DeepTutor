@@ -3253,7 +3253,7 @@ class LearningService:
         return True
 
     def list_path_overviews(self) -> list[dict]:
-        """Gate-accurate one-line state for every path the learner owns.
+        """Gate-accurate one-line state for each non-archived path.
 
         ``list_progress`` reports an *average* mastery percentage, which is the
         right number for a progress bar and the wrong one for deciding what is
@@ -3264,7 +3264,7 @@ class LearningService:
         from deeptutor.learning import policy
 
         overviews: list[dict] = []
-        for path_id in self._store.list_all():
+        for path_id in self._store.list_all(include_archived=False):
             try:
                 progress = self._store.load(path_id)
             except Exception:
@@ -3294,12 +3294,12 @@ class LearningService:
         return overviews
 
     def list_progress(self) -> dict:
-        """Return summary of all book progress with per-book error info."""
+        """Summarize non-archived paths with per-book error info."""
         from deeptutor.learning import policy
 
         logger = logging.getLogger(__name__)
 
-        book_ids = self._store.list_all()
+        book_ids = self._store.list_all(include_archived=False)
         summaries = []
         errors = []
         for bid in book_ids:

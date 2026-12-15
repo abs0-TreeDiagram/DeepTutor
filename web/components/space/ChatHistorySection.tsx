@@ -27,6 +27,7 @@ import {
   type ReadingCollectionLabel,
 } from "@/lib/reading-workspace-api";
 import { collectArchivedConversations } from "@/lib/session-archive";
+import { sessionsOutsideArchivedTopics } from "@/lib/sidebar-entries";
 import { notifySessionsChanged } from "@/lib/session-events";
 import {
   deleteSession,
@@ -84,18 +85,15 @@ export default function ChatHistorySection({
   const load = useCallback(async (force = false, quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      // Topic and collection labels only name which surface an archived
-      // conversation came from, so losing them costs that line, never the
-      // conversation.
       const [nextSessions, nextTopics, nextCollections] = await Promise.all([
         listAllSessions({ force }),
-        fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
+        fetchMasteryTopicIndex({ status: "all" }).catch(() => null),
         fetchReadingCollectionIndex().catch(
           () => [] as ReadingCollectionLabel[],
         ),
       ]);
       setSessions(nextSessions);
-      setMasteryTopics(nextTopics);
+      if (nextTopics) setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
     } finally {
       if (!quiet) setLoading(false);
@@ -112,6 +110,9 @@ export default function ChatHistorySection({
 
   useEffect(() => {
     void load(true);
+    const refresh = () => void load(true, true);
+    window.addEventListener("mastery-topics-changed", refresh);
+    return () => window.removeEventListener("mastery-topics-changed", refresh);
   }, [load]);
 
   useEffect(() => {
@@ -154,7 +155,10 @@ export default function ChatHistorySection({
   }, [query, searchVersion]);
 
   const filteredSessions = useMemo(() => {
-    const source = query.trim() ? searchResults : sessions;
+    const matches = query.trim() ? searchResults : sessions;
+    const source = archiveFilter === "active"
+      ? sessionsOutsideArchivedTopics(matches, masteryTopics)
+      : matches;
     return source.filter((session) => {
       const prefs = session.preferences ?? {};
       if (archiveFilter === "active" && prefs.archived) return false;
@@ -168,7 +172,7 @@ export default function ChatHistorySection({
         return false;
       return true;
     });
-  }, [archiveFilter, kindFilter, query, searchResults, sessions]);
+  }, [archiveFilter, kindFilter, masteryTopics, query, searchResults, sessions]);
 
   const handleSelect = useCallback(
     (sessionId: string) => {

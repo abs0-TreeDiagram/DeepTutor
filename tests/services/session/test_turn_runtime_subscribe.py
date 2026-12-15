@@ -1138,6 +1138,42 @@ async def test_chat_action_inside_mastery_keeps_path_binding_and_lease(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("payload_for", [_mastery_payload, _mastery_chat_payload])
+async def test_archived_mastery_turn_leaves_card_and_session_untouched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, payload_for
+) -> None:
+    from deeptutor.learning.models import TopicMetadata
+    from deeptutor.learning.storage import ArchivedTopicError
+
+    _isolate_learning_store(monkeypatch, tmp_path)
+    interaction = _open_mastery_question("shared")
+    learning = LearningStore()
+    learning.put_topic(TopicMetadata(path_id="shared"), [])
+    learning.set_topic_status(
+        "shared", "archived", expected_revision=learning.load("shared").version
+    )
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+    session = await store.ensure_session("session-1")
+
+    with pytest.raises(ArchivedTopicError):
+        await runtime.start_turn(
+            {
+                **payload_for(session["id"], "shared"),
+                "content": "C",
+                "mastery_answer": {"question_id": interaction.interaction_id, "text": "C"},
+            }
+        )
+    detail = await store.get_session_with_messages(session["id"])
+    assert detail["preferences"] == session["preferences"]
+    assert detail["messages"] == []
+    assert await store.get_active_turn(session["id"]) is None
+    assert not learning.path_id_for_session(session["id"])
+    assert learning.get_path_lease("shared") is None
+    assert learning.get_active_interaction("shared") == interaction
+
+
+@pytest.mark.asyncio
 async def test_mastery_turn_rejects_session_from_an_unrelated_topic(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

@@ -22,6 +22,25 @@ import type { ReadingCollectionLabel } from "@/lib/reading-workspace-api";
 import type { SessionSummary } from "@/lib/session-api";
 import { applyManualOrder } from "@/lib/sidebar-layout";
 
+/** A course archive hides its conversations and their tutor threads together.
+ * Keep unknown paths visible and leave individual archive and pin flags alone. */
+export function sessionsOutsideArchivedTopics(
+  sessions: SessionSummary[],
+  topics: readonly MasteryTopicLabel[],
+): SessionSummary[] {
+  const archived = new Set(
+    topics.filter((topic) => topic.status === "archived").map((topic) => topic.path_id),
+  );
+  if (!archived.size) return sessions;
+  const hidden = new Set(
+    sessions.filter((session) => archived.has(masteryPathIdOf(session)))
+      .map((session) => session.session_id),
+  );
+  return sessions.filter((session) =>
+    !hidden.has(session.session_id) && !hidden.has(session.preferences?.parent_session_id ?? ""),
+  );
+}
+
 /** Which surface a group entry stands for. Decides only its mark. */
 export type SidebarGroupKind = "mastery" | "reading" | "recent";
 

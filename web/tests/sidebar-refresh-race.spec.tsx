@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   listAllSessions: vi.fn(),
+  topics: vi.fn(),
   token: { value: 0 },
   shellProps: [] as Array<{ sessions?: Array<{ title: string }>; loadingSessions?: boolean }>,
 }));
@@ -33,7 +34,7 @@ vi.mock("@/lib/reading-workspace-api", () => ({
 }));
 
 vi.mock("@/lib/learning-api", () => ({
-  fetchMasteryTopicIndex: () => Promise.resolve([]),
+  fetchMasteryTopicIndex: mocks.topics,
 }));
 
 vi.mock("@/lib/session-events", () => ({
@@ -44,9 +45,8 @@ vi.mock("@/lib/session-unread", () => ({
   reconcileUnread: () => {},
 }));
 
-vi.mock("@/lib/mastery-session", () => ({
-  readingWorkspaceIdOf: () => "",
-  sessionRoute: (session: { session_id: string }) => `/chat/${session.session_id}`,
+vi.mock("@/context/AppShellContext", () => ({
+  useAppShell: () => ({ activeSessionId: null, setActiveSessionId: vi.fn() }),
 }));
 
 vi.mock("@/lib/learning-routes", () => ({
@@ -76,6 +76,7 @@ vi.mock("@/features/ui-layout/slots", () => ({
 }));
 
 import WorkspaceSidebar from "@/components/sidebar/WorkspaceSidebar";
+import UtilitySidebar from "@/components/sidebar/UtilitySidebar";
 
 const row = (title: string) => ({
   session_id: "s1",
@@ -97,9 +98,39 @@ function deferred<T>() {
 
 beforeEach(() => {
   mocks.listAllSessions.mockReset();
+  mocks.topics.mockReset().mockResolvedValue([]);
   mocks.shellProps.length = 0;
   mocks.token.value = 0;
 });
+
+it.each([WorkspaceSidebar, UtilitySidebar])(
+  "%s hides archived courses and restores the original conversation preferences",
+  async (Sidebar) => {
+    const topic = { path_id: "algebra", name: "Algebra", emoji: "" };
+    const pinned = {
+      ...row("Pinned lesson"),
+      preferences: { workspace_mode: "mastery_path", mastery_path_id: topic.path_id, pinned: true },
+    };
+    const rows = [
+      pinned,
+      { ...pinned, session_id: "single", preferences: { ...pinned.preferences, archived: true } },
+      { ...row("Thread"), session_id: "thread", preferences: { parent_session_id: "s1" } },
+      { ...row("Chat"), session_id: "chat" },
+      { ...row("Unknown"), session_id: "unknown", preferences: { ...pinned.preferences, mastery_path_id: "missing" } },
+    ];
+    mocks.listAllSessions.mockResolvedValue(rows);
+    mocks.topics.mockResolvedValue([{ ...topic, status: "archived" }]);
+    render(<Sidebar />);
+    const sessions = () => mocks.shellProps.at(-1)?.sessions;
+    await waitFor(() => expect(sessions()).toEqual(rows.slice(3)));
+    expect(mocks.topics).toHaveBeenCalledWith({ status: "all" });
+    mocks.topics.mockResolvedValue([{ ...topic, status: "active" }]);
+    await act(async () => { window.dispatchEvent(new Event("mastery-topics-changed")); });
+    await waitFor(() => expect(sessions()).toEqual(rows));
+    expect(sessions()?.[0]).toMatchObject({ preferences: { pinned: true } });
+    expect(sessions()?.[1]).toMatchObject({ preferences: { archived: true } });
+  },
+);
 
 it("a stale full-list response cannot overwrite the newer one", async () => {
   const first = deferred<ReturnType<typeof row>[]>();

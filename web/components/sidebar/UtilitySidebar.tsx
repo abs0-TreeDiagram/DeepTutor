@@ -28,6 +28,7 @@ import {
 } from "@/lib/learning-api";
 import { sessionRoute } from "@/lib/mastery-session";
 import { subscribeSessionChanges } from "@/lib/session-events";
+import { sessionsOutsideArchivedTopics } from "@/lib/sidebar-entries";
 
 export default function UtilitySidebar() {
   const { t } = useTranslation();
@@ -48,16 +49,16 @@ export default function UtilitySidebar() {
       setLoadingSessions(true);
     }
     try {
-      // Labels only name a heading, so losing them costs grouping, not the list.
+      // Retain previously known archive flags when the topic index is unavailable.
       const [nextSessions, nextTopics, nextCollections] =
         await Promise.all([
           listAllSessions({ force: true }),
-          fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
+          fetchMasteryTopicIndex({ status: "all" }).catch(() => null),
           fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
       if (request !== refreshRequestRef.current) return;
       setSessions(nextSessions);
-      setMasteryTopics(nextTopics);
+      if (nextTopics) setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
     } catch (error) {
@@ -75,10 +76,14 @@ export default function UtilitySidebar() {
   // sidebar knows nothing about — Settings › Archive being the reason this
   // exists. Without it the list keeps hiding a conversation that was just
   // restored two panes away.
-  useEffect(
-    () => subscribeSessionChanges(() => void refreshSessions()),
-    [refreshSessions],
-  );
+  useEffect(() => {
+    const unsubscribe = subscribeSessionChanges(refreshSessions);
+    window.addEventListener("mastery-topics-changed", refreshSessions);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("mastery-topics-changed", refreshSessions);
+    };
+  }, [refreshSessions]);
 
   // A study conversation opens on its own path — see ``sessionRoute``.
   const handleSelectSession = useCallback(
@@ -144,7 +149,7 @@ export default function UtilitySidebar() {
   return (
     <LayoutSidebarShell
       showSessions
-      sessions={sessions}
+      sessions={sessionsOutsideArchivedTopics(sessions, masteryTopics)}
       masteryTopics={masteryTopics}
       readingCollections={readingCollections}
       activeSessionId={activeSessionId}

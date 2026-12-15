@@ -42,6 +42,25 @@ const event = (payload: Record<string, unknown>): StreamEvent => ({
 const question = () => extractMasteryQuestion([event({ mastery_question: group })])!;
 
 describe("grouped mastery assessment", () => {
+  it("retains partial grades in a read-only transcript without offering more answers", async () => {
+    const partial = event({ mastery_grade: { result: { question_id: "group-1", question_type: "group",
+      complete: false, remaining_question_ids: ["part-b"], is_correct: null,
+      results: [{ question_id: "part-a", is_correct: true, learner_answer: "A" }] } } });
+    render(<ChatMessageList readOnly messages={[
+      { id: 1, role: "assistant", content: "", parentMessageId: null,
+        capability: "mastery_path", events: [event({ mastery_question: group })] },
+      { id: 2, role: "assistant", content: "", parentMessageId: 1,
+        capability: "mastery_path", events: [partial] },
+    ]} isStreaming={false} onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()}
+      onAnswerMasteryQuestion={vi.fn()} onChallengeMasteryQuestion={vi.fn()} onSkipMasteryQuestion={vi.fn()} />);
+    expect(await screen.findByText("Correct")).toBeInTheDocument();
+    expect(screen.getByText("Explain the distinction.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Matching description/ })).toBeDisabled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Submit|Skip this one|challenge/ })).toBeNull();
+    expect(screen.queryByText(/Answer submitted/)).toBeNull();
+  });
+
   it("reopens a single clarification reply after a grading failure without losing its text", async () => {
     const user = userEvent.setup();
     const posed = { id: 1, role: "assistant" as const, content: "", parentMessageId: null,

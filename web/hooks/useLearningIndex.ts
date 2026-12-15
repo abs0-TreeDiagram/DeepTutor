@@ -69,16 +69,18 @@ export function useLearningIndex(enabled = true) {
     }
     void refresh()
     const unsubscribe = subscribeSessionChanges(() => void refresh())
+    window.addEventListener('mastery-topics-changed', retry)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     const timer = window.setInterval(refresh, 30000)
     return () => {
       alive = false
       unsubscribe()
+      window.removeEventListener('mastery-topics-changed', retry)
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [enabled, pathname, revision])
+  }, [enabled, pathname, revision, retry])
   return { sources, failed, loading, retry }
 }

@@ -317,6 +317,7 @@ def _apply_linked_retention(
     from deeptutor.learning.overrides import with_confirmed_reviews
     from deeptutor.learning.policy import find_knowledge_point
     from deeptutor.learning.review_strategy import scheduler_for_progress
+    from deeptutor.learning.storage import ArchivedTopicError
 
     event_result = result if result in {"correct", "incorrect", "partial"} else "incorrect"
     evidence = LearningEvidence(
@@ -386,7 +387,12 @@ def _apply_linked_retention(
         )
         return True
 
-    _, applied = _get_learning_store().mutate(record.mastery_path_id, apply)
+    try:
+        _, applied = _get_learning_store().mutate(record.mastery_path_id, apply)
+    except ArchivedTopicError:
+        # Keep the independent exercise in its own history without scheduling
+        # new reviews for a course the learner has put away.
+        return False
     return applied
 
 

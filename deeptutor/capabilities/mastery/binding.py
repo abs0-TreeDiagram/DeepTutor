@@ -50,9 +50,10 @@ async def rebind_active_path(
     """Move this turn (and the conversation) onto ``path_id``.
 
     Returns the resolved path id. Raises :class:`PathBindingError` when the
-    target does not exist or is busy in another conversation.
+    target is missing, archived, or busy in another conversation.
     """
     from deeptutor.learning.storage import (
+        ArchivedTopicError,
         LearningStore,
         PathLeaseConflictError,
     )
@@ -64,6 +65,8 @@ async def rebind_active_path(
             f"No mastery path {path_id!r} exists. Call mastery_paths for the "
             "ids you can switch to, or mastery_build to create one here."
         )
+    if await asyncio.to_thread(store.is_topic_archived, target):
+        raise PathBindingError(str(ArchivedTopicError()))
 
     # One lease row per turn: the old one has to go before the new one can be
     # taken, and both are scoped to this turn so a concurrent conversation on
@@ -71,12 +74,14 @@ async def rebind_active_path(
     released = await asyncio.to_thread(store.release_leases_for_turn, turn_id)
     try:
         await asyncio.to_thread(store.acquire_path_lease, target, session_id, turn_id)
-    except PathLeaseConflictError as exc:
+    except (ArchivedTopicError, PathLeaseConflictError) as exc:
         # Put the learner back where they were rather than stranding the turn
         # with no lease at all.
         if released and released != target:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(store.acquire_path_lease, released, session_id, turn_id)
+        if isinstance(exc, ArchivedTopicError):
+            raise PathBindingError(str(exc)) from exc
         raise PathBindingError(
             f"Mastery path {target!r} is being tutored in another conversation "
             f"right now (session {exc.lease.session_id!r}). Try again once that "

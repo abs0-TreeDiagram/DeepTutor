@@ -593,6 +593,7 @@ export function GeneratedFileCards({
 
 export const AssistantMessage = memo(function AssistantMessage({
   msg,
+  readOnly = false,
   isStreaming,
   outlineStatus,
   sessionId,
@@ -615,6 +616,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     events?: StreamEvent[];
     trace?: MessageTraceMetadata;
   };
+  readOnly?: boolean;
   isStreaming?: boolean;
   /**
    * Every mastery verdict in the conversation, by question id. Collected once
@@ -791,6 +793,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       return (
         <MasteryQuestionCard
           question={question}
+          readOnly={readOnly}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
@@ -814,9 +817,10 @@ export const AssistantMessage = memo(function AssistantMessage({
       masteryGrades,
       masterySkips,
       masteryAnswerRejections,
+      readOnly,
       onAnswerMasteryQuestion,
       onSkipMasteryQuestion,
-  onChallengeMasteryQuestion,
+      onChallengeMasteryQuestion,
     ],
   );
   // Set by ``request_credential`` when a configuration step needs a secret the
@@ -1047,6 +1051,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           {askUserPayload ? (
             <AskUserOptions
               data={askUserPayload}
+              readOnly={readOnly}
               onSubmit={submitReply}
               collapsible={researchInProgress}
               defaultCollapsed={researchInProgress}
@@ -1150,6 +1155,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               <AskUserOptions
                 key={block.key}
                 data={block.segment.data}
+                readOnly={readOnly}
                 onSubmit={submitReply}
               />
             ) : block.segment.kind === "user_input" ? (
@@ -1195,7 +1201,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       !hasInlineCards &&
       !latestMasteryQuestion &&
       askUserPayload ? (
-        <AskUserOptions data={askUserPayload} onSubmit={submitReply} />
+        <AskUserOptions data={askUserPayload} readOnly={readOnly} onSubmit={submitReply} />
       ) : null}
       {/* Credential hand-off sits below whichever body branch rendered: it
           supplements the answer ("here's where to paste the key") rather than
@@ -1203,7 +1209,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {setupCredential ? <SetupCredentialCard data={setupCredential} /> : null}
       {partnerDraft ? <PartnerDraftCard data={partnerDraft} /> : null}
       {creationDraft ? <CreationDraftCard data={creationDraft} /> : null}
-      {masteryHandoffs.length > 0 && <MasteryHandoffCards handoffs={masteryHandoffs} />}
+      {!readOnly && masteryHandoffs.length > 0 && <MasteryHandoffCards handoffs={masteryHandoffs} />}
     </>
   );
 });
@@ -1857,6 +1863,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
+  readOnly = false,
   isStreaming,
   sessionId,
   language,
@@ -1891,6 +1898,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDetachThread,
 }: {
   messages: ChatMessageItem[];
+  /** Keep the transcript and its grades visible without actions that change the conversation. */
+  readOnly?: boolean;
   isStreaming: boolean;
   sessionId?: string | null;
   language?: string;
@@ -2192,11 +2201,11 @@ export const ChatMessageList = memo(function ChatMessageList({
                 index={i}
                 onPreviewAttachment={onPreviewAttachment}
                 onCopy={onCopyAssistantMessage}
-                onEdit={onEditMessage}
-                onDiscardFailedSubmission={onDiscardFailedSubmission}
-                onRetryFailedSubmission={onRetryFailedSubmission}
+                onEdit={readOnly ? undefined : onEditMessage}
+                onDiscardFailedSubmission={readOnly ? undefined : onDiscardFailedSubmission}
+                onRetryFailedSubmission={readOnly ? undefined : onRetryFailedSubmission}
                 editDisabled={isStreaming}
-                siblingInfo={sib}
+                siblingInfo={readOnly ? undefined : sib}
                 onSwitchBranch={onSwitchBranch}
                 availableKbNames={availableKbNames}
                 kbDisplayNames={kbDisplayNames}
@@ -2216,7 +2225,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                     {orphanedFailure.error || t("The turn was interrupted.")}
                   </span>
                   {!isStreaming && rowIndex === messageRows.length - 1 &&
-                    canResendLastTurn && orphanedFailure.retryable && onResendLastTurn ? (
+                    !readOnly && canResendLastTurn && orphanedFailure.retryable && onResendLastTurn ? (
                     <button
                       type="button"
                       onClick={onResendLastTurn}
@@ -2267,6 +2276,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         // Only the underlying reply can identify the actual session tail.
         const sourceReply = deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
         const showRegenerate =
+          !readOnly &&
           !isStreaming &&
           isLastAssistant &&
           sourceReply === messages.at(-1) &&
@@ -2277,6 +2287,7 @@ export const ChatMessageList = memo(function ChatMessageList({
           !pairedUserMessage?.orphanedFailedTurn &&
           (showActions || terminalErrorRetryable);
         const showResend =
+          !readOnly &&
           !isStreaming &&
           isLastAssistant &&
           canResendLastTurn &&
@@ -2292,7 +2303,7 @@ export const ChatMessageList = memo(function ChatMessageList({
             ? pairedUserMessage
             : null;
         const deletableTurnUserId =
-          msgDone && pairedUserMessage?.id != null && onDeleteTurn
+          !readOnly && msgDone && pairedUserMessage?.id != null && onDeleteTurn
             ? pairedUserMessage.id
             : null;
         const showDelete = deletableTurnUserId != null;
@@ -2312,12 +2323,13 @@ export const ChatMessageList = memo(function ChatMessageList({
               onOpen={onPreviewAttachment}
             >
               <AssistantMessage
+                readOnly={readOnly}
                 msg={msg}
                 isStreaming={isActiveAssistant}
                 outlineStatus={outlineStatusByIndex.get(i)}
                 sessionId={sessionId}
                 language={language}
-                onConfirmOutline={onConfirmOutline}
+                onConfirmOutline={readOnly ? undefined : onConfirmOutline}
                 onSubmitUserReply={onSubmitUserReply}
                 onAnswerMasteryQuestion={onAnswerMasteryQuestion}
                 onSkipMasteryQuestion={onSkipMasteryQuestion}

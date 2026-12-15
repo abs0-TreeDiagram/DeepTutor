@@ -96,6 +96,7 @@ function OptionRow({
 
 interface MasteryQuestionCardProps {
   question: MasteryQuestion;
+  readOnly?: boolean;
   /** The gate's ruling, once it has been made. */
   grade: MasteryGradeResult | null;
   /** The learner has already answered this card (this turn or an earlier one). */
@@ -124,7 +125,7 @@ interface GroupInput {
 
 const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   question, grade, answered, skipped, submittedAnswer, onSubmit, onSkip,
-  onChallenge, groupInput, rejectionKey,
+  onChallenge, groupInput, rejectionKey, readOnly = false,
 }: MasteryQuestionCardProps & { groupInput?: GroupInput }) {
   const { t } = useTranslation();
   const [picked, setPicked] = useState<string>(() => grade?.final === false ? grade.learnerAnswer : "");
@@ -147,7 +148,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   // question, so there is nothing left on it to send.
   const settled = (answered && grade?.final !== false) || skipped === true;
   const ungraded = grade?.result === "ungraded";
-  const locked = settled || sending || skipping || groupInput?.locked === true;
+  const locked = readOnly || settled || sending || skipping || groupInput?.locked === true;
 
   const onGroupChange = groupInput?.onChange;
   useEffect(() => {
@@ -247,7 +248,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         </div>
       ) : null}
 
-      {question.allowFreeText && !settled ? (
+      {question.allowFreeText && !settled && !readOnly ? (
         <div className="mt-1.5">
           {freeSelected || !hasChoices ? (
             <textarea
@@ -303,12 +304,12 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
             </div>
           ) : null}
           {grade.feedback && grade.feedback !== grade.explanation && <div className="mt-1 text-[12.5px]"><LearningText size={12.5}><InlineMarkdown content={grade.feedback} /></LearningText></div>}
-          {onChallenge && <button type="button" className="mt-2 text-xs underline" onClick={() => onChallenge(question.questionId)}>{t("Review or challenge this assessment")}</button>}
+          {!readOnly && onChallenge && <button type="button" className="mt-2 text-xs underline" onClick={() => onChallenge(question.questionId)}>{t("Review or challenge this assessment")}</button>}
         </div>
       ) : null}
 
       {/* Footer: only while the question is still the learner's move. */}
-      {!groupInput && (!settled ? (
+      {!groupInput && (!settled && !readOnly ? (
         <div className="mt-3 flex items-center justify-between gap-3">
           <span
             className={
@@ -354,7 +355,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Skipped — no attempt was recorded for this question.")}
         </div>
-      ) : !grade ? (
+      ) : !grade && !readOnly ? (
         <div className="mt-2.5 text-[11px] text-[var(--muted-foreground)]">
           {t("Answer submitted — your tutor is checking it.")}
         </div>
@@ -364,7 +365,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 });
 
 function GroupedMasteryQuestionCard({
-  question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey,
+  question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey, readOnly = false,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
@@ -374,7 +375,7 @@ function GroupedMasteryQuestionCard({
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade.results ?? []) : undefined;
   const { sending, failed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
   const settled = ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false) || skipped === true;
-  const locked = settled || sending || skipping;
+  const locked = readOnly || settled || sending || skipping;
   const remaining = questions.filter((part) => !grade?.results?.some((result) => result.questionId === part.questionId && result.final !== false));
   const drafted = remaining.filter((part) => Boolean(answers[part.questionId]?.text));
   const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => answers[part.questionId]?.available);
@@ -411,9 +412,9 @@ function GroupedMasteryQuestionCard({
       const partGrade = grade?.results?.find((result) => result.questionId === part.questionId) ?? null;
       return <SingleMasteryQuestionCard key={part.questionId} question={part} grade={partGrade}
         answered={settled || (Boolean(partGrade) && partGrade?.final !== false)} skipped={skipped} submittedAnswer={partGrade?.learnerAnswer ?? ""}
-        onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{ locked, onChange: updateAnswer }} />;
+        readOnly={readOnly} onSubmit={onSubmit} onChallenge={onChallenge} groupInput={{ locked, onChange: updateAnswer }} />;
     })}
-    {!settled ? <div className="mt-3 flex items-center justify-between gap-3">
+    {!settled && !readOnly ? <div className="mt-3 flex items-center justify-between gap-3">
       <span className={failed || skipFailed ? "text-xs text-[var(--destructive)]" : "text-xs text-[var(--muted-foreground)]"}>
         {sending ? t("Sending your answers…") : failed || skipFailed
           ? t(failed && rejectionKey ? MASTERY_ANSWER_REJECTED_MESSAGE : REPLY_NOT_DELIVERED)
@@ -430,7 +431,7 @@ function GroupedMasteryQuestionCard({
         </button>
       </div>
     </div> : skipped ? <p className="text-xs text-[var(--muted-foreground)]">{t("Skipped — no attempt was recorded for this question.")}</p>
-      : !grade ? <p className="text-xs text-[var(--muted-foreground)]">{t("Answer submitted — your tutor is checking it.")}</p> : null}
+      : !grade && !readOnly ? <p className="text-xs text-[var(--muted-foreground)]">{t("Answer submitted — your tutor is checking it.")}</p> : null}
   </section>;
 }
 

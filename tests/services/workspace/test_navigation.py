@@ -203,6 +203,41 @@ def test_learning_library_mastery_and_reading_stay_in_their_workspace(account, s
         assert [row["content_workspace_id"] for row in home] == [""]
 
 
+def test_archived_courses_stay_in_their_workspace(account, scoped_client):
+    from deeptutor.api.routers.dashboard import router
+
+    scoped_client.app.include_router(router, prefix="/api/dashboard")
+    other = account.create_workspace("Other")["workspace_id"]
+    topic = scoped_client.post(
+        "/api/mastery-paths/topics?dt_workspace=",
+        json={"name": "Topology", "goal": "Prepare for an exam"},
+    ).json()
+    path_id = topic["path_id"]
+    url = f"/api/mastery-paths/topics/{path_id}/status"
+    library = "/api/dashboard/learning-library/mastery"
+    body = {"status": "archived", "expected_revision": topic["path_revision"]}
+    wrong = scoped_client.put(url, params={"dt_workspace": other}, json=body)
+    assert wrong.status_code == 404
+    archived = scoped_client.put(url, params={"dt_workspace": ""}, json=body)
+    assert archived.status_code == 200
+    assert scoped_client.get(f"{library}?dt_workspace=").json()["items"] == []
+    for status in ("all", "archived"):
+        for workspace in ("", other):
+            rows = scoped_client.get(
+                library, params={"dt_workspace": workspace, "status": status}
+            ).json()["items"]
+            assert [(row["path_id"], row["content_workspace_id"]) for row in rows] == (
+                [] if workspace else [(path_id, "")]
+            )
+    restored = scoped_client.put(
+        url,
+        params={"dt_workspace": ""},
+        json={"status": "active", "expected_revision": archived.json()["path_revision"]},
+    )
+    assert restored.status_code == 200
+    assert scoped_client.get(f"{library}?dt_workspace=").json()["items"][0]["path_id"] == path_id
+
+
 @pytest.mark.asyncio
 async def test_learning_library_is_unaffected_by_another_offline_folder(account):
     from pathlib import Path
