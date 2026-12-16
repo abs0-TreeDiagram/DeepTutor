@@ -15,7 +15,6 @@ class MasterySessionTest {
 
     private class Host(override val scope: CoroutineScope) : MasteryHost {
         override val books = emptyList<Book>()
-        override var sketch: ByteArray? = null
         val notices = mutableListOf<String>()
         override fun notifyReady(text: String) { notices += text }
         override fun openPage(id: String, page: Int) = error("本测试未指定教材")
@@ -29,10 +28,12 @@ class MasterySessionTest {
         var calls = 0
         var next = ""
         var hold = false
+        var lastImage: ByteArray? = null
         val host = Host(scope)
         val tutor = MasteryTutor(
-            { _, _, _ ->
+            { _, _, image ->
                 calls++
+                lastImage = image
                 if (hold) awaitCancellation()
                 next
             },
@@ -138,6 +139,41 @@ class MasterySessionTest {
         assertNull(s.answers[q.id])
         assertFalse(s.course!!.points.last().progress.passed)
         assertEquals(1, state.calls)
+    }
+
+    @Test fun pendingSketchOnlyFollowsItsOwnPoint() = runBlocking {
+        val store = MasteryStore(folder.root)
+        val a = StudyPoint("曲面", "几何", StudyType.PROCEDURE, 2)
+        val b = StudyPoint("切平面", "几何", StudyType.MEMORY, 1)
+        store.save(MasteryCourse("几何", "", "", listOf(a, b), confirmed = true))
+        val state = Fixture(this, store)
+        state.next = "收到提问。"
+        val s = state.load()
+        s.finish()
+        s.open(s.courses.single())
+        val image = byteArrayOf(3, 4)
+        assertFalse(s.attachSketch(a.id, image))
+        s.study(a)
+        s.finish()
+        assertTrue(s.attachSketch(a.id, image))
+        s.study(b)
+        s.finish()
+        assertFalse(s.hasSketch)
+        assertFalse(s.attachSketch(a.id, byteArrayOf(7)))
+        s.ask = "切平面如何确定？"
+        s.send(StudyAction.ASK)
+        s.finish()
+        assertEquals(1, state.calls)
+        assertNull(state.lastImage)
+        s.study(a)
+        s.finish()
+        assertTrue(s.hasSketch)
+        s.send(StudyAction.ASK)
+        s.finish()
+        assertEquals(2, state.calls)
+        assertSame(image, state.lastImage)
+        assertFalse(s.hasSketch)
+        assertEquals(0, s.point!!.progress.attempts)
     }
 
     @Test fun failedNextQuestionPreservesGradeAndCancellationLeavesStateUsable() = runBlocking {

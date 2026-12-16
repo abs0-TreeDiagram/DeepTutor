@@ -184,15 +184,31 @@ internal fun Scratchpad(s: TutorServices) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Hint("仅本次打开期间保留。附上后仍需手动发送。",Modifier.weight(1f))
-            Button(enabled=pad.strokes.isNotEmpty() && !attaching,onClick={
+            val section = s.section
+            val session = if (section == Section.Mastery) s.mastery else null
+            val target = session?.sketchTarget
+            val chatId = s.chat.current
+            val available = if (session != null) target != null else !s.chat.busy
+            Hint(if (session != null && target == null) "请先打开一个正在学习的知识点。"
+                else "仅本次打开期间保留。附上后仍需手动发送。",Modifier.weight(1f))
+            Button(enabled=available && pad.strokes.isNotEmpty() && !attaching,onClick={
                 val bmp=pad.image()
                 attaching=true
                 scope.launch {
                     try {
                         val image=withContext(Dispatchers.Default) { bmp.toJpeg() }
-                        if(s.section==Section.Mastery) s.sketch=image else { s.chat.attachment=image; s.navigate(Section.Chat) }
+                        if (s.section != section) return@launch
+                        if (session != null) {
+                            if (target == null || !session.attachSketch(target, image)) return@launch
+                        } else {
+                            if (s.chat.busy || s.chat.current != chatId) return@launch
+                            s.chat.attachment=image
+                            s.navigate(Section.Chat)
+                        }
                         s.pad=false; s.page=null
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        s.toast("草稿未能附上，请重试。")
                     } finally { attaching=false }
                 }
             }) {Text(if(s.section==Section.Mastery) "附到追问" else "附到对话")}

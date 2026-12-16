@@ -37,6 +37,8 @@ class TabletTest {
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun confirmMasteryWithoutCallingModel() {
+        ui.onNodeWithText("对话").performClick()
+        ui.onNodeWithText("设置模型").assertIsDisplayed()
         preview("chat")
         ui.onNodeWithText("精通之路").performClick()
         ui.onNodeWithText("新建课程").performClick()
@@ -50,6 +52,17 @@ class TabletTest {
         waitFor("先做讲解")
         ui.onNodeWithText("直接做题").assertIsDisplayed()
         preview("mastery")
+        ui.onNodeWithText(" 草稿").performClick()
+        ui.onNodeWithContentDescription("手写区域").performTouchInput {
+            swipe(centerLeft, centerRight, 300)
+        }
+        ui.onNodeWithText("附到追问").assertIsEnabled()
+        ui.onNodeWithText("先做讲解").assertIsDisplayed()
+        preview("split")
+        ui.onNodeWithText("附到追问").performClick()
+        waitFor("草稿将随追问发送，不计作答。")
+        ui.onNodeWithText("移除").performClick()
+        ui.onNodeWithText("提问").assertIsNotEnabled()
         ui.onNodeWithText("我已掌握").performClick()
         ui.onNodeWithText("确认掌握").performClick()
         waitFor("撤销确认")
@@ -57,6 +70,7 @@ class TabletTest {
     }
 
     @Test fun tabletNavigationAndDraft() {
+        ui.onNodeWithText("对话").performClick()
         ui.onNodeWithText("设置模型").assertIsDisplayed()
         ui.onNodeWithText("教材").performClick()
         ui.onNodeWithText("导入教材包").assertIsDisplayed()
@@ -78,6 +92,7 @@ class TabletTest {
     @Test @Config(qualifiers="zh-rCN-sw420dp-w420dp-h780dp-port-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWindowInkStaysPrivateUntilAttached() {
+        ui.onNodeWithText("对话").performClick()
         ui.onNodeWithText(" 草稿").performClick()
         val canvas=ui.onNodeWithContentDescription("手写区域")
         canvas.performTouchInput { swipe(centerLeft,centerRight,300) }

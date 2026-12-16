@@ -32,7 +32,8 @@ fun RichText(text: String, modifier: Modifier = Modifier) {
     }
     val dark = isSystemInDarkTheme()
     val fontSize = (16 * LocalDensity.current.fontScale).coerceIn(13f,32f)
-    var height by remember(text, fontSize) { mutableIntStateOf(45) }
+    // The WebChromeClient lives as long as its WebView, across content changes.
+    var height by remember { mutableIntStateOf(45) }
     val html = remember(text,dark,fontSize) {
         val color = if (dark) "#e0ebe6" else "#172621"
         """<!doctype html><html><head>

@@ -19,7 +19,6 @@ import org.json.JSONException
 internal interface MasteryHost {
     val scope: CoroutineScope
     val books: List<Book>
-    var sketch: ByteArray?
     fun openPage(id: String, page: Int)
     fun notifyReady(text: String)
 }
@@ -33,7 +32,6 @@ internal class MasterySession(
         object : MasteryHost {
             override val scope get() = app.scope
             override val books get() = app.books
-            override var sketch: ByteArray? by app::sketch
             override fun openPage(id: String, page: Int) = app.openPage(id, page)
             override fun notifyReady(text: String) = app.notifyReady(text)
         },
@@ -56,6 +54,7 @@ internal class MasterySession(
     // Keep unsent text separate for each objective while switching courses,
     // detaching the tab or rotating the tablet. Drafts never enter grading.
     private val questions = mutableStateMapOf<String, String>()
+    private val sketches = mutableStateMapOf<String, ByteArray>()
     val answers = mutableStateMapOf<String, String>()
     var ask: String
         get() = questions[pointId].orEmpty()
@@ -74,9 +73,16 @@ internal class MasterySession(
     val busy get() = status.isNotEmpty()
     val course get() = courses.find { it.id == courseId }
     val point get() = course?.points?.find { it.id == pointId }
-    val hasSketch get() = services.sketch != null
+    val hasSketch get() = pointId in sketches
+    val sketchTarget get() = point?.id?.takeIf { course?.archived == false }
 
-    fun clearSketch() { services.sketch = null }
+    fun attachSketch(target: String, image: ByteArray): Boolean {
+        if (target != sketchTarget) return false
+        sketches[target] = image
+        return true
+    }
+
+    fun clearSketch() { sketches.remove(pointId) }
 
     init {
         run("正在载入课程") {
@@ -255,7 +261,7 @@ internal class MasterySession(
         val c = course ?: return
         val p = point ?: return
         if (c.archived || !c.confirmed || (action == StudyAction.QUIZ && p.pending != null)) return
-        val sketch = if (action == StudyAction.ASK) services.sketch else null
+        val sketch = if (action == StudyAction.ASK) sketches[p.id] else null
         val input = if (action == StudyAction.ASK) ask.trim().ifBlank {
             if (sketch != null) "请帮我检查这份草稿。" else ""
         } else ""
@@ -282,8 +288,8 @@ internal class MasterySession(
             )
         }
         commit(c.withPoint(newPoint))
-        if (sketch != null && services.sketch === sketch) {
-            services.sketch = null
+        if (sketch != null && sketches[p.id] === sketch) {
+            sketches.remove(p.id)
         }
         if (input.isNotEmpty() && ask.trim() == input) {
             ask = ""

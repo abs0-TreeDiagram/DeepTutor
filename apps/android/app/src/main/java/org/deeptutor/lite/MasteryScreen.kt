@@ -32,9 +32,7 @@ internal fun studyDate(at: Long): String = DateTimeFormatter.ofPattern("M 月 d 
 
 @Composable
 fun MasteryScreen(services: TutorServices) {
-    val session = remember(services) {
-        services.retained.getOrPut("mastery") { MasterySession(services) } as MasterySession
-    }
+    val session = services.mastery
     val course = session.course
     val point = session.point
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

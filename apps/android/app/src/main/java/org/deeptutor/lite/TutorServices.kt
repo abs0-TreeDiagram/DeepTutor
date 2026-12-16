@@ -37,7 +37,7 @@ class TutorServices(application: Application) : AndroidViewModel(application) {
     }.getOrDefault(Section.Chat))
         private set
     var page by mutableStateOf<PageRef?>(null)
-    var sketch by mutableStateOf<ByteArray?>(null)
+    internal val mastery by lazy { MasterySession(this) }
     var pad by mutableStateOf(false)
     var books by mutableStateOf<List<Book>>(emptyList())
         private set
