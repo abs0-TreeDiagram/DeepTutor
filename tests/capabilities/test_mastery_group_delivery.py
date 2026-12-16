@@ -251,7 +251,7 @@ async def test_blank_optional_arguments_allow_single_question(
         knowledge_point_id="one",
         question="What is one plus one?",
         expected_answer="2",
-        question_type="open",
+        question_type="short",
         options=[],
         questions=questions,
         pending_action="retain",
@@ -306,6 +306,44 @@ async def test_nonempty_malformed_groups_are_not_treated_as_single_questions(
     assert not result.success
     assert "two to four" in result.content
     assert service.store.load("path").model_dump() == before
+
+
+@pytest.mark.asyncio
+async def test_open_leaf_rejects_the_whole_replacement_without_losing_pending_work(
+    service, monkeypatch
+):
+    from deeptutor.capabilities.mastery import tools
+
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    before = service.store.load("path")
+    active = service.store.get_active_interaction("path")
+    result = await tools.MasteryQuizTool().execute(
+        _mastery_path_id="path",
+        pending_action="replace",
+        replace_question_id="parent",
+        replacement_request="Replace these questions",
+        _learner_message="Replace these questions",
+        questions=[
+            {
+                "knowledge_point_id": "one",
+                "question_type": "short",
+                "question": "1 + 1?",
+                "expected_answer": "2",
+            },
+            {
+                "knowledge_point_id": "two",
+                "question_type": "open",
+                "question": "Explain why addition is commutative.",
+                "expected_answer": "A proof of commutativity.",
+            },
+        ],
+        _end_turn_on_card=lambda: pytest.fail("A rejected group must not end the turn"),
+    )
+
+    assert not result.success
+    assert "mastery_quiz.question_type must be one of: choice, short." in result.content
+    assert service.store.load("path") == before
+    assert service.store.get_active_interaction("path") == active
 
 
 def _placeholder_visual(hints_used=0):
@@ -538,7 +576,7 @@ async def test_new_session_quiz_does_not_silently_replay_the_old_card(service, m
         knowledge_point_id="one",
         question="What is one plus one?",
         expected_answer="2",
-        question_type="open",
+        question_type="short",
         pending_action="replace",
         replace_question_id="parent",
         replacement_request="not a learner request",

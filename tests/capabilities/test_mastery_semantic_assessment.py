@@ -939,6 +939,26 @@ async def test_qualitative_reference_survives_grading_persistence_and_replay(ser
 
 
 @pytest.mark.asyncio
+async def test_calculation_grader_receives_result_only_instructions(monkeypatch):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    async def request(config, instruction, items, **kwargs):
+        assert "accept mathematically equivalent forms" in instruction
+        assert "Never demand working" in instruction
+        assert items[0]["answer"] == "1/2"
+        return {
+            "verdicts": [
+                {"question_id": "q", "result": "correct", "confidence": 0.99, "feedback": "Correct."}
+            ]
+        }
+
+    monkeypatch.setattr(semantic, "_request", request)
+    item = {"question_id": "q", "prompt": "2 / 4?", "expected_answer": "0.5", "answer": "1/2"}
+    verdicts = await semantic.judge_answers(None, [item])
+    assert verdicts["q"].result == "correct"
+
+
+@pytest.mark.asyncio
 async def test_final_qualitative_grade_without_reference_is_not_saved(monkeypatch):
     from deeptutor.learning import semantic_assessment as semantic
 

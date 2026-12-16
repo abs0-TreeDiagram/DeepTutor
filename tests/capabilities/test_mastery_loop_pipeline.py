@@ -122,6 +122,42 @@ def test_teaching_choices_reach_both_loops_once(language, markers):
             assert f"`{name}`" in rendered
 
 
+@pytest.mark.parametrize(
+    ("language", "markers"),
+    [
+        (
+            "zh",
+            (
+                "一律用单选题（`choice`）",
+                "简答只收可核验的计算结果",
+                "另设单选题",
+                "不得要求复述、说明理由或写出过程",
+                "直接标明教材名、页码或式号",
+                "无需声明资料未提及",
+            ),
+        ),
+        (
+            "en",
+            (
+                "always require single choice (`choice`)",
+                "only for checkable calculation results",
+                "a separate choice question",
+                "Never demand a restatement, justification or working",
+                "Cite the book, page or equation",
+                "without announcing their absence",
+            ),
+        ),
+    ],
+)
+def test_question_formats_and_attribution_reach_both_loops(language, markers):
+    prompt = MasteryLoopPipeline(language=language)._build_system_prompt([], _mastery_context())
+    context = UnifiedContext(metadata={"mastery_mode": True, "mastery_path_id": "p1"})
+    block = MasteryLoopCapability().system_block(context, language=language, prompts={})
+    for rendered in (prompt, block.content):
+        for phrase in markers:
+            assert phrase in rendered
+
+
 def test_tool_surface_matches_chat_plus_the_mastery_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

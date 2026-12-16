@@ -1568,6 +1568,20 @@ def _make_concept(material):
     material.store.save(progress)
 
 
+@pytest.mark.parametrize("complete", [False, True])
+def test_lesson_context_cites_sources_without_routine_disclaimers(complete):
+    context = lessons.lesson_context(
+        {"coverage": {"scope": "objective", "complete": complete, "covered": ["Definition"]}}
+    )
+    assert "Cite physical page numbers" in context
+    assert "directly without disclaimers" in context
+    assert "Do not attribute inferences to the source" in context
+    assert "tell the learner which part" not in context
+    if not complete:
+        assert "Mention a gap only if asked" in context
+        assert "affects the current answer or assessment" in context
+
+
 def test_incomplete_objective_packet_is_reused_after_a_focus_prep(material, monkeypatch):
     """#2363: an objective request after a focus prep must not rebuild the objective."""
     calls = _install_preparation(material, monkeypatch, rankings=[_partial_selection()])

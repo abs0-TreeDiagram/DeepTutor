@@ -664,8 +664,7 @@ async def test_quiz_infers_choice_and_normalizes_expected_answer(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("question_type", ["short", "open"])
-async def test_explicit_non_choice_without_options_is_unchanged(path_id, question_type):
+async def test_explicit_short_without_options_preserves_the_result(path_id):
     await _build_basic(path_id)
     status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
     kp_id = status["next"]["knowledge_point_id"]
@@ -673,23 +672,22 @@ async def test_explicit_non_choice_without_options_is_unchanged(path_id, questio
     result = await MasteryQuizTool().execute(
         _mastery_path_id=path_id,
         knowledge_point_id=kp_id,
-        question="Explain it",
-        expected_answer="stored as written",
-        question_type=question_type,
+        question="What is the derivative of x²?",
+        expected_answer="2x",
+        question_type="short",
         options=[],
     )
 
     assert result.success is True
     pending = LearningStore().load(path_id).pending_question
     assert pending is not None
-    assert pending.question_type == question_type
-    assert pending.expected_answer == "stored as written"
+    assert pending.question_type == "short"
+    assert pending.expected_answer == "2x"
     assert pending.options == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("question_type", ["short", "open"])
-async def test_explicit_non_choice_rejects_options(path_id, question_type):
+async def test_explicit_short_rejects_options(path_id):
     await _build_basic(path_id)
     status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
     kp_id = status["next"]["knowledge_point_id"]
@@ -697,15 +695,37 @@ async def test_explicit_non_choice_rejects_options(path_id, question_type):
     result = await MasteryQuizTool().execute(
         _mastery_path_id=path_id,
         knowledge_point_id=kp_id,
-        question="Explain it",
-        expected_answer="answer",
-        question_type=question_type,
-        options=["A: first", "B: second"],
+        question="What is one plus one?",
+        expected_answer="2",
+        question_type="short",
+        options=["A: 1", "B: 2"],
     )
 
     assert result.success is False
     assert "cannot be used" in result.content
     assert LearningStore().load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [[], ["A: true", "B: false"]])
+async def test_new_open_question_is_rejected_before_registration(path_id, options):
+    await _build_basic(path_id)
+    store = LearningStore()
+    before = store.load(path_id)
+    result = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        knowledge_point_id=before.modules[0].knowledge_points[0].id,
+        question="Explain the truth table in your own words.",
+        expected_answer="A description of every row.",
+        question_type="open",
+        options=options,
+        _end_turn_on_card=lambda: pytest.fail("A rejected card must not end the turn"),
+    )
+
+    assert not result.success
+    assert "mastery_quiz.question_type must be one of: choice, short." in result.content
+    assert store.load(path_id) == before
+    assert store.get_active_interaction(path_id) is None
 
 
 @pytest.mark.asyncio
@@ -1366,6 +1386,36 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
     assert graded.user_answer == expected_label
 
 
+async def _resume_written_question(path_id, question_type, prompt, expected_answer):
+    """Seed an older written card so both stored formats still accept revisions."""
+    from deeptutor.learning.service import LearningService
+
+    await _build_basic(path_id)
+    store = LearningStore()
+    module = store.load(path_id).modules[0]
+    question = PendingQuestion(
+        question_id="legacy-written",
+        knowledge_point_id=module.knowledge_points[0].id,
+        module_id=module.id,
+        prompt=prompt,
+        expected_answer=expected_answer,
+        question_type=question_type,
+    )
+    LearningService(store).register_question(path_id, question)
+    resumed = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        pending_action="resume",
+        resume_question_id=question.question_id,
+    )
+    assert resumed.success, resumed.content
+    card = posed_card(resumed)
+    assert card["question_id"] == question.question_id
+    assert card["question_type"] == question_type
+    assert card["prompt"] == prompt
+    assert "expected_answer" not in card
+    return card["question_id"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("question_type", ["short", "open"])
 @pytest.mark.parametrize("explicit_supplement", [True, False], ids=["flag", "verbatim-tool-answer"])
@@ -1389,18 +1439,12 @@ async def test_grade_written_follow_up_keeps_original_work(
         }
 
     monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
-    await _build_basic(path_id)
-    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
-    quiz = tool_payload(
-        await MasteryQuizTool().execute(
-            _mastery_path_id=path_id,
-            knowledge_point_id=status["next"]["knowledge_point_id"],
-            question="Write and test a doubling function, then explain it.",
-            expected_answer="A working function, a test and an explanation.",
-            question_type=question_type,
-        )
+    qid = await _resume_written_question(
+        path_id,
+        question_type,
+        prompt="Write and test a doubling function, then explain it.",
+        expected_answer="A working function, a test and an explanation.",
     )
-    qid = quiz["question_id"]
     LearningService().record_question_answer(path_id, original, interaction_id=qid)
     grade = MasteryGradeTool()
     kwargs = {"_mastery_path_id": path_id, "question_id": qid}
@@ -1453,18 +1497,12 @@ async def test_original_card_written_revision(
         }
 
     monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
-    await _build_basic(path_id)
-    status = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
-    question = tool_payload(
-        await MasteryQuizTool().execute(
-            _mastery_path_id=path_id,
-            knowledge_point_id=status["next"]["knowledge_point_id"],
-            question="Double a number and explain your answer.",
-            expected_answer="A doubling function and an explanation.",
-            question_type=question_type,
-        )
+    qid = await _resume_written_question(
+        path_id,
+        question_type,
+        prompt="Double a number and explain your answer.",
+        expected_answer="A doubling function and an explanation.",
     )
-    qid = question["question_id"]
     runtime = TurnRuntimeManager(session_store)
     eager_grades = []
 

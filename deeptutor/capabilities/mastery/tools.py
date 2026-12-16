@@ -117,7 +117,8 @@ MASTERY_TOOL_NAMES: tuple[str, ...] = (
     "mastery_leave",
 )
 
-_QUESTION_TYPES = ("choice", "short", "open")
+# Only new cards use this list. Stored open questions can still be resumed and graded.
+_QUESTION_TYPES = ("choice", "short")
 _ALLOWED_KP_TYPES = {t.value for t in KnowledgeType}
 _CAPACITY_SCHEMA = {
     "type": "integer",
@@ -329,9 +330,8 @@ def _normalize_quiz_contract(
     """Validate and canonicalise the persisted quiz shape.
 
     A missing question type is inferred from the actual payload: options mean
-    ``choice`` and no options mean ``short``. Once a caller explicitly chooses
-    ``short`` or ``open``, options are rejected instead of being silently
-    discarded. Choice answers are stored as labels so the interactive card and
+    ``choice`` and no options mean ``short``. Explicit ``short`` questions reject
+    options. Choice answers are stored as labels so the interactive card and
     deterministic grader always compare the same representation.
     """
     options = _read_choice_options(raw_options)
@@ -339,7 +339,11 @@ def _normalize_quiz_contract(
     supplied_type = str(raw_question_type or "").strip().lower()
     if supplied_type and supplied_type not in _QUESTION_TYPES:
         allowed = ", ".join(_QUESTION_TYPES)
-        raise ValueError(f"mastery_quiz.question_type must be one of: {allowed}.")
+        raise ValueError(
+            f"mastery_quiz.question_type must be one of: {allowed}. "
+            "Use choice for concepts and reasoning. Reserve short for calculation "
+            "results alone. Move any explanation to the card's explanation field."
+        )
 
     question_type = supplied_type or ("choice" if options else "short")
     if question_type != "choice":
@@ -1304,16 +1308,20 @@ class MasteryQuizTool(_StudyTool):
             name="mastery_quiz",
             description=(
                 "Pose practice cards for all objective types: MEMORY, PROCEDURE, "
-                "CONCEPT, or DESIGN, singly or as a questions group. This one "
+                "CONCEPT, or DESIGN, singly or as a questions group. Choose the "
+                "format for each subquestion by what the learner must submit, "
+                "regardless of objective type. Use single choice for all conceptual "
+                "questions, including reasons, conditions and proof steps. Only "
+                "calculations may also use a short result. Never ask for written "
+                "justification, even after a calculation or a choice. This one "
                 "call registers the expected answer with the engine for exact or "
                 "semantic grading (you never re-state the answer later) AND "
                 "puts the question in front of the learner on its own answer "
                 "card — do not call ask_user for it. THE TURN ENDS HERE: it does "
                 "not wait for a reply, so call it last; the answer arrives as the "
                 "next message. Use mastery_grade only for answers not already graded. "
-                "CONCEPT / DESIGN cards are practice only: their "
-                "qualitative gate still requires the learner's own explanation "
-                "assessed through mastery_assess; quiz correctness cannot open it."
+                "Cards on legacy CONCEPT / DESIGN objectives are practice only. "
+                "Only mastery_assess can clear their qualitative gate."
             ),
             parameters=[
                 ToolParameter(
@@ -1359,7 +1367,12 @@ class MasteryQuizTool(_StudyTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The correct answer, used only server-side for grading. For choice questions, pass the exact full body text of the correct option, never its letter.",
+                    description=(
+                        "The correct answer, used only server-side for grading. For choice "
+                        "questions, pass the exact full body text of the correct option, "
+                        "never its letter. For short answers, give only the requested "
+                        "results with any required units. Put reasoning in explanation."
+                    ),
                     # The learner is looking at this question, and the trace
                     # that records the call is theirs to expand.
                     sensitive=True,
@@ -1368,12 +1381,12 @@ class MasteryQuizTool(_StudyTool):
                     name="question_type",
                     type="string",
                     description=(
-                        "'choice' (exact match), 'short' (exact / fuzzy for ≤30 "
-                        "chars), or 'open' (keyword overlap). When omitted, options "
-                        "infer 'choice'; otherwise the default is 'short'."
+                        "Use 'choice' with one correct option for concepts, reasoning "
+                        "and applications. For a calculation use 'choice' or 'short'. "
+                        "A short answer asks only for checkable results such as a number, "
+                        "expression or vector. Test any separate reasoning with a choice."
                     ),
                     required=False,
-                    default="short",
                     enum=list(_QUESTION_TYPES),
                 ),
                 ToolParameter(
@@ -1388,7 +1401,7 @@ class MasteryQuizTool(_StudyTool):
                         "label itself, so a label with no answer text leaves the "
                         "learner nothing to read, and two options with the same "
                         "body are unanswerable. Never pass options for "
-                        "'short'/'open'. Write maths in each body inside $...$ "
+                        "'short'. Write maths in each body inside $...$ "
                         "(for example $F_L(u)$); a bare symbol prints as source. "
                         "The order is shuffled before the learner sees the card, "
                         "so never reference an option letter in question or "
@@ -2319,8 +2332,8 @@ class MasteryAssessTool(_StudyTool):
         return ToolDefinition(
             name="mastery_assess",
             description=(
-                "Assess a CONCEPT or DESIGN objective after the "
-                "learner explains it in their own words (a Feynman-style check). "
+                "Assess a legacy CONCEPT or DESIGN objective only when the learner "
+                "volunteers an explanation for assessment. Never require a restatement. "
                 "The server evaluates the actual learner explanation against the objective and current sources; "
                 "a model-supplied pass flag cannot grant mastery. This is the gate for these "
                 "objective types. For MEMORY / PROCEDURE objectives use "

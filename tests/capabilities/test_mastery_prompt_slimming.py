@@ -210,6 +210,17 @@ def test_quiz_required_fields_and_their_guidance_survive() -> None:
         assert name in props
 
 
+def test_new_quizzes_offer_single_choice_and_calculation_results_only() -> None:
+    schema = _schema(MasteryQuizTool())
+    props = schema["parameters"]["properties"]
+    for fields in (props, props["questions"]["items"]["properties"]):
+        assert fields["question_type"]["enum"] == ["choice", "short"]
+        assert "default" not in fields["question_type"]
+    assert "single choice for all conceptual" in schema["description"]
+    assert "Never ask for written justification" in schema["description"]
+    assert "only the requested results" in props["expected_answer"]["description"]
+
+
 def test_quiz_group_items_keep_structure_without_repeating_prose() -> None:
     props = _schema(MasteryQuizTool())["parameters"]["properties"]
     item = props["questions"]["items"]
