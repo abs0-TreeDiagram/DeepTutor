@@ -1,0 +1,5 @@
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.cmd text eol=crlf
+*.jar binary
+*.ps1 text eol=lf

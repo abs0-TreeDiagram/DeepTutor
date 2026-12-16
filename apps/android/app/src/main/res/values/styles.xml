@@ -1,0 +1,8 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#F7F8F5</item>
+        <item name="android:colorAccent">#006B60</item>
+    </style>
+    <color name="jade">#005E54</color>
+</resources>
