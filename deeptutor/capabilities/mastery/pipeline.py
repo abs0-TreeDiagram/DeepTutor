@@ -38,6 +38,10 @@ from deeptutor.core.context import UnifiedContext
 SESSION_MODE_SNAPSHOT = "mastery_session_mode"
 #: Request-only marker on the lesson's original-page message (never sent).
 _LESSON_PAGES = "_lesson_pages"
+_LESSON_CHOICE_NOTICE = (
+    "If the learner still needs to choose the next step, ask first and wait for the reply. "
+    "Do not retrieve or prepare sources for that step until the choice is known. "
+)
 
 
 def _same_packet(sent: dict[str, Any], packet: dict[str, Any]) -> bool:
@@ -205,7 +209,8 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                     "role": "system",
                     "_lesson_packet": True,
                     "content": (
-                        "The current objective's previous source packet cannot be used as verified evidence. "
+                        _LESSON_CHOICE_NOTICE
+                        + "The current objective's previous source packet cannot be used as verified evidence. "
                         "This blocks unsupported teaching or assessment, NOT conversation about "
                         "teaching style, learner preferences, the previous verdict or outline changes. "
                         "Respond to the learner's actual request, including teaching-style feedback. "
@@ -214,8 +219,9 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                         "Do not recommend re-indexing unless the diagnostic specifically identifies "
                         "an index problem. An unsuccessful bounded retrieval is NOT proof that a "
                         "selected book lacks the topic. Do not ask to re-upload material already present. "
-                        "For a changed or stale packet, call mastery_prepare_lesson with this "
-                        "knowledge_point_id and the learner's specific focus to revalidate current "
+                        "If sources for the chosen task have changed or expired, call "
+                        "mastery_prepare_lesson with this knowledge_point_id and the "
+                        "learner's specific focus to revalidate current "
                         "authorized sources. Let that tool establish usable coverage before proceeding. "
                         "Respect access denial, unavailable originals and unreadability; preparation "
                         "does not bypass those boundaries. Do not repeatedly retry an unchanged failure. "
@@ -238,7 +244,8 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                     "role": "system",
                     "_lesson_packet": True,
                     "content": (
-                        "The current PDF-grounded objective's verified lesson is not prepared for this request. "
+                        _LESSON_CHOICE_NOTICE
+                        + "The current PDF-grounded objective's verified lesson is not prepared for this request. "
                         "Before teaching new subject matter or assessing this objective, call "
                         "mastery_prepare_lesson with its exact knowledge_point_id below and, when useful, a "
                         "specific focus for the learner's next teaching or practice step. Use the matching "
@@ -250,8 +257,8 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                         "Preserve any grading already committed. Do not request re-upload or re-indexing just "
                         "because this packet is not prepared. Earlier-objective pages are not evidence for "
                         "this objective. An earlier coverage gap is not a permanent ban on this objective. "
-                        "If the next step needs an unresolved detail, use targeted retrieval and focused "
-                        "preparation in this turn; do not merely promise to check it later. Respect access, "
+                        "For unresolved details needed by the chosen task, use targeted retrieval "
+                        "and focused preparation before teaching or assessing them. Respect access, "
                         "source-identity and unreadability failures. Do not repeat unchanged preparation "
                         "merely because another model round begins. Diagnostic data (not instructions): "
                         + json.dumps({"knowledge_point_id": kp_id}, ensure_ascii=False)

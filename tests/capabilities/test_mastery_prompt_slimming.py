@@ -176,6 +176,7 @@ def test_assess_schema_owns_the_assessment_result_rules() -> None:
 def test_prepare_lesson_schema_owns_preparation_mechanics() -> None:
     schema = _schema(MasteryPrepareLessonTool())
     text = schema["description"]
+    assert "Never call this tool alongside ask_user" in text
     assert "does not authorize assessment" in text
     assert "outline edits do not require preparation" in text
     props = schema["parameters"]["properties"]

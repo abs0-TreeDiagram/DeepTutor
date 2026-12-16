@@ -116,6 +116,13 @@ def test_teaching_choices_reach_both_loops_once(language, markers):
         choice = next(part for part in rendered.split("\n\n") if markers[0] in part)
         assert markers[1] in choice
         assert all(f"`{key}`" in choice for key in ("study", "outline", "next"))
+        if language == "zh":
+            assert "单独调用 `ask_user`" in choice
+            assert "收到选择前，不要为下一步检索资料、调用 `mastery_prepare_lesson`" in choice
+        else:
+            assert "call `ask_user` alone" in choice
+            assert "Until the learner chooses, do not retrieve sources" in choice
+            assert "`mastery_prepare_lesson`" in choice
         assert "希望怎么教" not in rendered
         assert "how they want it taught" not in rendered
         for name in ("ask_user", "new_question_ids", "assessment_capacity", "mastery_override"):

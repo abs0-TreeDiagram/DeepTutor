@@ -4454,7 +4454,20 @@ class MasteryPrepareLessonTool(_StudyTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_prepare_lesson",
-            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. Omit focus to prepare objective-scoped evidence for a concept or design assessment. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
+            description=(
+                "Privately prepare source evidence for a specific teaching or practice step. "
+                "If the learner needs to choose, ask first and wait for the reply. "
+                "Never call this tool alongside ask_user. "
+                "Reuses validated evidence from the path's selected materials without displaying pages. "
+                "To show a teaching image, use rag with an exact source view and presentation=teaching. "
+                "Use presentation=reveal after an answer. A partial packet supports teaching only "
+                "its covered material and alone does not authorize assessment. Use a specific focus "
+                "to resolve the evidence needed for a question and its key. Omit focus to prepare "
+                "objective-scoped evidence for a concept or design assessment. For requested exam "
+                "questions, focus on actual questions and solutions in the selected question bank, "
+                "not merely topic summaries. Administrative discussion, learner feedback and "
+                "outline edits do not require preparation."
+            ),
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",
@@ -4486,6 +4499,22 @@ class MasteryPrepareLessonTool(_StudyTool):
             prepare_lesson,
         )
         from deeptutor.services.llm.config import get_llm_config
+
+        if kwargs.get("_defer_for_ask_user"):
+            from deeptutor.services.prompt import get_prompt_manager
+            from deeptutor.services.prompt.lookup import prompt_text
+
+            pack = get_prompt_manager().load_prompts(
+                "mastery", "mastery_loop", kwargs.get("_language") or "en"
+            )
+            return ToolResult(
+                content=(
+                    "No lesson was prepared alongside ask_user. Use the learner's reply to "
+                    "decide the next step. If it needs sources, call mastery_prepare_lesson "
+                    "separately for that task."
+                ),
+                public_result={"content": prompt_text(pack, ("preparation", "deferred"))},
+            )
 
         try:
             from deeptutor.runtime.stream_bus import get_bus

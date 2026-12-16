@@ -1,5 +1,6 @@
-"""Preparation is demand-driven; cache misses are not missing subject matter."""
+"""Lesson preparation follows the learner's request and choice."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -8,6 +9,7 @@ import pytest
 from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
 from deeptutor.core.context import UnifiedContext
 from deeptutor.learning import lesson_evidence, policy, storage
+from deeptutor.runtime.stream_bus import StreamBus
 
 
 @pytest.fixture
@@ -64,6 +66,7 @@ async def test_cache_miss_never_starts_automatic_paid_preparation(preparation, l
     packets = [m for m in messages if m.get("_lesson_packet")]
     assert len(packets) == 1
     assert "mastery_prepare_lesson" in packets[0]["content"]
+    assert "ask first and wait for the reply" in packets[0]["content"]
     assert "not prepared" in packets[0]["content"]
     assert "NOT conversation" in packets[0]["content"]
     assert "unavailable" not in packets[0]["content"]
@@ -103,6 +106,7 @@ async def test_stale_packet_offers_authorized_refresh_without_automatic_paid_wor
     )
     notice = messages[0]["content"]
     assert "mastery_prepare_lesson" in notice and '"knowledge_point_id": "next"' in notice
+    assert "ask first and wait for the reply" in notice
     assert "access denial" in notice and "unchanged" in notice
     preparation.paid.assert_not_awaited()
 
@@ -182,6 +186,81 @@ async def test_outline_mode_does_not_load_or_prepare_lesson(preparation):
     assert await preparation.pipeline.prepare_model_request(context, preparation.stream, []) == []
     preparation.store.load.assert_not_called()
     preparation.paid.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", ["ask-first", "prepare-first", "switch-to-study"])
+async def test_learning_choice_opens_before_lesson_preparation(preparation, monkeypatch, order):
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.services.llm import config
+
+    pipeline = preparation.pipeline
+    context = UnifiedContext(
+        user_message="D",
+        language="zh",
+        metadata={"mastery_mode": True, "mastery_path_id": "path", "mastery_session_mode": "study"},
+    )
+    stream = StreamBus()
+    preparation.store.is_topic_archived = lambda _: False
+    monkeypatch.setattr(tools, "_new_service", lambda: SimpleNamespace(store=preparation.store))
+    monkeypatch.setattr(config, "get_llm_config", lambda: "config")
+    preparation.paid.side_effect = None
+    preparation.paid.return_value = {"id": "verified", "sources": []}
+
+    async def dispatch(index, calls):
+        names = tuple(call["name"] for call in calls)
+        pipeline._capability_tool_round_output_policy(context, "", names)
+        return await pipeline._dispatch_tool_calls(
+            tool_calls=calls,
+            context=context,
+            stream=stream,
+            iteration_index=index,
+            stage="responding",
+        )
+
+    question = {
+        "prompt": "How would you like to start?",
+        "options": [{"label": "Practice"}, {"label": "Explanation"}],
+        "allow_free_text": True,
+    }
+    ask = {"id": "ask", "name": "ask_user", "arguments": json.dumps({"questions": [question]})}
+    prepare = {
+        "id": "early",
+        "name": "mastery_prepare_lesson",
+        "arguments": json.dumps({"knowledge_point_id": "next", "focus": "Full lesson"}),
+    }
+    calls = [ask, prepare] if order == "ask-first" else [prepare, ask]
+    if order == "switch-to-study":
+        context.metadata["mastery_session_mode"] = "outline"
+        preparation.progress.modules = [SimpleNamespace(knowledge_points=["next"])]
+        calls.append({"id": "mode", "name": "mastery_mode", "arguments": '{"mode":"study"}'})
+    result = await dispatch(0, calls)
+    assert context.metadata["mastery_session_mode"] == "study"
+    assert result.pause and result.pause_tool_call_id == "ask"
+    assert result.pause_payload["ask_user"]["questions"][0]["allow_free_text"]
+    replies = {msg["tool_call_id"]: msg for msg in result.tool_messages}
+    assert list(replies) == [call["id"] for call in calls]
+    assert "No lesson was prepared" in replies["early"]["content"]
+    preparation.paid.assert_not_awaited()
+    assert "mastery_lesson_objective" not in context.metadata
+
+    # The answer resumes the same turn. Only the newly chosen task needs evidence.
+    context.runtime.wait_for_user_reply = AsyncMock(return_value={"text": "Practice"})
+    assert await pipeline._await_user_reply_and_resolve(
+        context=context, stream=stream, dispatch=result
+    )
+    assert "Practice" in replies["ask"]["content"]
+    preparation.paid.assert_not_awaited()
+    chosen = {"knowledge_point_id": "next", "focus": "First practice question"}
+    resumed = await dispatch(1, [{**prepare, "id": "chosen", "arguments": json.dumps(chosen)}])
+    assert not resumed.pause
+    preparation.paid.assert_awaited_once()
+    assert preparation.paid.call_args.kwargs["focus"] == chosen["focus"]
+    assert context.metadata["mastery_lesson_objective"]["kp_id"] == "next"
+    await stream.close()
+    events = [event async for event in stream.subscribe()]
+    assert any(event.content == "收到回复后再按需准备资料。" for event in events)
+    assert all("No lesson was prepared" not in event.content for event in events)
 
 
 @pytest.mark.asyncio

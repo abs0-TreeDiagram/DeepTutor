@@ -312,6 +312,7 @@ class MasteryLoopCapability:
                 updated["_learner_message"] = context.user_message or ""
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
+                updated["_defer_for_ask_user"] = state.get("defer_lesson", False)
                 from deeptutor.learning.policy import next_objective
                 from deeptutor.learning.storage import LearningStore
 
@@ -366,14 +367,20 @@ class MasteryLoopCapability:
     def tool_round_output_policy(
         self, context: UnifiedContext, final_text: str, tool_names: tuple[str, ...]
     ) -> str:
-        """Note when a tool round tells the learner something; never reclassify it.
+        """Record pending choices and visible feedback before dispatch.
 
         Runs before the round's calls are dispatched, so prose written in the
         same round as ``mastery_grade`` precedes the verdict and does not count
         as feedback on it. Prose in any later round does.
         """
-        if self.is_active(context) and final_text.strip():
-            context.extension("mastery").pop("grade_uncommented", None)
+        if not self.is_active(context):
+            return ""
+        state = context.extension("mastery")
+        # The dispatcher opens ask_user last. Skip speculative preparation in
+        # this batch only, even if a mode change causes a second argument bind.
+        state["defer_lesson"] = "ask_user" in tool_names and "mastery_prepare_lesson" in tool_names
+        if final_text.strip():
+            state.pop("grade_uncommented", None)
         return ""
 
     def settlement_recovery(self, context: UnifiedContext) -> tuple[str, tuple[str, ...]] | None:

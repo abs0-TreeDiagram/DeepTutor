@@ -1421,7 +1421,8 @@ def lesson_context(evidence: dict[str, Any]) -> str:
         "when it affects the answer. "
         "Use the native visual-practice tools and their evidence/assistance checks for supported visual tasks. "
         "Do not invent click targets, masking, or verified visual answer keys. "
-        "To teach another objective, call mastery_prepare_lesson with its stable ID first.\n"
+        "Wait for any pending learner choice before calling mastery_prepare_lesson "
+        "with the stable ID of the next objective to teach.\n"
         + json.dumps(evidence, ensure_ascii=False)
     )
 
