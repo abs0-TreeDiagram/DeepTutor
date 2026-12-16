@@ -128,6 +128,29 @@ def test_only_the_current_modes_rules_reach_the_model(language):
         assert not any(other in snapshot for name, other in rules.items() if name != mode)
 
 
+@pytest.mark.parametrize(
+    ("language", "scope", "option_descriptions", "excluded"),
+    [
+        ("zh", "学习范围", "选项说明", ("希望怎么教", "直接做题", "先做讲解")),
+        (
+            "en",
+            "scope",
+            "option descriptions",
+            ("how they want to be taught", "Start with practice", "Explain first"),
+        ),
+    ],
+)
+def test_outline_intake_leaves_teaching_order_to_study(
+    language, scope, option_descriptions, excluded
+):
+    assembler = MasteryLoopPipeline(language=language)._prompt_assembler
+    context = UnifiedContext(metadata={"mastery_mode": True, "mastery_session_mode": "outline"})
+    outline = assembler.session_mode_snapshot(context)
+    assert scope in outline and option_descriptions in outline
+    for phrase in excluded:
+        assert phrase not in outline
+
+
 @pytest.mark.asyncio
 async def test_outline_tools_stay_mounted_after_leaving_outline(monkeypatch):
     from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader

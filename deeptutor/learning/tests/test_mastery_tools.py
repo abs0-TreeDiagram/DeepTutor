@@ -2522,7 +2522,10 @@ async def test_status_asks_for_intake_until_the_learner_has_been_asked(path_id):
     before = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
     assert before["intake_needed"] is True
     assert before["learner_profile"] is None
-    assert "how much time" in before["intake_instruction"]
+    instruction = before["intake_instruction"]
+    assert "how much time" in instruction and "scope" in instruction
+    assert "Do not ask for teaching preferences" in instruction
+    assert "how they want it taught" not in instruction
 
     await MasteryProfileTool().execute(
         _mastery_path_id=path_id,
@@ -2532,6 +2535,17 @@ async def test_status_asks_for_intake_until_the_learner_has_been_asked(path_id):
     after = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
     assert after["intake_needed"] is False
     assert after["learner_profile"]["time_budget"] == "两周，每天晚上一小时"
+
+
+def test_profile_accepts_volunteered_preferences_without_prompting_for_a_course_order():
+    from deeptutor.tools.mastery_tool import MasteryProfileTool
+
+    tool = MasteryProfileTool().get_definition().to_openai_schema()["function"]
+    fields = tool["parameters"]["properties"]
+    assert "Do not solicit teaching preferences" in tool["description"]
+    assert "volunteered" in fields["preferences"]["description"]
+    order = fields["teaching_strategy"]["description"]
+    assert "explicit path-wide request" in order and "Never ask" in order
 
 
 @pytest.mark.asyncio

@@ -112,6 +112,12 @@ def test_teaching_choices_reach_both_loops_once(language, markers):
     for rendered in (prompt, block.content):
         for phrase in markers:
             assert rendered.count(phrase) == 1
+        # Both modes share the prompt even when an approved outline already has a next point.
+        choice = next(part for part in rendered.split("\n\n") if markers[0] in part)
+        assert markers[1] in choice
+        assert all(f"`{key}`" in choice for key in ("study", "outline", "next"))
+        assert "希望怎么教" not in rendered
+        assert "how they want it taught" not in rendered
         for name in ("ask_user", "new_question_ids", "assessment_capacity", "mastery_override"):
             assert f"`{name}`" in rendered
 

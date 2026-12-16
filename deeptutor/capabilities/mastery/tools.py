@@ -584,12 +584,10 @@ def _unreadable_choice_result(answer: str, options: dict[str, str]) -> ToolResul
 # leaves these out and the system prompt states them once instead (see
 # :mod:`deeptutor.capabilities.mastery.snapshot`), so each lives here only.
 INTAKE_INSTRUCTION = (
-    "This learner has not been asked about themselves yet. Before "
-    "designing the outline, ask what they can already do, what "
-    "'done' looks like for them, how much time they have, and how "
-    "they want it taught — then record the answers with "
-    "mastery_profile. Ask only what you cannot read off the "
-    "materials yourself."
+    "When planning an outline, clarify only missing details that affect it, "
+    "such as what the learner knows, their goal, scope and how much time they have. "
+    "Do not ask for teaching preferences or the order of explanation and practice. "
+    "Use mastery_profile for actual answers and volunteered preferences."
 )
 WORKING_BRIEF_INSTRUCTION = (
     "This is the current working brief, not the full outline. Counts describe the whole path; "
@@ -847,8 +845,8 @@ async def _unbuilt_status_message(
             f"{goal_text!r}. The materials they chose for it are listed under "
             "[Topic Materials]; all of them are in play. Do NOT offer to switch to "
             "another goal and do NOT ask which course they mean — they are already "
-            "in this one. Read the materials, ask what you cannot read off them, "
-            "then call mastery_build."
+            "in this one. Read the materials, clarify only what is needed to plan "
+            "the outline, then call mastery_build."
         )
     overviews = await asyncio.to_thread(service.list_path_overviews)
     elsewhere = [
@@ -3140,13 +3138,11 @@ class MasteryProfileTool(_StudyTool):
         return ToolDefinition(
             name="mastery_profile",
             description=(
-                "Record what the learner told you about themselves for this "
-                "mastery goal: what they can already do, what finishing means "
-                "to them, how much time they have, and how they want it "
-                "taught. Call it during intake — before designing the outline "
-                "— and again whenever they correct one of these. Pass only the "
-                "fields they actually spoke to; omitted, null or blank fields keep what they "
-                "said before. Never invent an answer they did not give. "
+                "Record the learner's stated background, target, available time and "
+                "volunteered preferences for this course. Save their answers during "
+                "intake and update them when corrected. Do not solicit teaching "
+                "preferences while planning the outline. Pass only fields the learner "
+                "addressed. Never invent an answer. Omitted, null or blank fields retain earlier answers. "
                 "For evolving teaching feedback use keyed teaching_updates: explicit "
                 "preferences or objective-local difficulties/attempts. Keep attempts "
                 "unknown until learner evidence shows helped/not_helped. Reuse a key "
@@ -3187,8 +3183,8 @@ class MasteryProfileTool(_StudyTool):
                     name="preferences",
                     type="string",
                     description=(
-                        "How they want it taught: language, worked examples over "
-                        "prose, intuition before formalism."
+                        "Teaching preferences the learner volunteered, such as language "
+                        "or a preference for worked examples or physical intuition."
                     ),
                     required=False,
                 ),
@@ -3197,8 +3193,9 @@ class MasteryProfileTool(_StudyTool):
                     type="string",
                     description=(
                         "Save 'teach_first' or 'probe_first' only for an explicit path-wide "
-                        "request. Keep one-time choices local. The default 'probe_first' alone "
-                        "does not establish an explicit preference."
+                        "request. Never ask the learner to set this during intake. Keep "
+                        "one-time choices local. The default 'probe_first' alone does not "
+                        "establish an explicit preference."
                     ),
                     required=False,
                 ),
