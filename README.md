@@ -1,4 +1,4 @@
-本仓库Fork自HKUS DeepTutor项目并经改造，并定期与原项目比对融合。改造事项的追踪文件见 `MODIFICATION_PLAN.md`。
+本仓库Fork自HKUS DeepTutor项目并经改造，并定期与原项目比对融合。改造事项的追踪文件见 `MODIFICATION_PLAN.md`与 `MODIFICATIONS.md`。
 
 以下为原项目README.
 
