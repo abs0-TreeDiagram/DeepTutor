@@ -1,3 +1,9 @@
+本仓库Fork自HKUS DeepTutor项目并经改造，并定期与原项目比对融合。改造事项的追踪文件见 `MODIFICATION_PLAN.md`。
+
+以下为原项目README.
+
+---
+
 <div align="center">
 
 <p align="center"><img src="assets/figs/logo/color-full.png" alt="DeepTutor" width="480"></p>
