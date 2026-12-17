@@ -58,7 +58,7 @@ class MasterySessionTest {
         s.finish()
         assertFalse(s.course!!.confirmed)
         assertEquals(1, state.calls)
-        s.edit(s.course!!.copy(confirmed = true))
+        s.acceptPlan()
         s.finish()
         s.study(s.course!!.points.single())
         s.finish()

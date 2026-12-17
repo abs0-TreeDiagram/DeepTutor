@@ -50,7 +50,18 @@ internal class MasterySession(
         private set
     var title by mutableStateOf("")
     var goal by mutableStateOf("")
-    var book by mutableStateOf("")
+    var selectedBookIds by mutableStateOf<List<String>>(emptyList())
+    var revising by mutableStateOf(false)
+        private set
+    var reviewing by mutableStateOf(false)
+        private set
+    private var returnPoint = ""
+    private val planDrafts = mutableStateMapOf<String, String>()
+    var planInput: String
+        get() = planDrafts[courseId].orEmpty()
+        set(value) {
+            if (value.isEmpty()) planDrafts.remove(courseId) else planDrafts[courseId] = value.take(4000)
+        }
     // Keep unsent text separate for each objective while switching courses,
     // detaching the tab or rotating the tablet. Drafts never enter grading.
     private val questions = mutableStateMapOf<String, String>()
@@ -139,25 +150,59 @@ internal class MasterySession(
     }
 
     fun edit(next: MasteryCourse) {
-        if (course?.archived != false || next.archived || next.id != courseId) return
-        run("正在保存") { commit(next) }
+        val c = course ?: return
+        if (c.archived || next.archived || next.id != courseId || next.confirmed != c.confirmed) return
+        run("正在保存") {
+            if (next.points != c.points) {
+                check(c.revision == null) { "请先在商议页处理待确认的修订。" }
+                OutlineChanges.verify(c.points, next.points)
+            }
+            commit(next)
+        }
     }
 
     fun open(c: MasteryCourse) {
         if (busy) return
         error = ""
+        revising = false
+        reviewing = false
+        returnPoint = ""
         courseId = c.id
         pointId = ""
     }
 
     fun study(p: StudyPoint) {
-        if (busy || p.id == pointId) return
+        if (busy || revising || p.id == pointId) return
         val c = course ?: return
         if (!c.confirmed || p !in c.points) return
         error = ""
         confirming = false
+        reviewing = p.progress.passed
         pointId = p.id
         if (!c.archived && c.current != p.id) edit(c.copy(current = p.id))
+    }
+
+    fun startNext(next: StudyPoint, action: StudyAction) {
+        val c = course ?: return
+        val p = point ?: return
+        if (busy || c.archived || reviewing || !p.progress.passed || p.waiting || p.pending != null) return
+        if (action !in listOf(StudyAction.TEACH, StudyAction.QUIZ)) return
+        if (next.lines.isNotEmpty() || c.following(p.id) != next) return
+        run(action.status) { move(c, StudyDestination(next, action)) }
+    }
+
+    private suspend fun move(c: MasteryCourse, destination: StudyDestination) {
+        val target = destination.point
+        val saved = if (c.current != target.id) commit(c.copy(current = target.id)) else c
+        pointId = target.id
+        reviewing = target.progress.passed
+        confirming = false
+        if (destination.action != null && target.pending == null) {
+            status = destination.action.status
+            startedAt = System.nanoTime()
+            mayCancel = true
+            request(saved, target, destination.action, "")
+        }
     }
 
     fun back() {
@@ -166,34 +211,124 @@ internal class MasterySession(
         confirming = false
         when {
             creating -> creating = false
+            revising -> leavePlanning()
             pointId.isNotEmpty() -> pointId = ""
-            else -> courseId = ""
+            else -> {
+                courseId = ""
+                reviewing = false
+            }
         }
     }
 
     fun begin() {
         if (busy) return
         creating = true
-        if (books.none { it.id == book }) book = ""
+        selectedBookIds = selectedBookIds.filter { id -> books.any { it.id == id } }
     }
 
-    fun create(manual: Boolean) {
+    fun create(manual: Boolean, direct: Boolean = false) {
         val name = title.trim()
-        if (name.isEmpty() || !creating) return
+        if (name.isEmpty() || !creating || busy) return
         val request = goal.trim()
-        val source = book
-        run(if (manual) "正在创建课程" else "正在拟定大纲", !manual) {
+        val sources = selectedBookIds
+        run("正在创建课程") {
             val points = if (manual) listOf(StudyPoint(name, "课程内容", StudyType.MEMORY, 3))
-                else tutor.create(name, request, source)
-            val course = commit(MasteryCourse(name, request, source, points))
+                else emptyList()
+            val course = commit(MasteryCourse(name, request, "", points).withBooks(sources))
             title = ""
             goal = ""
-            book = ""
+            selectedBookIds = emptyList()
             creating = false
             archived = false
             courseId = course.id
             pointId = ""
-            if (!manual) notify("课程大纲已生成")
+            reviewing = false
+            revising = false
+            if (!manual) requestPlan(course, "", direct)
+        }
+    }
+
+    fun startPlanning() {
+        val c = course ?: return
+        if (busy || c.archived || !c.confirmed || revising) return
+        error = ""
+        returnPoint = pointId
+        pointId = ""
+        revising = true
+    }
+
+    private fun leavePlanning() {
+        revising = false
+        pointId = returnPoint.takeIf { id -> course?.points?.any { it.id == id } == true }.orEmpty()
+        returnPoint = ""
+    }
+
+    fun discuss(direct: Boolean = false) {
+        val c = course ?: return
+        if (c.archived || busy || c.confirmed && !revising) return
+        if (planInput.isBlank() && !direct && (c.points.isNotEmpty() || c.planning.isNotEmpty())) return
+        run("正在商议大纲") { requestPlan(c, planInput.trim(), direct) }
+    }
+
+    private suspend fun requestPlan(c: MasteryCourse, text: String, direct: Boolean) {
+        status = when {
+            direct -> "正在拟定大纲"
+            c.planning.isEmpty() && c.points.isEmpty() -> "正在核对目标与资料"
+            else -> "正在商议大纲"
+        }
+        mayCancel = true
+        val input = if (direct) listOf(text, "请按已有信息直接拟定大纲。").filter { it.isNotBlank() }.joinToString("\n") else text
+        val updated = commit(tutor.plan(c, input, direct))
+        if (planInput.trim() == text) planInput = ""
+        notify(if (updated.points.isEmpty()) "导师已回复学习目标" else "大纲商议有新回复")
+    }
+
+    fun acceptPlan() {
+        val c = course ?: return
+        if (c.archived || c.confirmed && !revising) return
+        run("正在确认大纲") {
+            commit(c.acceptOutline())
+            leavePlanning()
+        }
+    }
+
+    fun discardPlan() {
+        val c = course ?: return
+        if (!revising || c.revision == null || c.archived) return
+        run("正在保留原大纲") {
+            commit(c.copy(revision = null, planning = c.planning + PlanMessage("保留原大纲，不应用这份修订。", learner = true)))
+        }
+    }
+
+    fun showList(review: Boolean) {
+        val c = course ?: return
+        if (busy || !c.confirmed || c.archived) return
+        leavePlanning()
+        reviewing = review
+        pointId = ""
+        error = ""
+    }
+
+    fun defer() {
+        val c = course ?: return
+        val p = point ?: return
+        if (busy || c.archived || p.progress.passed) return
+        run("正在推迟本节") {
+            val updated = c.withPoint(p.defer())
+            val next = updated.following(p.id)?.id.orEmpty()
+            commit(updated.copy(current = next))
+            pointId = next
+        }
+    }
+
+    fun voidQuestion(id: String) {
+        val c = course ?: return
+        val p = point ?: return
+        if (c.archived || busy) return
+        val corrected = p.voidQuestion(id)
+        if (corrected != p) run("正在更正记录") {
+            commit(c.withPoint(corrected))
+            if (!corrected.progress.passed) reviewing = false
         }
     }
 
@@ -206,6 +341,8 @@ internal class MasterySession(
         run("正在更新课程") {
             commit(c.copy(archived = !c.archived))
             archived = !c.archived
+            revising = false
+            reviewing = false
             courseId = ""
             pointId = ""
         }
@@ -226,14 +363,17 @@ internal class MasterySession(
         if (busy || c.archived || expected != p.id) return
         confirming = false
         val change = if (p.claimed) p.undoConfirmation() else p.confirm(System.currentTimeMillis())
-        edit(c.withPoint(change))
+        run("正在更新掌握度") {
+            commit(c.withPoint(change))
+            if (!change.progress.passed) reviewing = false
+        }
     }
 
     fun skip(qid: String) {
         val c = course ?: return
         val p = point ?: return
         if (c.archived || p.pending?.id != qid) return
-        edit(c.withPoint(p.skip(qid)))
+        run("正在跳过此题") { commit(c.withPoint(p.skip(qid))) }
     }
 
     fun submit(qid: String, answer: String) {
@@ -272,7 +412,22 @@ internal class MasterySession(
     private suspend fun request(
         c: MasteryCourse, p: StudyPoint, action: StudyAction, input: String, sketch: ByteArray? = null
     ) {
-        val result = tutor.generate(c, p, action, input, sketch)
+        if (action == StudyAction.QUIZ && p.progress.passed) reviewing = true
+        val result = tutor.generate(c, p, action, input, sketch, review = reviewing)
+        result.destination?.let {
+            move(c, it)
+            if (questions[p.id]?.trim() == input) questions.remove(p.id)
+            return
+        }
+        if (result.editOutline) {
+            returnPoint = p.id
+            pointId = ""
+            revising = true
+            if (questions[p.id]?.trim() == input) questions.remove(p.id)
+            planInput = input
+            requestPlan(c, input, false)
+            return
+        }
         val newPoint = if (result.line.quiz != null) {
             val before = if (input.isEmpty()) p else p.copy(lines = p.lines + StudyLine(input, learner = true))
             before.present(result.line.quiz, result.line.sources)
@@ -288,6 +443,7 @@ internal class MasterySession(
             )
         }
         commit(c.withPoint(newPoint))
+        if (result.line.quiz != null && p.progress.passed) reviewing = true
         if (sketch != null && sketches[p.id] === sketch) {
             sketches.remove(p.id)
         }

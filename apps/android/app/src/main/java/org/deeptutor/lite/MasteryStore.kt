@@ -25,18 +25,19 @@ internal object MasteryJson {
                 .put("options", JSONArray(it.options)).put("key", it.key).put("explanation", it.explanation))
         }
         if (line.skipped) put("skipped", true)
+        if (line.voided) put("voided", true)
         if (line.capacity > 0) put("capacity", line.capacity)
         if (line.simulated > 0) put("simulated", line.simulated)
         if (line.credit != null) put("answer", line.answer).put("credit", line.credit)
     }
 
-    private fun decodeLine(o: JSONObject) = StudyLine(
+    private fun decodeLine(o: JSONObject, originalBook: String) = StudyLine(
         id = o.getString("id"), at = o.getLong("at"), text = o.optString("text"),
-        learner = o.optBoolean("learner"), skipped = o.optBoolean("skipped"),
+        learner = o.optBoolean("learner"), skipped = o.optBoolean("skipped"), voided = o.optBoolean("voided"),
         answer = o.optString("answer"), credit = if (o.has("credit")) o.getDouble("credit") else null,
         capacity = o.optInt("capacity"), simulated = o.optInt("simulated"),
         sources = o.optJSONArray("sources")?.objects {
-            PageLink(it.getString("title"), it.getInt("page"), it.optString("bookId"))
+            PageLink(it.getString("title"), it.getInt("page"), it.optString("bookId", originalBook))
         }.orEmpty(),
         quiz = o.optJSONObject("quiz")?.let {
             StudyQuestion(it.getString("prompt"), it.getJSONArray("options").strings(),
@@ -50,11 +51,15 @@ internal object MasteryJson {
         put("title", c.title)
         put("goal", c.goal)
         put("book", c.bookId)
+        if (c.additionalBookIds.isNotEmpty()) put("additionalBooks", JSONArray(c.additionalBookIds))
         put("archived", c.archived)
         put("confirmed", c.confirmed)
         put("updated", c.updated)
         put("current", c.current)
         put("useImage", c.useImage)
+        put("brief", c.brief)
+        put("planning", JSONArray(c.planning.map { it.toJson() }))
+        c.revision?.let { put("revision", it.toJson()) }
         put("points", JSONArray(c.points.map { point ->
             JSONObject().apply {
                 put("id", point.id)
@@ -63,6 +68,7 @@ internal object MasteryJson {
                 put("type", point.type.name)
                 put("capacity", point.capacity)
                 put("waiting", point.waiting)
+                put("deferred", point.deferred)
                 put("lines", JSONArray(point.lines.map { encode(it) }))
             }
         }))
@@ -71,16 +77,20 @@ internal object MasteryJson {
     fun decode(raw: String): MasteryCourse {
         val o = JSONObject(raw)
         require(o.getInt("schema") == 1) { "请升级应用以打开这门课程。" }
+        val originalBook = o.getString("book")
         return MasteryCourse(
-            title = o.getString("title"), goal = o.getString("goal"), bookId = o.getString("book"),
+            title = o.getString("title"), goal = o.getString("goal"), bookId = originalBook,
+            additionalBookIds = o.optJSONArray("additionalBooks")?.strings().orEmpty(),
             id = o.getString("id"), confirmed = o.getBoolean("confirmed"), archived = o.getBoolean("archived"),
             updated = o.getLong("updated"), current = o.optString("current"), useImage = o.optBoolean("useImage", true),
+            brief = o.optString("brief"), planning = o.optJSONArray("planning")?.objects(::planMessage).orEmpty(),
+            revision = o.optJSONObject("revision")?.let(::planRevision),
             points = o.getJSONArray("points").objects {
                 StudyPoint(
                     name = it.getString("name"), module = it.getString("module"),
                     type = StudyType.valueOf(it.getString("type")), capacity = it.getInt("capacity"),
-                    id = it.getString("id"), lines = it.getJSONArray("lines").objects(::decodeLine),
-                    waiting = it.getBoolean("waiting")
+                    id = it.getString("id"), lines = it.getJSONArray("lines").objects { line -> decodeLine(line, originalBook) },
+                    waiting = it.getBoolean("waiting"), deferred = it.optBoolean("deferred")
                 ).also { point ->
                     require(point.lines.count { line -> line.unanswered } <= 1)
                     point.progress // Validate during load rather than during composition.

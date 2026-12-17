@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { services.visible = false; super.onStop() }
 }
 
-private val day = lightColorScheme(
+internal val day = lightColorScheme(
     primary = Color(0xFF006B60), onPrimary = Color.White, primaryContainer = Color(0xFFCBF2E7),
     onPrimaryContainer = Color(0xFF00372F), secondary = Color(0xFF47645F),
     secondaryContainer = Color(0xFFDDEDE7), onSecondaryContainer = Color(0xFF153E37),
@@ -215,7 +215,7 @@ private fun SettingsScreen(s: TutorServices) {
                     else { s.notify = on; s.settings.prefs.edit().putBoolean("notify",on).apply() }
                 })
             }
-            Hint("DeepTutor Lite  ·  0.1.0    课程与对话独立保存在平板上。")
+            Hint("DeepTutor Lite  ·  0.2.0    课程与对话独立保存在平板上。")
             Spacer(Modifier.height(30.dp))
         }
     }

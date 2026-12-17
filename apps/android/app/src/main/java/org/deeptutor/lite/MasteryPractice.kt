@@ -24,7 +24,7 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
     val scroll = rememberLazyListState()
     val coroutine = rememberCoroutineScope()
     val last = p.lines.lastOrNull()
-    val latestGrade = p.lines.lastOrNull { it.credit != null || it.simulated > 0 }?.id
+    val latestGrade = p.lines.lastOrNull { !it.voided && (it.credit != null || it.simulated > 0) }?.id
     val grade = p.progress
     val due = grade.next
     val closed = c.archived
@@ -73,11 +73,7 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
                 when {
                     entry.quiz != null -> QuizCard(s, entry, closed, if (entry.id == latestGrade) grade.score else null)
                     entry.simulated > 0 -> Text("已自主确认掌握。", color = MaterialTheme.colorScheme.primary)
-                    entry.learner -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(14.dp)) {
-                            Text(entry.text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                        }
-                    }
+                    entry.learner -> LearnerBubble(entry.text)
                     else -> Column {
                         RichText(entry.text, Modifier.fillMaxWidth())
                         StudySources(s, entry.sources)
@@ -114,7 +110,11 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
 @Composable
 private fun StudyOptions(s: MasterySession, c: MasteryCourse, p: StudyPoint, now: Long) {
     val fresh = p.lines.isEmpty()
-    val next = if (p.progress.passed && !p.waiting) c.following(p.id) else null
+    val next = when {
+        p.waiting || !p.progress.passed -> null
+        s.reviewing -> c.due(now).firstOrNull { it.id != p.id }
+        else -> c.following(p.id)
+    }
     val quizLabel = when {
         p.waiting -> "继续下一题"
         fresh -> "直接做题"
@@ -124,6 +124,8 @@ private fun StudyOptions(s: MasterySession, c: MasteryCourse, p: StudyPoint, now
     val caption = when {
         p.waiting -> "要讲解此题，还是继续下一题？"
         fresh -> "这一节想怎么开始？"
+        s.reviewing -> "可以在这里复习本节。"
+        p.progress.passed && next == null -> "课程已全部通过。"
         p.progress.passed -> "本节已通过。"
         else -> "可以继续做题，也可以随时提问。"
     }
@@ -133,8 +135,15 @@ private fun StudyOptions(s: MasterySession, c: MasteryCourse, p: StudyPoint, now
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Text(caption, style = MaterialTheme.typography.titleMedium)
-        if (next != null) Button(onClick = { s.study(next) }, modifier = Modifier.fillMaxWidth()) {
-            Text("下一节 · ${next.name}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (next != null && !s.reviewing && next.lines.isEmpty()) {
+            Text("下一节 · ${next.name}。这一节想怎么开始？", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { s.startNext(next, StudyAction.QUIZ) }) { Text("直接做题") }
+                FilledTonalButton(onClick = { s.startNext(next, StudyAction.TEACH) }) { Text("先做讲解") }
+            }
+            HorizontalDivider()
+        } else if (next != null) Button(onClick = { s.study(next) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (s.reviewing) "下一项复习 · ${next.name}" else "下一节 · ${next.name}", maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             if (p.waiting) Button(onClick = { s.send(StudyAction.EXPLAIN) }) { Text("讲解此题") }
@@ -147,15 +156,17 @@ private fun StudyOptions(s: MasterySession, c: MasteryCourse, p: StudyPoint, now
 }
 
 @Composable
-private fun StudySources(s: MasterySession, pages: List<PageLink>) {
+internal fun StudySources(s: MasterySession, pages: List<PageLink>) {
     if (pages.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
     ) {
         Text("检索原页", style = MaterialTheme.typography.labelMedium)
+        val books = pages.map { it.bookId }.distinct().size
         pages.forEach { ref ->
-            AssistChip(onClick = { s.show(ref) }, label = { Text("第 ${ref.page} 页") })
+            val title = if (books > 1) "《${ref.title}》" else ""
+            AssistChip(onClick = { s.show(ref) }, label = { Text("${title}第 ${ref.page} 页") })
         }
     }
 }
@@ -167,6 +178,12 @@ private fun QuizCard(s: MasterySession, line: StudyLine, closed: Boolean, score:
     val editable = !closed && line.unanswered && !s.busy
     val selection = s.answers[quiz.id].orEmpty()
     var showAnswer by rememberSaveable(quiz.id) { mutableStateOf(false) }
+    var void by remember(quiz.id) { mutableStateOf(false) }
+    if (void) MasteryConfirmation(
+        "作废这道题？",
+        "题目和原有作答会保留。这道题不再计分，掌握度和复习日期将按其余有效记录重新计算。",
+        "作废", { void = false }, { s.voidQuestion(quiz.id) }
+    )
     OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -204,6 +221,10 @@ private fun QuizCard(s: MasterySession, line: StudyLine, closed: Boolean, score:
             }
             StudySources(s, line.sources)
             when {
+                line.voided -> {
+                    if (line.answer.isNotEmpty()) RichText("原作答  ${line.answer}")
+                    Text("题目已作废，不计分。")
+                }
                 line.skipped -> Text("已跳过，未计分。")
                 line.unanswered && closed -> Text("尚未作答。")
                 line.unanswered -> Row(
@@ -217,7 +238,7 @@ private fun QuizCard(s: MasterySession, line: StudyLine, closed: Boolean, score:
                     }
                 }
                 else -> {
-                    if (!choice) Text("我的答案  ${line.answer}")
+                    if (!choice) RichText("我的答案  ${line.answer}")
                     val result = when (line.credit) {
                         1.0 -> "正确。"
                         0.5 -> "部分正确。"
@@ -233,6 +254,9 @@ private fun QuizCard(s: MasterySession, line: StudyLine, closed: Boolean, score:
                         RichText("参考答案  ${quiz.reference}\n\n${quiz.explanation}", Modifier.fillMaxWidth())
                     }
                 }
+            }
+            if (!closed && !line.skipped && !line.voided) {
+                TextButton(onClick = { void = true }, enabled = !s.busy) { Text("作废此题") }
             }
         }
     }

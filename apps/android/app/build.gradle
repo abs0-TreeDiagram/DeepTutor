@@ -11,8 +11,8 @@ android {
         applicationId 'org.deeptutor.lite'
         minSdk 28
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
     buildFeatures { compose true }
     testOptions {
@@ -64,13 +64,19 @@ if (providers.gradleProperty('uiTests').isPresent()) {
 // Only the browser renderer and fonts are shipped. No network calls from WebView.
 def mathAssets = layout.buildDirectory.dir('generated/mathAssets')
 def katex = file('../../../web/node_modules/katex')
+def marked = file('../../../web/node_modules/marked')
 def stageMath = tasks.register('stageMath', Sync) {
     inputs.file(new File(katex, 'dist/katex.min.js'))
+    inputs.file(new File(marked, 'lib/marked.umd.js'))
     from(new File(katex, 'dist')) {
-        include 'katex.min.js', 'katex.min.css', 'contrib/auto-render.min.js', 'fonts/*.woff2'
+        include 'katex.min.js', 'katex.min.css', 'fonts/*.woff2'
     }
     from(katex) { include 'LICENSE' }
+    from(new File(marked, 'lib/marked.umd.js'))
+    from(new File(marked, 'LICENSE.md')) { rename { 'marked-LICENSE.md' } }
     into mathAssets
 }
 android.sourceSets.main.assets.srcDir mathAssets
 tasks.named('preBuild').configure { dependsOn stageMath }
+
+apply from: 'mastery-prompts.gradle'

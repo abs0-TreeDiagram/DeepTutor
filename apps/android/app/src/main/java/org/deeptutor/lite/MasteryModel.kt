@@ -22,12 +22,34 @@ internal data class MasteryCourse(
     val archived: Boolean = false,
     val updated: Long = System.currentTimeMillis(),
     val current: String = "",
-    val useImage: Boolean = true
+    val useImage: Boolean = true,
+    val planning: List<PlanMessage> = emptyList(),
+    val brief: String = "",
+    val revision: PlanRevision? = null,
+    val additionalBookIds: List<String> = emptyList()
 ) {
+    // Keep the original first book for older course files and single-book links.
+    val bookIds get() = (listOf(bookId) + additionalBookIds).filter { it.isNotBlank() }.distinct()
+
+    fun withBooks(ids: List<String>): MasteryCourse {
+        val selected = ids.filter { it.isNotBlank() }.distinct()
+        return copy(bookId = selected.firstOrNull().orEmpty(), additionalBookIds = selected.drop(1))
+    }
+
     fun due(now: Long): List<StudyPoint> =
         if (archived || !confirmed) emptyList()
         else points.filter { it.progress.passed && (it.progress.next ?: Long.MAX_VALUE) <= now }
             .sortedBy { it.progress.next }
+
+    fun reviews(now: Long): List<StudyPoint> =
+        if (archived || !confirmed) emptyList()
+        else due(now) + points.filter { it.progress.passed && (it.progress.next ?: Long.MAX_VALUE) > now }
+
+    fun nextStudy(): StudyPoint? {
+        if (archived || !confirmed) return null
+        return points.filterNot { it.progress.passed }
+            .minWithOrNull(compareBy<StudyPoint>({ it.deferred }, { it.pending == null }, { it.id != current }))
+    }
 
     fun withPoint(point: StudyPoint): MasteryCourse {
         require(!archived && points.any { it.id == point.id }) { "课程已归档或当前知识点已失效。" }
@@ -35,8 +57,10 @@ internal data class MasteryCourse(
     }
 
     fun following(id: String): StudyPoint? {
+        if (archived || !confirmed) return null
         val rest = points.indexOfFirst { it.id == id } + 1
-        return (points.drop(rest) + points.take(rest)).firstOrNull { !it.progress.passed && it.id != id }
+        return (points.drop(rest) + points.take(rest)).filter { !it.progress.passed && it.id != id }
+            .minByOrNull { it.deferred }
     }
 }
 
@@ -74,9 +98,10 @@ internal data class StudyLine(
     val simulated: Int = 0,
     val skipped: Boolean = false,
     val at: Long = System.currentTimeMillis(),
-    val id: String = masteryId()
+    val id: String = masteryId(),
+    val voided: Boolean = false
 ) {
-    val unanswered get() = quiz != null && credit == null && !skipped
+    val unanswered get() = quiz != null && credit == null && !skipped && !voided
 }
 
 internal data class StudyPoint(
@@ -86,7 +111,8 @@ internal data class StudyPoint(
     val capacity: Int,
     val id: String = masteryId(),
     val lines: List<StudyLine> = emptyList(),
-    val waiting: Boolean = false
+    val waiting: Boolean = false,
+    val deferred: Boolean = false
 ) {
     init {
         require(capacity in 1..5) { "预计题量应在 1 至 5 之间。" }
@@ -99,7 +125,7 @@ internal data class StudyPoint(
 
     fun present(q: StudyQuestion, refs: List<PageLink> = emptyList()): StudyPoint {
         require(pending == null && lines.none { it.quiz?.id == q.id }) { "请先完成当前题目。" }
-        return copy(lines = lines + StudyLine(quiz = q, sources = refs), waiting = false)
+        return copy(lines = lines + StudyLine(quiz = q, sources = refs), waiting = false, deferred = false)
     }
 
     fun grade(qid: String, answer: String, score: Double, now: Long): StudyPoint {
@@ -112,25 +138,37 @@ internal data class StudyPoint(
                 answer = answer, credit = score, capacity = capacity, at = now
             )
         }
-        return copy(lines = answered, waiting = score < 1.0)
+        return copy(lines = answered, waiting = score < 1.0, deferred = false)
     }
 
     fun skip(qid: String): StudyPoint =
         if (pending?.id != qid) this
         else copy(lines = lines.map { if (it.quiz?.id == qid) it.copy(skipped = true) else it })
 
+    fun defer(): StudyPoint {
+        if (progress.passed) return this
+        val closed = pending?.let { skip(it.id) } ?: this
+        return closed.copy(deferred = true)
+    }
+
+    fun voidQuestion(qid: String): StudyPoint {
+        val index = lines.indexOfFirst { it.quiz?.id == qid && !it.voided && !it.skipped }
+        if (index < 0) return this
+        val revised = lines.toMutableList()
+        revised[index] = lines[index].copy(voided = true)
+        val latest = revised.indexOfLast { !it.voided && (it.quiz != null || it.simulated > 0) }
+        // A later question may already have been discussed. Keep that choice intact.
+        val wait = if (latest > index) waiting else (revised.getOrNull(latest)?.credit ?: 1.0) < 1.0
+        return copy(lines = revised, waiting = wait)
+    }
+
     fun confirm(now: Long): StudyPoint {
         if (progress.passed) return this
-        val credits = progress.credits.toMutableList()
-        var count = 0
-        do {
-            count++
-            credits.add(1.0)
-        } while (StudyMath.mastery(credits, capacity) < StudyMath.THRESHOLD)
+        val count = StudyMath.correctToPass(progress.credits, capacity)
         val previous = pending?.let { skip(it.id).lines } ?: lines
         return copy(
             lines = previous + StudyLine(simulated = count, capacity = capacity, at = now),
-            waiting = false
+            waiting = false, deferred = false
         )
     }
 
@@ -162,6 +200,14 @@ internal object StudyMath {
         return minOf(average, recent.size.toDouble() / capacity)
     }
 
+    fun correctToPass(credits: List<Double>, capacity: Int): Int {
+        val recent = credits.takeLast(capacity).toMutableList()
+        return (1..capacity).first {
+            recent.add(1.0)
+            mastery(recent, capacity) >= THRESHOLD
+        }
+    }
+
     fun format(score: Double): String = String.format(Locale.ROOT, "%.3f", score)
         .trimEnd('0').let { if (it.endsWith('.')) it + "0" else it }
 
@@ -177,10 +223,14 @@ internal object StudyMath {
         var consecutive = 0
 
         for (line in lines) {
-            if (line.credit == null && line.simulated == 0) continue
+            if (line.voided || (line.credit == null && line.simulated == 0)) continue
             if (line.credit != null) attempts++
             val quality = line.credit ?: 1.0
-            repeat(maxOf(line.simulated, 1)) {
+            // Voiding earlier answers can change the number of credits needed at
+            // the original confirmation. Keep the recorded event and its timestamp.
+            if (line.simulated > 0 && passed) continue
+            val count = if (line.simulated > 0) correctToPass(credits, line.capacity) else 1
+            repeat(count) {
                 credits.add(quality)
                 score = mastery(credits, line.capacity)
                 passed = passed || score >= THRESHOLD

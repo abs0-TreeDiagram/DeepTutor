@@ -28,7 +28,8 @@ class MasteryTutorTest {
             { _, _ -> error("大纲阶段不应发送图片") },
             { "中文" }
         )
-        assertEquals("曲面法向量", tutor.create("几何", "入门", "教材一").single().name)
+        val result = tutor.plan(MasteryCourse("几何","入门","教材一", emptyList()), "")
+        assertEquals("曲面法向量", result.points.single().name)
     }
 
     @Test fun questionKeepsPhysicalSourceAndChoiceGradesWithoutNetwork() = runBlocking {

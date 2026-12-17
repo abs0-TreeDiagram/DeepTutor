@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,9 @@ fun MasteryScreen(services: TutorServices) {
                 }
             }
         }
+        if (course != null && course.confirmed && !course.archived) {
+            ModeBar(session, course, now)
+        }
         if (session.busy) StudyActivity(session)
         if (session.error.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
@@ -83,6 +88,9 @@ fun MasteryScreen(services: TutorServices) {
             when {
                 session.creating -> NewCourse(session)
                 course == null -> CourseShelf(session, now)
+                !course.archived && (!course.confirmed || session.revising) -> key(course.id) {
+                    PlanningScreen(session, course, now, maxWidth >= 740.dp)
+                }
                 point == null -> key(course.id) { Outline(session, course, now) }
                 else -> Row(Modifier.fillMaxSize()) {
                     if (wide) {
@@ -131,7 +139,7 @@ private fun StudyActivity(s: MasterySession) {
 }
 
 @Composable
-private fun MasteryConfirmation(
+internal fun MasteryConfirmation(
     title: String, text: String, accept: String, close: () -> Unit, onAccept: () -> Unit
 ) {
     AlertDialog(
@@ -168,7 +176,7 @@ private fun CourseShelf(s: MasterySession, now: Long) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (s.archived) "暂无归档课程" else "今天想学什么？", style = MaterialTheme.typography.titleLarge)
                     Text(if (s.archived) "归档后可以回看记录，课程暂停复习提醒。"
-                        else "填写学习目标，选择一本教材或自行拟定大纲。每个知识点都可以从练习或讲解开始。")
+                        else "提供学习目标后，可以与导师商议大纲，也可以自己编写。")
                 }
             }
         }
@@ -185,8 +193,10 @@ private fun CourseShelf(s: MasterySession, now: Long) {
                         Text(c.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val state = when {
-                            !c.confirmed -> "待确认"
                             c.archived -> "只读"
+                            c.points.isEmpty() -> "商议中"
+                            !c.confirmed -> "待确认"
+                            c.revision != null -> "有修订待确认"
                             overdue > 0 -> "待复习 $overdue"
                             pending > 0 -> "待答 $pending"
                             else -> "已通过 $completed / ${c.points.size}"
@@ -199,7 +209,10 @@ private fun CourseShelf(s: MasterySession, now: Long) {
                     )
                     val current = c.points.find { it.id == c.current }
                     Text(
-                        if (current != null) "上次学习 · ${current.name}" else "${c.points.size} 个知识点 · 预计 ${c.points.sumOf { it.capacity }} 题",
+                        if (current != null) "上次学习 · ${current.name}"
+                        else if (c.points.isEmpty()) c.goal.ifBlank { "继续与导师商议目标和范围" }
+                        else "${c.points.size} 个知识点 · 预计 ${c.points.sumOf { it.capacity }} 题",
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -225,89 +238,154 @@ private fun NewCourse(s: MasterySession) {
         )
         Text("课程教材", style = MaterialTheme.typography.titleMedium)
         if (s.books.isEmpty()) Text("可以先在知识库添加教材，也可以直接创建课程。")
-        else {
-            Column {
-                BookOption("不指定教材", s.book.isEmpty(), !s.busy) { s.book = "" }
-                s.books.forEach { book ->
-                    BookOption(book.title, s.book == book.id, !s.busy) { s.book = book.id }
-                }
+        else CourseBookPicker(s.books, s.selectedBookIds, !s.busy) { s.selectedBookIds = it }
+        val ready = s.title.isNotBlank() && !s.busy
+        Hint("导师会根据目标与教材，先确认影响大纲的缺项。信息充分时可直接给出初稿。")
+        Button(onClick = { s.create(false) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+            Text("与导师商议大纲")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { s.create(false, direct = true) }, enabled = ready, modifier = Modifier.weight(1f)) {
+                Text("直接拟定大纲")
+            }
+            OutlinedButton(onClick = { s.create(true) }, enabled = ready, modifier = Modifier.weight(1f)) {
+                Text("自己编写大纲")
             }
         }
-        val ready = s.title.isNotBlank() && !s.busy
-        Button(onClick = { s.create(false) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
-            Text("请导师拟定大纲")
-        }
-        OutlinedButton(onClick = { s.create(true) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
-            Text("自己编写大纲")
-        }
     }
 }
 
 @Composable
-private fun BookOption(label: String, selected: Boolean, enabled: Boolean, onPick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.padding(12.dp))
-        Text(label, modifier = Modifier.weight(1f))
+internal fun CourseBookPicker(books: List<Book>, selected: List<String>, enabled: Boolean, save: (List<String>) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val titles = books.associate { it.id to it.title }
+    val available = selected.filter { it in titles }
+    val label = when {
+        selected.isEmpty() -> "选择教材（可多选）"
+        available.size < selected.size -> "有 ${selected.size - available.size} 本教材已移除，请重新选择"
+        selected.size == 1 -> titles.getValue(selected.first())
+        else -> "已选 ${selected.size} 本 · " + selected.joinToString("、") { titles.getValue(it) }
     }
+    OutlinedButton(enabled = enabled, onClick = { open = true }) {
+        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (!open) return
+    var draft by rememberSaveable { mutableStateOf(available) }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("选择课程教材") },
+        text = {
+            Column {
+                Hint("可以多选或留空。备课时按勾选顺序检索，附图只取首本有结果的教材。已有引文仍指向原书。")
+                if (available.size < selected.size) Hint("保存后会解除本课程与已移除教材的关联。")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("已选 ${draft.size} 本", Modifier.weight(1f))
+                    TextButton(enabled = draft.isNotEmpty(), onClick = { draft = emptyList() }) { Text("清空选择") }
+                }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    items(books, key = { it.id }) { book ->
+                        val position = draft.indexOf(book.id)
+                        val checked = position >= 0
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) { on ->
+                                draft = if (on) draft + book.id else draft - book.id
+                            }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(book.title)
+                                Hint("${book.pages} 页" + if (checked) " · 第 ${position + 1} 本" else "")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = enabled, onClick = {
+                open = false
+                val result = draft.filter { it in titles }
+                if (result != selected) save(result)
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text("取消") } }
+    )
 }
 
 @Composable
-private fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolean = false) {
+internal fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolean = false) {
     var editing by rememberSaveable(c.id) { mutableStateOf<String?>(null) }
-    var pickBook by remember { mutableStateOf(false) }
     var archive by remember { mutableStateOf(false) }
-    var review by rememberSaveable { mutableStateOf(false) }
-    val due = c.due(now)
-    val points = if (review && !c.archived) due else c.points
+    val editingPlan = s.revising || !c.confirmed
+    val review = s.reviewing && !editingPlan && !c.archived
+    val plan = remember(c, editingPlan) { if (editingPlan) c.workingPoints() else c.points }
+    val points = if (review) c.reviews(now) else plan
+    val changes = remember(c, editingPlan) { if (editingPlan) c.changeSummary() else emptyList() }
     val listState = rememberLazyListState()
+    LaunchedEffect(review, c.revision, c.planning.size) { if (editingPlan || review) listState.scrollToItem(0) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         item {
             val count = c.points.count { it.progress.passed }
-            val amount = c.points.sumOf { it.capacity }
+            val amount = points.sumOf { it.capacity }
             Text(
-                if (side) c.title else if (c.confirmed) "已通过 $count / ${c.points.size}" else "确认课程大纲",
+                when {
+                    side -> c.title
+                    review -> "复习 · ${c.due(now).size} 个已到期"
+                    !editingPlan -> "已通过 $count / ${c.points.size}"
+                    c.revision != null -> "修订预览"
+                    c.confirmed -> "已确认的大纲"
+                    points.isEmpty() -> "学习目标"
+                    else -> "大纲草稿"
+                },
                 style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
-            Text("${c.points.size} 个知识点 · 预计 $amount 题", style = MaterialTheme.typography.bodyMedium)
-            if (!side && c.goal.isNotEmpty()) Text(c.goal, Modifier.padding(top = 8.dp))
-            if (!side && !c.archived) {
-                val name = if (c.bookId.isEmpty()) "添加教材"
-                    else s.books.find { it.id == c.bookId }?.title ?: "教材已移除，重新选择"
-                OutlinedButton(enabled = !s.busy, onClick = { pickBook = true }) {
-                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (points.isNotEmpty() && !review) Text("${points.size} 个知识点 · 预计 $amount 题", style = MaterialTheme.typography.bodyMedium)
+            if (!side && !review) {
+                val brief = if (editingPlan) c.revision?.brief ?: c.brief else c.brief
+                if (brief.isNotBlank() || c.goal.isNotBlank()) {
+                    RichText(brief.ifBlank { c.goal }, Modifier.padding(top = 8.dp))
                 }
             }
-            if (!side && c.bookId.isNotEmpty() && !c.archived) {
+            if (!side && !c.archived && !s.revising && !review) {
+                CourseBookPicker(s.books, c.bookIds, !s.busy) { s.edit(c.withBooks(it)) }
+            }
+            if (!side && c.bookIds.isNotEmpty() && !c.archived && !s.revising && !review) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("备课时附教材原页给模型", Modifier.weight(1f))
                     Switch(c.useImage, { s.edit(c.copy(useImage = it)) }, enabled = !s.busy)
                 }
             }
-            if (!c.archived && c.confirmed) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(!review, { review = false }, { Text("大纲") })
-                    FilterChip(review, { review = true }, { Text("待复习 ${due.size}") })
-                }
-                if (review && due.isEmpty()) Text("当前没有到期的知识点。")
-                val last = c.points.firstOrNull { it.id == c.current }
-                if (!side && last != null && !review) Button(
-                    onClick = { s.study(last) }, enabled = !s.busy, modifier = Modifier.fillMaxWidth()
-                ) { Text("继续学习 · ${last.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (review && points.isEmpty()) Hint("通过知识点后，可在这里复习。")
+            if (review && points.isNotEmpty() && !side) Hint("已到期的知识点排在前面，也可以提前复习。")
+            if (!side && !c.archived && !editingPlan) {
+                val next = if (review) points.firstOrNull() else c.nextStudy()
+                if (next != null) Button(
+                    onClick = { s.study(next) }, enabled = !s.busy, modifier = Modifier.fillMaxWidth()
+                ) {
+                    val start = when {
+                        review -> "开始复习"
+                        next.pending != null -> "继续答题"
+                        c.current.isEmpty() -> "开始学习"
+                        else -> "继续学习"
+                    }
+                    Text("$start · ${next.name}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (!review) Hint("已通过全部知识点，可在复习页随时回顾。")
             }
-            if (!c.confirmed && !c.archived) {
-                Text("可调整题量或编辑知识点。确认后，再选择想学的内容。", Modifier.padding(vertical = 8.dp))
-                Button(
-                    onClick = { s.edit(c.copy(confirmed = true)) }, modifier = Modifier.fillMaxWidth(),
-                    enabled = !s.busy && c.points.isNotEmpty()
-                ) { Text("确认大纲") }
+            if (editingPlan && !c.archived && !c.confirmed && points.isEmpty()) {
+                Hint("拟定后，模块、知识点和预计题量会显示在这里。")
+            }
+            if (changes.isNotEmpty()) {
+                Text("以下调整尚未生效", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             }
         }
+        items(changes) { change -> Text(change, style = MaterialTheme.typography.bodyMedium) }
         itemsIndexed(points, key = { _, p -> p.id }) { i, p ->
             if (points.getOrNull(i - 1)?.module != p.module) {
-                val expected = c.points.filter { it.module == p.module }.sumOf { it.capacity }
+                val expected = points.filter { it.module == p.module }.sumOf { it.capacity }
                 Text(if (review) p.module else "${p.module} · $expected 题", Modifier.padding(vertical = 6.dp),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
@@ -318,7 +396,7 @@ private fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolea
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        Modifier.weight(1f).clickable(enabled = !s.busy && (c.confirmed || !c.archived)) {
+                        Modifier.weight(1f).clickable(enabled = !s.busy && !s.revising && (c.confirmed || !c.archived)) {
                             if (c.confirmed) s.study(p) else editing = p.id
                         }.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -326,19 +404,20 @@ private fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolea
                         Text(p.name, fontWeight = FontWeight.Medium)
                         val mark = when {
                             p.pending != null -> "待答题"
+                            p.deferred -> "已推迟"
                             p.waiting -> "待选择"
                             p.claimed -> "自主确认"
                             p.progress.passed -> "已通过"
                             else -> "${p.type.label}型"
                         }
-                        Text("$mark · ${p.capacity} 题 · ${StudyMath.format(p.progress.score)} / 0.9",
+                        Text(if (editingPlan) "${p.type.label}型 · 预计 ${p.capacity} 题" else "$mark · ${p.capacity} 题 · ${StudyMath.format(p.progress.score)} / 0.9",
                             style = MaterialTheme.typography.bodySmall)
                         if (!c.archived) p.progress.next?.let { time ->
                             Text(if (time <= now) "已到复习时间" else "复习 · ${studyDate(time)}",
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    if (!c.archived && !side) TextButton(onClick = { editing = p.id }, enabled = !s.busy) {
+                    if (!c.archived && !side && !s.revising && c.revision == null) TextButton(onClick = { editing = p.id }, enabled = !s.busy) {
                         Text(if (c.confirmed) "题量" else "编辑")
                     }
                 }
@@ -350,7 +429,7 @@ private fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolea
                 enabled = !s.busy, modifier = Modifier.fillMaxWidth()
             ) { Text("添加知识点") }
         }
-        if (!side) item {
+        if (!side && !s.revising && !review) item {
             TextButton(onClick = { archive = true }, enabled = !s.busy) {
                 Text(if (c.archived) "恢复课程" else "归档课程")
             }
@@ -364,26 +443,6 @@ private fun Outline(s: MasterySession, c: MasteryCourse, now: Long, side: Boolea
             if (c.archived) "恢复" else "归档", { archive = false }, s::archive
         )
     }
-    if (pickBook) AlertDialog(
-        onDismissRequest = { pickBook = false },
-        title = { Text("选择课程教材") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("从下次备课起使用所选教材。已保存的题目和引文仍对应原书。")
-                BookOption("不指定教材", c.bookId.isEmpty(), true) {
-                    pickBook = false
-                    s.edit(c.copy(bookId = ""))
-                }
-                s.books.forEach { book ->
-                    BookOption(book.title, book.id == c.bookId, true) {
-                        pickBook = false
-                        s.edit(c.copy(bookId = book.id))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { pickBook = false }) { Text("关闭") } }
-    )
     editing?.let { id ->
         val original = c.points.find { it.id == id } ?: StudyPoint(
             "新知识点", c.points.lastOrNull()?.module ?: "课程内容", StudyType.MEMORY, 3, id

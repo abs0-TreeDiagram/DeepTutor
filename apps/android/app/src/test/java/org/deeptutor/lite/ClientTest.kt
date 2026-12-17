@@ -9,6 +9,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClientTest {
+    @Test fun allMarkdownFormsReachTheLocalReader() {
+        for (source in listOf("1. 第一步", "> 结论", "~~旧说法~~", "# 标题", "- 项目", "___", "正文\n下一行",
+            "1) 说明", "甲 *强调* 乙", "文本__说明__", "[名称](https://example.org)", "\$x\$", "\\[x\\]")) {
+            assertTrue(source, needsMarkup(source))
+        }
+        assertFalse(needsMarkup("一段普通话。"))
+        for (path in listOf("katex.min.js", "marked.umd.js", "render.js", "katex.min.css", "fonts/KaTeX_Main-Regular.woff2")) {
+            assertNotNull(localMime("https://reader.invalid/" + path))
+        }
+        for (url in listOf("file:///private", "https://other.invalid/render.js", "https://reader.invalid/../secret",
+            "https://reader.invalid/reader.html", "https://reader.invalid/marked.umd.js?token=123")) {
+            assertNull(localMime(url))
+        }
+    }
+
     @Test fun endpointIsSpecificAndPreservesPrefixes() {
         val url = "https://example.org/api/v1"
         assertEquals("$url/chat/completions",endpoint("$url/").toString())
