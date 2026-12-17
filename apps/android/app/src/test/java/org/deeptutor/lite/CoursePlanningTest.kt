@@ -110,6 +110,55 @@ class CoursePlanningTest {
         assertEquals(0, t.point!!.progress.attempts)
     }
 
+    @Test fun sendingImmediatelyFreesBothInputsAndProtectsTheNextDraft() = runBlocking {
+        store.save(MasteryCourse("几何", "", "", listOf(a,b), confirmed = true))
+        val s = session(this)
+        s.finish()
+        s.open(s.courses.single())
+        s.study(a)
+        s.finish()
+        next = "hold"
+        s.ask = "第一问"
+        s.send(StudyAction.ASK)
+        assertEquals("", s.ask)
+        assertEquals("第一问", s.pendingText)
+        withTimeout(5000) { while (calls.isEmpty()) delay(2) }
+        s.cancel()
+        s.finish()
+        assertEquals("第一问", s.ask)
+        assertNull(s.pendingText)
+        assertTrue(s.point!!.lines.isEmpty())
+
+        next = "第一问的回复"
+        s.send(StudyAction.ASK)
+        assertEquals("", s.ask)
+        s.ask = "第一问"
+        s.send(StudyAction.ASK)
+        s.finish()
+        assertEquals("第一问", s.ask)
+        assertEquals(listOf("第一问","第一问的回复"), s.point!!.lines.map { it.text })
+        assertNull(s.pendingText)
+        s.startPlanning()
+        next = "hold"
+        s.planInput = "调换顺序"
+        s.discuss()
+        assertEquals("", s.planInput)
+        assertEquals("调换顺序", s.pendingText)
+        s.planInput = "下一问"
+        withTimeout(5000) { while (calls.size < 3) delay(2) }
+        s.cancel()
+        s.finish()
+        assertEquals("下一问", s.planInput)
+        assertTrue(s.error.contains("调换顺序"))
+        assertNull(s.pendingText)
+        next = change
+        s.discuss()
+        s.planInput = "下一问"
+        s.finish()
+        assertEquals("", s.error)
+        assertEquals("下一问", s.planInput)
+    }
+
     @Test fun emptyCourseRetrySkipAndBadResponsesCannotOverwriteDraft() = runBlocking {
         val s = session(this)
         s.finish()

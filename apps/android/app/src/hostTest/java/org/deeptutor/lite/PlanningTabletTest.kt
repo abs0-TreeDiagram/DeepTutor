@@ -4,6 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
+import androidx.core.view.descendants
 import kotlinx.coroutines.cancel
 import org.junit.After
 import androidx.compose.ui.test.*
@@ -81,6 +87,163 @@ class PlanningTabletTest {
         }
     }
 
+    @Test fun sideDiscussionDoesNotChangeALiveQuestionOrTheMainDraft() {
+        val line = StudyLine("两个参数方向给出了切平面内的向量。对它们做叉乘，就能得到同时垂直于两个方向的法向量。")
+        val card = StudyQuestion("要得到单位法向量，还需要做什么？", listOf("除以向量的长度", "交换两个方向"), "A", "原解析")
+        val point = course.points.first().copy(lines = listOf(line)).present(card)
+        val seed = course.copy(confirmed = true, current = point.id, points = listOf(point) + course.points.drop(1))
+        val store = open(seed)
+        val key = SideTarget(seed.id, point.id)
+        val pair = SideExchange("交换叉乘顺序会怎样？", "法向量的方向会反过来，长度保持不变。它们确定的是同一个切平面。")
+        store.side.write(key, listOf(pair)) { true }
+        ui.onNodeWithText("继续答题 · " + point.name).performClick()
+        waitFor(card.prompt)
+        ui.runOnIdle { services.mastery.ask = "保留在主对话" }
+        ui.onNodeWithText("侧边对话").performClick()
+        waitFor(pair.reply)
+        ui.onNodeWithText(card.prompt).assertIsDisplayed()
+        ui.onNodeWithText(pair.reply).assertIsDisplayed()
+        preview("side-chat")
+        ui.onAllNodes(hasSetTextAction()).onLast().performTextInput("那么怎么确定方向？")
+        ui.onNodeWithContentDescription("发送侧边提问").performClick()
+        waitFor("请先到设置中填写对话模型。")
+        ui.onNodeWithText("重试").assertIsEnabled()
+        assertEquals("", services.side.opened!!.draft)
+        ui.onNodeWithContentDescription("收起侧边对话").performClick()
+        assertEquals("保留在主对话", services.mastery.ask)
+        assertEquals(card, services.mastery.point!!.pending)
+        ui.onNodeWithText("侧边对话").performClick()
+        ui.onNodeWithText("清空").performClick()
+        ui.onNodeWithText("确认清空").performClick()
+        ui.waitUntil(10000) { ui.runOnIdle { !services.side.opened!!.busy } }
+        assertTrue(store.side.read(key).isEmpty())
+        assertEquals(seed, store.load { fail(it) }.single())
+        ui.runOnIdle { services.mastery.study(seed.points[1]) }
+        waitFor("先做讲解")
+        assertNull(services.side.opened)
+    }
+
+    @Test fun ordinaryChatReloadsOnlyItsOwnSideHistoryAndDeletesItWithParent() {
+        services = TutorServices(ui.activity.application)
+        val s = services
+        val activity = ui.activity
+        ui.runOnUiThread { activity.setContent { MaterialTheme(colorScheme = day) { Workspace(s) } } }
+        ui.waitUntil(10000) { ui.runOnIdle { !s.chat.busy } }
+        val db = s.chat.db
+        val (id, turn) = db.start(0L, "", "怎样理解曲率？", "")
+        db.update(Turn(turn,"assistant","可以先看圆周的曲率。"))
+        val key = SideTarget.chat(id)
+        s.side.files.write(key, listOf(SideExchange("半径增大呢？", "曲率会减小。"))) { true }
+        ui.runOnIdle { s.chat.select(id) }
+        waitFor("侧边对话")
+        ui.onNodeWithText("侧边对话").performClick()
+        waitFor("曲率会减小。")
+        ui.onAllNodes(hasSetTextAction()).onLast().performTextInput("侧边草稿")
+        ui.onNodeWithContentDescription("收起侧边对话").performClick()
+        ui.onNodeWithText("侧边对话").performClick()
+        ui.onNodeWithText("侧边草稿").assertIsDisplayed()
+        assertTrue(s.chat.draft.isBlank())
+        assertFalse(db.recent().contains("曲率会减小"))
+        assertEquals(2, db.transcript(id).size)
+        ui.runOnIdle { s.chat.erase(id) }
+        ui.waitUntil(10000) { ui.runOnIdle { !s.chat.busy } }
+        assertNull(s.side.opened)
+        assertTrue(s.side.files.read(key).isEmpty())
+    }
+
+    @Test fun longRepliesCanBeScrolledBackAcrossMessages() {
+        val lines = (1..5).flatMap { i -> listOf(StudyLine("问题$i", learner = true),
+            StudyLine("## 讲解$i\n" + "这里有一段较长的说明。\n\n".repeat(28))) }
+        val point = course.points.first().copy(lines = lines)
+        open(course.copy(confirmed = true, current = point.id, points = listOf(point)))
+        ui.onNodeWithText("继续学习 · " + point.name).performClick()
+        waitFor("提问")
+        val list = ui.onAllNodes(hasScrollToIndexAction()).onLast()
+        // This accessibility value is a scroll distance, not an item index.
+        fun position() = list.fetchSemanticsNode().config[
+            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
+        val latest = position()
+        ui.onNodeWithText("## 讲解5", substring = true).assertIsDisplayed()
+        repeat(3) { list.performTouchInput { swipeDown(durationMillis = 460) } }
+        ui.waitForIdle()
+        val first = position()
+        assertTrue("回看前后的位置为 $latest 和 $first", first < latest)
+        ui.onNodeWithText("## 讲解5", substring = true).assertIsNotDisplayed()
+        ui.mainClock.advanceTimeBy(1500)
+        ui.waitForIdle()
+        assertEquals(first, position(), 0.01f)
+        list.performTouchInput { swipeUp(durationMillis = 420) }
+        ui.waitForIdle()
+        assertTrue(position() > first)
+    }
+
+    @Test fun returningToARichReplyReservesItsMeasuredHeightForTheSameWidthOnly() {
+        val visible = mutableStateOf(true)
+        val width = mutableStateOf(340)
+        var rowHeight = 0
+        val activity = ui.activity
+        val reply = "## 高度回归测试\n包含一段公式。"
+        ui.runOnUiThread {
+            activity.setContent {
+                MaterialTheme(colorScheme = day) {
+                    androidx.compose.foundation.layout.Box {
+                        if (visible.value) RichText(reply, Modifier.width(width.value.dp).onSizeChanged { rowHeight = it.height })
+                    }
+                }
+            }
+        }
+        fun reader() = (activity.window.decorView as android.view.ViewGroup)
+            .descendants.filterIsInstance<ReaderView>().single()
+        // Robolectric does not execute Chromium. Supply the same height signal
+        // as render.js and check the first layout after the row is recreated.
+        val initial = ui.runOnIdle {
+            val view = reader()
+            view.webChromeClient!!.onReceivedTitle(view, "dt-325")
+            view
+        }
+        ui.mainClock.advanceTimeBy(100)
+        val measured = ui.runOnIdle { rowHeight }
+        assertTrue("row=$measured view=${initial.height} measured=${initial.measuredHeight} cache=$ReaderHeights", measured > 325)
+        ui.runOnIdle { visible.value = false }
+        ui.runOnIdle { visible.value = true }
+        ui.runOnIdle {
+            assertNotSame(initial, reader())
+            assertEquals(measured, rowHeight)
+            width.value = 260
+        }
+        ui.runOnIdle { assertTrue("narrow=$rowHeight wide=$measured", rowHeight < measured) }
+    }
+
+    @Test fun verticalGesturesBelongToTheListAndLongPressesStayWithTheReader() {
+        ui.runOnIdle {
+            var interceptBlocked = false
+            val parent = object : android.widget.FrameLayout(ui.activity) {
+                override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                    interceptBlocked = disallowIntercept
+                }
+            }
+            val view = ReaderView(ui.activity)
+            parent.addView(view)
+            view.setOnTouchListener { _, _ -> parent.requestDisallowInterceptTouchEvent(true); true }
+            fun touch(time: Long, action: Int, x: Float, y: Float) {
+                val event = android.view.MotionEvent.obtain(0L, time, action, x, y, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(0, android.view.MotionEvent.ACTION_DOWN, 0f, 0f)
+            touch(60, android.view.MotionEvent.ACTION_MOVE, 3f, 100f)
+            assertFalse(interceptBlocked)
+            touch(0, android.view.MotionEvent.ACTION_DOWN, 0f, 0f)
+            touch(60, android.view.MotionEvent.ACTION_MOVE, 100f, 3f)
+            assertTrue(interceptBlocked)
+            touch(0, android.view.MotionEvent.ACTION_DOWN, 0f, 0f)
+            touch(1500, android.view.MotionEvent.ACTION_MOVE, 3f, 100f)
+            assertTrue(interceptBlocked)
+            parent.removeView(view)
+            view.destroy()
+        }
+    }
+
     @Test fun planExcerptAndIndependentNotesSurviveDeletion() {
         val store = open(course)
         val s = services.mastery
@@ -151,6 +314,11 @@ class PlanningTabletTest {
         val comment = "第一基本形式可以少安排一道题。"
         ui.onNode(hasSetTextAction()).performTextInput(comment)
         ui.onNodeWithText("发送").assertIsEnabled()
+        ui.onNodeWithText("侧边对话").performClick()
+        waitFor("在侧边追问…")
+        assertEquals(SideTarget(course.id), services.side.opened!!.key)
+        ui.onNodeWithContentDescription("收起侧边对话").performClick()
+        ui.onNode(hasSetTextAction()).assertTextContains(comment)
         ui.onNodeWithText("查看大纲").performClick()
         ui.onNodeWithText("大纲草稿").assertIsDisplayed()
         ui.onNodeWithText("确认大纲").assertIsDisplayed()

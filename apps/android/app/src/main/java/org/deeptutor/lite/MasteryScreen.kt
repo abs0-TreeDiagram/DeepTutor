@@ -97,7 +97,9 @@ private fun MasteryContent(services: TutorServices) {
         if (session.error.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(session.error, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.foundation.text.selection.SelectionContainer(
+                        Modifier.weight(1f).heightIn(max = 120.dp).verticalScroll(rememberScrollState()).padding(12.dp)
+                    ) { Text(session.error, style = MaterialTheme.typography.bodyMedium) }
                     TextButton(onClick = { session.error = "" }) { Text("关闭") }
                 }
             }
@@ -178,7 +180,7 @@ private fun CourseShelf(s: MasterySession, now: Long) {
             title = { Text("删除「${c.title}」？") },
             text = {
                 Column {
-                    Text("大纲、对话、作答和复习记录将永久删除。知识库与长期记忆不受影响。")
+                    Text("大纲、主对话、侧边对话、作答和复习记录将永久删除。知识库与长期记忆不受影响。")
                     Row(Modifier.fillMaxWidth().toggleable(purge, role = Role.Checkbox) { purge = it }
                         .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(purge, null)

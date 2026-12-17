@@ -96,9 +96,12 @@ private fun ColumnScope.PlanConversation(s: MasterySession, c: MasteryCourse, wi
     val opening = messages.isEmpty() && empty
     var previous by rememberSaveable(c.id) { mutableIntStateOf(-1) }
     val focus = s.notebook.focus
-    LaunchedEffect(messages.size, focus) {
+    val submitted = s.pendingText
+    LaunchedEffect(messages.size, focus, submitted) {
         val index = focus?.planIndex()
-        if (index != null && index in messages.indices) {
+        if (submitted != null) {
+            list.scrollToItem(messages.size + 1)
+        } else if (index != null && index in messages.indices) {
             list.scrollToItem(index + 1)
             previous = messages.size
             kotlinx.coroutines.delay(2500)
@@ -143,6 +146,7 @@ private fun ColumnScope.PlanConversation(s: MasterySession, c: MasteryCourse, wi
                 }
             }
         }
+        if (submitted != null) item { LearnerBubble(submitted) }
         if (messages.isEmpty() && !s.busy) item {
             val starters = when {
                 empty -> listOf("我想先讨论要学到什么程度。")

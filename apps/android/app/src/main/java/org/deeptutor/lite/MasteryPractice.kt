@@ -31,11 +31,14 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
     // Scroll to the beginning of a new response only once. Height changes as
     // formulas render and later manual scrolling must never pin the learner.
     var lastShown by rememberSaveable(p.id) { mutableStateOf("") }
+    val submitted = s.pendingText
     val anchor = "${last?.id}/$latestGrade"
     val focus = s.notebook.focus
-    LaunchedEffect(anchor, focus) {
+    LaunchedEffect(anchor, focus, submitted) {
         val selected = p.lines.indexOfFirst { it.id == focus?.message }
-        if (selected >= 0) {
+        if (submitted != null) {
+            scroll.scrollToItem(p.lines.size + 1)
+        } else if (selected >= 0) {
             scroll.scrollToItem(selected + 1)
             lastShown = anchor
             kotlinx.coroutines.delay(2500)
@@ -87,6 +90,7 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
                     }
                 }
             }
+            if (submitted != null) item(key = "submitted") { LearnerBubble(submitted) }
             if (!closed && pending == null && !s.busy) {
                 item(key = "controls") { StudyOptions(s, c, p, now) }
             }

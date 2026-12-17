@@ -29,6 +29,12 @@ class TutorServices(application: Application) : AndroidViewModel(application) {
     val retained = mutableMapOf<String, Any>()
     internal val settings = LocalSettings(context)
     internal val api = ModelApi()
+    private val sideFiles = SideFiles(File(context.filesDir, "mastery/side"))
+    internal val side = SideChats(scope, sideFiles) { messages, receive ->
+        val cfg = config
+        check(cfg.model.isNotBlank()) { "请先到设置中填写对话模型。" }
+        TransferService.during(this) { api.send(cfg, messages, true, receive) }
+    }
     internal val vectors = SemanticIndex(context.filesDir,knowledge,api)
     var config by mutableStateOf(settings.readConfig())
         private set
@@ -55,6 +61,7 @@ class TutorServices(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigate(target: Section) {
+        if (target != section) side.hide()
         section = target
         settings.prefs.edit().putString("section",target.name).apply()
     }
@@ -95,6 +102,7 @@ class TutorServices(application: Application) : AndroidViewModel(application) {
     }
     fun progress(message: String) { scope.launch { libraryStatus = message } }
     fun openPage(id: String, page: Int) {
+        side.hide()
         this.page = PageRef(id, page.coerceAtLeast(1))
         pad = false
     }
@@ -164,6 +172,7 @@ class ChatSession(private val s: TutorServices) {
     }
     fun select(id: Long, attachBook: String? = null) {
         if (busy) return
+        s.side.hide()
         if (draft.isNotBlank()) drafts[current] = draft else drafts.remove(current)
         draft = drafts[id].orEmpty()
         attachment = null
@@ -181,7 +190,12 @@ class ChatSession(private val s: TutorServices) {
         busy = true
         s.scope.launch {
             try {
-                withContext(Dispatchers.IO) { db.erase(id) }
+                val owner = SideTarget.chat(id).owner
+                s.side.forget(owner)
+                withContext(Dispatchers.IO) {
+                    s.side.files.deleteOwner(owner)
+                    db.erase(id)
+                }
                 drafts.remove(id)
                 if (current == id) { draft = drafts[0L].orEmpty(); attachment = null }
                 reload(if (current == id) 0 else current)

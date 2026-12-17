@@ -4,7 +4,6 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +14,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -40,11 +43,18 @@ fun ChatScreen(s: TutorServices) {
         }
     }
     val list = rememberLazyListState()
-    val drag by list.interactionSource.collectIsDraggedAsState()
     var follow by remember(c.current) { mutableStateOf(true) }
-    LaunchedEffect(drag) { if (drag) follow = false }
+    // Stop following before the next streamed chunk can move the list.
+    val reading = remember(c.current) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) follow = false
+                return Offset.Zero
+            }
+        }
+    }
     LaunchedEffect(c.current,c.turns.size,c.turns.lastOrNull()?.text?.length,c.busy) {
-        if (c.turns.isNotEmpty() && follow && !drag) list.scrollToItem(c.turns.lastIndex,100000)
+        if (c.turns.isNotEmpty() && follow) list.scrollToItem(c.turns.lastIndex,100000)
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +99,7 @@ fun ChatScreen(s: TutorServices) {
                     }
                 }
             } else {
-                LazyColumn(state=list,modifier = Modifier.fillMaxSize(),
+                LazyColumn(state=list,modifier = Modifier.fillMaxSize().nestedScroll(reading),
                     contentPadding=PaddingValues(horizontal=18.dp,vertical=10.dp),
                     verticalArrangement=Arrangement.spacedBy(15.dp)) {
                     items(c.turns,key={ it.id }) { row ->
@@ -232,7 +242,7 @@ private fun HistoryDialog(c: ChatSession, close: () -> Unit) {
         }
     }
     removing?.let { chat ->
-        AlertDialog(onDismissRequest={removing=null},title={Text("删除这段对话？")},text={Text(chat.title)},
+        AlertDialog(onDismissRequest={removing=null},title={Text("删除这段对话？")},text={Text("「${chat.title}」和对应的侧边对话将一起删除。")},
             confirmButton={TextButton(onClick={ c.erase(chat.id); removing=null; close() }) {Text("删除")}},
             dismissButton={TextButton(onClick={removing=null}) {Text("取消")}})
     }

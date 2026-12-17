@@ -101,11 +101,13 @@ internal object MasteryJson {
 
 internal class MasteryStore(private val directory: File) {
     val notes = StudyNoteStore(File(directory, "notes"))
+    val side = SideFiles(File(directory, "side"))
 
     private fun finishDeletion(marker: File) {
         val id = marker.nameWithoutExtension
         require(id == UUID.fromString(id).toString())
         notes.deleteCourse(id, marker.extension == "purge")
+        side.deleteOwner(id)
         Files.delete(marker.toPath())
     }
 

@@ -79,6 +79,12 @@ internal fun Workspace(s: TutorServices) {
         val wide = maxWidth >= 760.dp
         val split = maxWidth >= 945.dp
         val panel = s.page != null || s.pad
+        val target = s.sideTarget()
+        val notesOpen = s.section == Section.Mastery && s.mastery.notebook.open
+        val side = s.side.opened?.takeIf { it.key == target && !panel && !notesOpen }
+        LaunchedEffect(target) {
+            if (s.side.opened?.key != target) s.side.hide()
+        }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f)) {
                 if (wide) {
@@ -102,28 +108,7 @@ internal fun Workspace(s: TutorServices) {
                         }
                         Column(Modifier.weight(1.04f).fillMaxHeight()) {
                             if (s.section == Section.Chat || s.section == Section.Mastery) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(start=16.dp,end=6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(if(s.section == Section.Chat) "DeepTutor" else "精通之路",
-                                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.weight(1f))
-                                    if (s.section == Section.Mastery && !s.mastery.creating) {
-                                        val book = s.mastery.notebook
-                                        book.selection?.let { (_, select) ->
-                                            FilledTonalButton(onClick = select) { Text("标注选段") }
-                                        }
-                                        TextButton(onClick = { if (book.open) book.close() else book.show() }) {
-                                            Text(if (book.open) "收起笔记" else if (s.mastery.course == null) "全部笔记" else "笔记")
-                                        }
-                                    }
-                                    if (s.page != null && s.pad) TextButton(onClick = { s.pad = false }) { Text("原页") }
-                                    TextButton(onClick = { s.pad = !s.pad }) {
-                                        Icon(Icons.Default.Edit,null,Modifier.size(18.dp))
-                                        Text(if(s.pad) " 收起" else " 草稿")
-                                    }
-                                }
+                                WorkspaceBar(s, if (side == null && !panel && !notesOpen) target else null)
                                 HorizontalDivider()
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -138,14 +123,54 @@ internal fun Workspace(s: TutorServices) {
                                 }
                             }
                         }
+                        if (split && side != null) key(side.key) {
+                            VerticalDivider()
+                            SideChatPanel(s, side, Modifier.width(400.dp).fillMaxHeight())
+                        }
                     }
                     if (panel && !split) Surface(Modifier.fillMaxSize()) { StudySide(s) }
+                    if (!split && side != null) key(side.key) {
+                        SideChatPanel(s, side, Modifier.fillMaxSize())
+                    }
+                    BackHandler(enabled = side != null) { s.side.hide() }
                 }
             }
-            if (!wide && !panel && !WindowInsets.isImeVisible) {
+            if (!wide && !panel && side == null && !WindowInsets.isImeVisible) {
                 NavigationBar(windowInsets = WindowInsets(0)) {
                     for (dest in Section.entries) NavigationBarItem(s.section == dest, { s.navigate(dest) },
                         { RailGlyph(dest) },label = { Text(dest.label,maxLines=1) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceBar(s: TutorServices, target: SideTarget?) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (s.section == Section.Chat) "DeepTutor" else "精通之路",
+            fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                if (target != null) {
+                    TextButton(onClick = { s.side.show(target) }) { Text("侧边对话") }
+                }
+                if (s.section == Section.Mastery && !s.mastery.creating) {
+                    val book = s.mastery.notebook
+                    book.selection?.let { (_, select) ->
+                        FilledTonalButton(onClick = select) { Text("标注选段") }
+                    }
+                    TextButton(onClick = {
+                        s.side.hide()
+                        if (book.open) book.close() else book.show()
+                    }) {
+                        Text(if (book.open) "收起笔记" else if (s.mastery.course == null) "全部笔记" else "笔记")
+                    }
+                }
+                if (s.page != null && s.pad) TextButton(onClick = { s.pad = false }) { Text("原页") }
+                TextButton(onClick = { s.side.hide(); s.pad = !s.pad }) {
+                    Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
+                    Text(if (s.pad) " 收起" else " 草稿")
                 }
             }
         }
@@ -224,7 +249,7 @@ private fun SettingsScreen(s: TutorServices) {
                     else { s.notify = on; s.settings.prefs.edit().putBoolean("notify",on).apply() }
                 })
             }
-            Hint("DeepTutor Lite  ·  0.3.0    课程与对话独立保存在平板上。")
+            Hint("DeepTutor Lite  ·  0.4.0    课程与对话独立保存在平板上。")
             Spacer(Modifier.height(30.dp))
         }
     }

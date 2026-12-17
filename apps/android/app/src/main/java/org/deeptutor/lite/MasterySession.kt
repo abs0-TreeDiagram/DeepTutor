@@ -21,6 +21,7 @@ internal interface MasteryHost {
     val books: List<Book>
     fun openPage(id: String, page: Int)
     fun notifyReady(text: String)
+    fun forgetSide(owner: String, keep: Set<String>? = null) {}
 }
 
 // One instance per app ViewModel. A detached tab can finish its current model
@@ -34,6 +35,7 @@ internal class MasterySession(
             override val books get() = app.books
             override fun openPage(id: String, page: Int) = app.openPage(id, page)
             override fun notifyReady(text: String) = app.notifyReady(text)
+            override fun forgetSide(owner: String, keep: Set<String>?) = app.side.forget(owner, keep)
         },
         MasteryStore(File(app.context.filesDir, "mastery")),
         MasteryTutor(app)
@@ -72,6 +74,22 @@ internal class MasterySession(
         set(value) {
             if (value.isEmpty()) questions.remove(pointId) else questions[pointId] = value
         }
+    // Keep the submitted question visible without putting it in the saved
+    // transcript before its reply commits. A new draft can be typed immediately.
+    private data class Submission(val course: String, val point: String, val text: String)
+    private var sending by mutableStateOf<Submission?>(null)
+    val pendingText get() = sending?.takeIf { it.course == courseId && it.point == pointId }?.text
+
+    private fun restoreSubmission() {
+        val sent = sending ?: return
+        if (sent.text.isBlank()) return
+        val drafts = if (sent.point.isEmpty()) planDrafts else questions
+        val key = sent.point.ifEmpty { sent.course }
+        if (drafts[key].isNullOrEmpty()) drafts[key] = sent.text
+        else if (drafts[key] != sent.text) {
+            error = listOf(error, "上次未发送成功的问题", sent.text).filter { it.isNotBlank() }.joinToString("\n")
+        }
+    }
     var confirming by mutableStateOf(false)
     var error by mutableStateOf("")
     var status by mutableStateOf("")
@@ -117,12 +135,16 @@ internal class MasterySession(
             try {
                 action()
             } catch (e: CancellationException) {
+                restoreSubmission()
                 throw e
             } catch (e: JSONException) {
                 error = "导师返回的格式不完整，请重试。"
+                restoreSubmission()
             } catch (e: Exception) {
                 error = e.message?.take(230) ?: "操作未完成，请重试。"
+                restoreSubmission()
             } finally {
+                sending = null
                 status = ""
                 mayCancel = false
                 job = null
@@ -150,6 +172,12 @@ internal class MasterySession(
             }
             courses = listOf(updated) + courses.filterNot { it.id == c.id }
             if (record != null && record.points.map { it.id } != updated.points.map { it.id }) {
+                val keep = updated.points.map { it.id }.toSet()
+                if (record.points.any { it.id !in keep }) {
+                    services.forgetSide(c.id, keep)
+                    runCatching { withContext(Dispatchers.IO) { store.side.deleteOwner(c.id, keep) } }
+                        .onFailure { error = "大纲已保存，部分已移除知识点的侧边对话未能清理。" }
+                }
                 notebook.reconcile(updated)
             }
         }
@@ -277,7 +305,10 @@ internal class MasterySession(
         val c = course ?: return
         if (c.archived || busy || c.confirmed && !revising) return
         if (planInput.isBlank() && !direct && (c.points.isNotEmpty() || c.planning.isNotEmpty())) return
-        run("正在商议大纲") { requestPlan(c, planInput.trim(), direct) }
+        val draft = planInput
+        if (draft.isNotBlank()) sending = Submission(c.id, "", draft)
+        planInput = ""
+        run("正在商议大纲") { requestPlan(c, draft.trim(), direct) }
     }
 
     private suspend fun requestPlan(c: MasteryCourse, text: String, direct: Boolean) {
@@ -289,7 +320,6 @@ internal class MasterySession(
         mayCancel = true
         val input = if (direct) listOf(text, "请按已有信息直接拟定大纲。").filter { it.isNotBlank() }.joinToString("\n") else text
         val updated = commit(tutor.plan(c, input, direct))
-        if (planInput.trim() == text) planInput = ""
         notify(if (updated.points.isEmpty()) "导师已回复学习目标" else "大纲商议有新回复")
     }
 
@@ -365,6 +395,7 @@ internal class MasterySession(
             deleting = true
             try {
                 withContext(NonCancellable) {
+                    services.forgetSide(id)
                     val finished = withContext(Dispatchers.IO) { store.delete(course.id, purge) }
                     if (!finished) error = "课程已移出列表。部分文件尚未处理，请检查存储空间和笔记文件，重启后会重试。"
                     courses = courses.filterNot { it.id == id }
@@ -452,12 +483,16 @@ internal class MasterySession(
     fun send(action: StudyAction) {
         val c = course ?: return
         val p = point ?: return
-        if (c.archived || !c.confirmed || (action == StudyAction.QUIZ && p.pending != null)) return
+        if (busy || c.archived || !c.confirmed || (action == StudyAction.QUIZ && p.pending != null)) return
         val sketch = if (action == StudyAction.ASK) sketches[p.id] else null
         val input = if (action == StudyAction.ASK) ask.trim().ifBlank {
             if (sketch != null) "请帮我检查这份草稿。" else ""
         } else ""
-        if (action == StudyAction.ASK && input.isEmpty()) return
+        if (action == StudyAction.ASK) {
+            if (input.isEmpty()) return
+            sending = Submission(c.id, p.id, ask.ifBlank { input })
+            ask = ""
+        }
         run(action.status, true) { request(c, p, action, input, sketch) }
     }
 
@@ -468,15 +503,13 @@ internal class MasterySession(
         val result = tutor.generate(c, p, action, input, sketch, review = reviewing)
         result.destination?.let {
             move(c, it)
-            if (questions[p.id]?.trim() == input) questions.remove(p.id)
             return
         }
         if (result.editOutline) {
             returnPoint = p.id
             pointId = ""
             revising = true
-            if (questions[p.id]?.trim() == input) questions.remove(p.id)
-            planInput = input
+            sending = Submission(c.id, "", input)
             requestPlan(c, input, false)
             return
         }
@@ -498,9 +531,6 @@ internal class MasterySession(
         if (result.line.quiz != null && p.progress.passed) reviewing = true
         if (sketch != null && sketches[p.id] === sketch) {
             sketches.remove(p.id)
-        }
-        if (input.isNotEmpty() && ask.trim() == input) {
-            ask = ""
         }
         confirming = result.askToConfirm
         notify(if (result.line.quiz != null) "题目已备好" else "导师已回复")
