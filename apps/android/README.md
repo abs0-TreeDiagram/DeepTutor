@@ -1,10 +1,12 @@
-# DeepTutor Lite 0.2.0 试用版
+# DeepTutor Lite 0.3.0 试用版
 
 平板独立保存教材、对话、长期记忆和精通之路进度。电脑可以同时学习另一门课，也可以关机。模型回复和新 PDF 的在线解析需要联网。阅读已导入的教材、按关键词查书和查看课程记录都可以离线完成。
 
 ## 安装与升级
 
-将仓库中的签名安装包 `apps/android/dist/DeepTutor-Lite-0.2.0.apk` 复制到平板，用文件管理器打开。**从 0.1.0 升级时直接覆盖安装，请勿卸载旧版。** 卸载会清除平板上的教材、记忆、课程和对话。升级后可直接打开已有课程，在「商议大纲」里讨论调整。
+将本机签名安装包 `apps/android/dist/DeepTutor-Lite-0.3.0.apk` 复制到平板，用文件管理器打开。**从 0.1.0 或 0.2.0 升级时直接覆盖安装，请勿卸载旧版。** 卸载会清除平板上的教材、记忆、课程、笔记和对话。
+
+打开「精通之路」后，在课程列表点「全部笔记」，或在学习时点右上角的「笔记」。长按导师回复并调整选区即可标注。课程列表增加了删除入口，默认保留笔记和摘录。详见[使用指南](MASTERY.md)。
 
 ## 第一次使用
 
@@ -55,7 +57,7 @@ gradle.bat -p apps/android -PuiTests :app:assembleDebug :app:assembleRelease :ap
 .\.venv\Scripts\python.exe -B -m unittest apps.android.transfer.test_desktop apps.android.transfer.test_knowledge apps.android.transfer.test_memory
 .\.venv\Scripts\python.exe -B apps/android/transfer/knowledge_interop.py
 .\.venv\Scripts\python.exe -B apps/android/transfer/memory_interop.py
-node --test apps/android/tests/mastery-prompts.test.cjs apps/android/tests/render.test.cjs
+node --test apps/android/tests/mastery-prompts.test.cjs apps/android/tests/render.test.cjs apps/android/tests/marks.test.cjs
 ```
 
 如已安装 Microsoft Edge，可在仓库根目录执行 `node apps/android/tests/reader.browser.cjs`，检查不同屏宽和主题下的排版。界面测试和浏览器检查的预览图保存在 `apps/android/app/build/reports/previews`。

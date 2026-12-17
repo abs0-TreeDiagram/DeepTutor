@@ -39,12 +39,14 @@ import {
 import { notify } from "@/lib/notifications";
 
 export function MasteryComposer({
+  seedAttachments,
   placeholder,
   askHint,
   disabled,
   prefillInputRef,
 }: {
   placeholder: string;
+  seedAttachments?: React.ComponentProps<typeof StandaloneComposer>["seedAttachments"];
   /** A question the tutor suggests asking here; Tab takes it. "" for none. */
   askHint?: string;
   /** The session is still opening — nothing can be sent yet. */
@@ -133,6 +135,7 @@ export function MasteryComposer({
 
   return (
     <StandaloneComposer
+      seedAttachments={seedAttachments}
       showCapabilityChip={false}
       hasMessages={state.messages.length > 0}
       isStreaming={state.isStreaming}

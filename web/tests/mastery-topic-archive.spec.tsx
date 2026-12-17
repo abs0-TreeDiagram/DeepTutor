@@ -11,7 +11,7 @@ import { initI18n } from '@/i18n/init'
 const { request, push } = vi.hoisted(() => ({ request: vi.fn(), push: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ pathId: 'algebra' }),
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace: push }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/learning/mastery',
 }))
@@ -150,6 +150,24 @@ it('archives the displayed revision and restores only on request, keeping histor
   } finally {
     window.removeEventListener('mastery-topics-changed', changed)
   }
+})
+
+it.each([false, true])('keeps archived notes unless removal is explicit (%s)', async purge => {
+  request.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') return Response.json({deleted:true})
+    if (url === topicUrl) return Response.json(topic('archived'))
+    if (url.endsWith('/sessions')) return Response.json({sessions:[]})
+    return Response.json({strategies:[], modules:[]})
+  })
+  render(<MasteryTopicPage />)
+  fireEvent.click(await screen.findByRole('button', {name:'Delete topic'}))
+  const checkbox = screen.getByRole('checkbox', {name:/Also delete course notes/})
+  expect(checkbox).not.toBeChecked()
+  if (purge) fireEvent.click(checkbox)
+  fireEvent.click(screen.getByRole('button', {name:'Delete permanently'}))
+  await waitFor(() => expect(push).toHaveBeenCalled())
+  expect(request.mock.calls.find(([,init]) => init?.method === 'DELETE')?.[0]).toBe(
+    '/api/mastery-paths/progress/algebra?' + (purge ? 'delete_notes=true&' : '') + 'allow_archived=true')
 })
 
 it('does not launch an outline or session from an empty archived course', async () => {

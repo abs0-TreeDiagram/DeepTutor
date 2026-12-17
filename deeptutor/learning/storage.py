@@ -555,6 +555,33 @@ class LearningStore:
                         owner_session_id TEXT NOT NULL DEFAULT ''
                     );
 
+                    -- Notes outlive their source. Moving one never changes its citation.
+                    CREATE TABLE IF NOT EXISTS mastery_notes (
+                        id TEXT PRIMARY KEY,
+                        path_id TEXT REFERENCES mastery_paths(path_id) ON DELETE SET NULL,
+                        point_id TEXT,
+                        source_path TEXT REFERENCES mastery_paths(path_id) ON DELETE SET NULL,
+                        session_id TEXT,
+                        message_id TEXT,
+                        data_json TEXT NOT NULL,
+                        updated INTEGER NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_mastery_notes_path ON mastery_notes(path_id);
+                    CREATE INDEX IF NOT EXISTS idx_mastery_notes_session ON mastery_notes(session_id);
+                    CREATE TRIGGER IF NOT EXISTS clear_mastery_note_anchor
+                    AFTER UPDATE OF session_id ON mastery_notes
+                    WHEN OLD.session_id IS NOT NULL AND NEW.session_id IS NULL
+                    BEGIN
+                        UPDATE mastery_notes SET data_json=json_set(
+                            data_json, '$.start', 0, '$.prefix', '', '$.suffix', ''
+                        ) WHERE id=NEW.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS detach_mastery_notes BEFORE DELETE ON mastery_paths
+                    BEGIN
+                        UPDATE mastery_notes SET point_id=NULL WHERE path_id=OLD.path_id;
+                        UPDATE mastery_notes SET session_id=NULL, message_id=NULL WHERE source_path=OLD.path_id;
+                    END;
+
                     -- Membership, not history: at most one row per session.
                     -- The unique index below is what makes a conversation
                     -- claimed by two paths structurally impossible.
@@ -1222,6 +1249,7 @@ class LearningStore:
                 self._sync_evidence_projection(
                     conn, path_id, progress, previous_evidence=previous_evidence
                 )
+                self._detach_removed_notes(conn, path_id, progress)
                 conn.execute(
                     """
                     INSERT INTO mastery_events (
@@ -1328,6 +1356,7 @@ class LearningStore:
                     self._sync_evidence_projection(
                         conn, path_id, tx.progress, previous_evidence=previous_evidence
                     )
+                    self._detach_removed_notes(conn, path_id, tx.progress)
                     for event_type, payload, session_id, turn_id in tx.events:
                         conn.execute(
                             """
@@ -1376,12 +1405,28 @@ class LearningStore:
             result = mutation(tx)
         return tx.progress, result
 
-    def delete(self, book_id: str) -> None:
+    @staticmethod
+    def _detach_removed_notes(conn: sqlite3.Connection, path_id: str, progress: LearningProgress) -> None:
+        if conn.execute(
+            "SELECT 1 FROM mastery_notes WHERE path_id=? AND point_id IS NOT NULL LIMIT 1",
+            (path_id,),
+        ).fetchone():
+            ids = [p.id for m in progress.modules for p in m.knowledge_points]
+            conn.execute(
+                "UPDATE mastery_notes SET point_id=NULL WHERE path_id=? "
+                "AND point_id NOT IN (SELECT value FROM json_each(?))",
+                (path_id, json.dumps(ids)),
+            )
+
+    def delete(self, book_id: str, *, delete_notes: bool = False, allow_archived: bool = False) -> None:
         path_id = self._validate_id(book_id)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                self._require_active_topic(conn, path_id)
+                if not allow_archived:
+                    self._require_active_topic(conn, path_id)
+                if delete_notes:
+                    conn.execute("DELETE FROM mastery_notes WHERE path_id = ?", (path_id,))
                 conn.execute("DELETE FROM mastery_paths WHERE path_id = ?", (path_id,))
                 conn.commit()
             except Exception:
@@ -2206,6 +2251,7 @@ class LearningStore:
         *,
         bind_session: bool = True,
         create_unbound_path: bool = True,
+        allow_archived_delete: bool = False,
     ) -> MasteryPathLease:
         path_id = self._validate_id(path_id)
         session_id = str(session_id or "").strip()
@@ -2223,7 +2269,8 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                self._require_active_topic(conn, path_id)
+                if not (allow_archived_delete and not bind_session and not create_unbound_path):
+                    self._require_active_topic(conn, path_id)
                 row = conn.execute(
                     "SELECT * FROM mastery_path_leases WHERE path_id = ?", (path_id,)
                 ).fetchone()

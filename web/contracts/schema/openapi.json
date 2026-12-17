@@ -1025,6 +1025,7 @@
       "Body_admin_import_users_api_auth_users_import_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1046,6 +1047,7 @@
           "files": {
             "default": [],
             "items": {
+              "contentMediaType": "application/octet-stream",
               "format": "binary",
               "type": "string"
             },
@@ -1104,6 +1106,7 @@
       "Body_import_docx_api_documents_import_docx_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1118,6 +1121,7 @@
       "Body_import_preview_api_question_notebook_practice_import_preview_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1141,6 +1145,7 @@
       "Body_import_visualizer_api_visualizers_import_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1155,6 +1160,7 @@
       "Body_library_add": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
             "format": "binary",
             "title": "File",
@@ -1183,6 +1189,7 @@
           "file": {
             "anyOf": [
               {
+                "contentMediaType": "application/octet-stream",
                 "format": "binary",
                 "type": "string"
               },
@@ -1199,6 +1206,7 @@
       "Body_preview_office_upload_api_file_preview_pdf_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1234,6 +1242,7 @@
       "Body_speech_to_text_api_voice_stt_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1259,6 +1268,7 @@
       "Body_upload_avatar_api_auth_profile_avatar_put": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1278,6 +1288,7 @@
           },
           "files": {
             "items": {
+              "contentMediaType": "application/octet-stream",
               "format": "binary",
               "type": "string"
             },
@@ -1317,6 +1328,7 @@
       "Body_upload_material_api_reading_materials_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1331,6 +1343,7 @@
       "Body_upload_note_asset_api_documents__doc_id__assets_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -12335,6 +12348,125 @@
           }
         },
         "title": "StatusColors",
+        "type": "object"
+      },
+      "StudyNote": {
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 200000,
+            "title": "Body",
+            "type": "string"
+          },
+          "course": {
+            "default": "",
+            "title": "Course",
+            "type": "string"
+          },
+          "created": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Created",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "default": "",
+            "maxLength": 4500000,
+            "title": "Image",
+            "type": "string"
+          },
+          "markdown": {
+            "default": "",
+            "maxLength": 80000,
+            "title": "Markdown",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Message",
+            "type": "string"
+          },
+          "origin": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Origin",
+            "type": "string"
+          },
+          "point": {
+            "default": "",
+            "title": "Point",
+            "type": "string"
+          },
+          "prefix": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Prefix",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "maxLength": 40000,
+            "title": "Quote",
+            "type": "string"
+          },
+          "session": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Session",
+            "type": "string"
+          },
+          "sourceCourse": {
+            "default": "",
+            "title": "Sourcecourse",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "style": {
+            "default": "plain",
+            "enum": [
+              "plain",
+              "yellow",
+              "green",
+              "blue",
+              "underline"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "suffix": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Suffix",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "StudyNote",
         "type": "object"
       },
       "SubagentMessageRequest": {
@@ -33503,6 +33635,232 @@
         ]
       }
     },
+    "/api/mastery-paths/notes": {
+      "get": {
+        "operationId": "list_study_notes_api_mastery_paths_notes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Session",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Study Notes",
+        "tags": [
+          "mastery-path"
+        ]
+      },
+      "post": {
+        "operationId": "save_study_note_api_mastery_paths_notes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Study Note",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/notes/{note_id}": {
+      "delete": {
+        "operationId": "delete_study_note_api_mastery_paths_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "updated",
+            "required": true,
+            "schema": {
+              "title": "Updated",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Study Note",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
     "/api/mastery-paths/progress": {
       "get": {
         "operationId": "list_all_progress_api_mastery_paths_progress_get",
@@ -33577,6 +33935,26 @@
             "schema": {
               "title": "Book Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delete_notes",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Delete Notes",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "allow_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Allow Archived",
+              "type": "boolean"
             }
           },
           {

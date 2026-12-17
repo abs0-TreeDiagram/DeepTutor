@@ -82,6 +82,9 @@ internal class MasterySession(
         private set
     private var job: Job? = null
     val busy get() = status.isNotEmpty()
+    val notebook = StudyNotebook(this, services.scope, store.notes)
+    var deleting by mutableStateOf(false)
+        private set
     val course get() = courses.find { it.id == courseId }
     val point get() = course?.points?.find { it.id == pointId }
     val hasSketch get() = pointId in sketches
@@ -99,6 +102,7 @@ internal class MasterySession(
         run("正在载入课程") {
             var warning = ""
             courses = withContext(Dispatchers.IO) { store.load { warning = it } }
+            notebook.load { warning = it }
             error = warning
         }
     }
@@ -145,6 +149,9 @@ internal class MasterySession(
                 answers.remove(pending.id)
             }
             courses = listOf(updated) + courses.filterNot { it.id == c.id }
+            if (record != null && record.points.map { it.id } != updated.points.map { it.id }) {
+                notebook.reconcile(updated)
+            }
         }
         return updated
     }
@@ -163,6 +170,7 @@ internal class MasterySession(
 
     fun open(c: MasteryCourse) {
         if (busy) return
+        notebook.focus = null
         error = ""
         revising = false
         reviewing = false
@@ -175,6 +183,7 @@ internal class MasterySession(
         if (busy || revising || p.id == pointId) return
         val c = course ?: return
         if (!c.confirmed || p !in c.points) return
+        notebook.focus = null
         error = ""
         confirming = false
         reviewing = p.progress.passed
@@ -207,6 +216,7 @@ internal class MasterySession(
 
     fun back() {
         if (busy) return
+        notebook.focus = null
         error = ""
         confirming = false
         when {
@@ -346,6 +356,48 @@ internal class MasterySession(
             courseId = ""
             pointId = ""
         }
+    }
+
+    fun deleteCourse(id: String, purge: Boolean) {
+        if (busy || notebook.busy || notebook.draft != null || courseId.isNotEmpty()) return
+        val course = courses.find { it.id == id } ?: return
+        run("正在删除课程") {
+            deleting = true
+            try {
+                withContext(NonCancellable) {
+                    val finished = withContext(Dispatchers.IO) { store.delete(course.id, purge) }
+                    if (!finished) error = "课程已移出列表。部分文件尚未处理，请检查存储空间和笔记文件，重启后会重试。"
+                    courses = courses.filterNot { it.id == id }
+                    notebook.deleted(id, purge)
+                    planDrafts.remove(id)
+                    course.points.forEach { p ->
+                        questions.remove(p.id)
+                        sketches.remove(p.id)
+                        p.lines.forEach { it.quiz?.let { q -> answers.remove(q.id) } }
+                    }
+                }
+            } finally { deleting = false }
+        }
+    }
+
+    fun jumpToNote(note: StudyNote) {
+        if (busy || notebook.busy || notebook.draft != null) return
+        val c = courses.find { it.id == note.sourceCourse } ?: return
+        val plan = note.planIndex()
+        val point = c.points.find { p -> p.lines.any { it.id == note.message } }
+        if (plan == null && point == null || plan != null && plan !in c.planning.indices) {
+            notebook.error = "原回复已移除，摘录仍可查阅。"
+            return
+        }
+        creating = false
+        confirming = false
+        archived = c.archived
+        open(c)
+        revising = plan != null && c.confirmed
+        pointId = point?.id.orEmpty()
+        reviewing = point?.progress?.passed == true
+        notebook.focus = note
+        notebook.open = false
     }
 
     fun show(link: PageLink) {

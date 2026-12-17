@@ -47,6 +47,104 @@ class MasterySessionTest {
         withTimeout(5_000L) { while (busy) delay(1L) }
     }
 
+    private suspend fun StudyNotebook.finishWrite() {
+        withTimeout(5_000L) { while (busy) delay(1L) }
+        assertEquals("", error)
+    }
+
+    @Test fun notebookNeverContactsTutorOrAdvancesCourse() = runBlocking {
+        val state = Fixture(this, MasteryStore(folder.root))
+        val line = StudyLine("两个分量")
+        val p = StudyPoint("向量", "基础", StudyType.MEMORY, 3, lines = listOf(line))
+        val c = MasteryCourse("几何", "", "", listOf(p), confirmed = true, current = p.id,
+            planning = listOf(PlanMessage("目标")))
+        state.store.save(c)
+        val s = state.load()
+        s.finish()
+        s.open(c)
+        s.study(p)
+        val b = s.notebook
+        b.selected(c, p, line.id, org.json.JSONObject().put("quote", line.text))
+        b.write(b.passage!!.copy(style = "blue"), fromEditor = false)
+        b.finishWrite()
+        val n = b.entries.single()
+        s.ask = "问题"
+        b.quote(n)
+        assertEquals("问题\n\n> 两个分量\n\n", s.ask)
+        b.write(n.copy(body = "需要再看"))
+        b.finishWrite()
+        b.show()
+        b.attachSketch(byteArrayOf(1, 2, 3))
+        assertEquals("AQID", b.draft!!.image)
+        b.write(b.draft!!)
+        b.finishWrite()
+        assertFalse(s.hasSketch)
+        val next = state.load()
+        next.finish()
+        next.jumpToNote(next.notebook.entries.first { it.quote.isNotEmpty() })
+        assertEquals(p.id, next.pointId)
+        assertEquals("需要再看", next.notebook.focus?.body)
+        assertEquals(c, next.course)
+        next.startPlanning()
+        val book = next.notebook
+        book.selected(c, null, "plan-0", org.json.JSONObject().put("quote", "目标"))
+        book.write(book.passage!!, fromEditor = false)
+        book.finishWrite()
+        next.back()
+        next.jumpToNote(book.entries.first { it.message == "plan-0" })
+        assertTrue(next.revising)
+        assertEquals(0, state.calls)
+    }
+
+    @Test fun notebookFollowsTheLessonWithoutMovingAnOpenDraftOrManualFilter() = runBlocking {
+        val state = Fixture(this, MasteryStore(folder.root))
+        val first = StudyPoint("长度", "向量", StudyType.MEMORY, 3)
+        val second = first.copy(name = "方向", id = masteryId())
+        val c = MasteryCourse("几何", "", "", listOf(first, second), current = first.id, confirmed = true)
+        state.store.save(c)
+        val s = state.load()
+        s.finish()
+        s.open(c)
+        s.study(first)
+        val b = s.notebook
+        b.show()
+        assertEquals(first.id, b.point)
+        s.study(second)
+        s.finish()
+        assertEquals(second.id, b.point)
+        b.edit(b.blank().copy(body = "待补充"))
+        s.study(first)
+        s.finish()
+        assertEquals(second.id, b.draft!!.point)
+        b.write(b.draft!!)
+        b.finishWrite()
+        assertEquals(second.id, b.entries.single().point)
+        b.choose(c.id, "")
+        s.study(second)
+        s.finish()
+        assertEquals("", b.point)
+    }
+
+    @Test fun discardDraftCourseFromShelfKeepsUnrelatedNotes() = runBlocking {
+        val state = Fixture(this, MasteryStore(folder.root))
+        val c = MasteryCourse("未完成", "", "", emptyList())
+        state.store.save(c)
+        val unrelated = StudyNote(title = "独立")
+        state.store.notes.save(unrelated)
+        state.store.notes.save(StudyNote(course = c.id, title = "大纲"))
+        val s = state.load()
+        s.finish()
+        s.open(c)
+        s.planInput = "未发送"
+        s.back()
+        s.deleteCourse(c.id, true)
+        s.finish()
+        assertEquals("", s.error)
+        assertTrue(s.courses.isEmpty())
+        assertEquals(listOf(unrelated), s.notebook.entries)
+        assertEquals(0, state.calls)
+    }
+
     @Test fun confirmOutlineWaitForChoicePersistDiscussionAndProtectArchive() = runBlocking {
         val state = Fixture(this, MasteryStore(folder.root))
         val s = state.load()

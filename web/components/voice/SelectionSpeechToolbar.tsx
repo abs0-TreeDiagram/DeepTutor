@@ -6,11 +6,15 @@ import { useTranslation } from 'react-i18next'
 import { textFromDomSelection } from '@/lib/selection-text'
 import { PlayAudioButton } from './SpeechButton'
 
-type Passage = { text: string; left: number; top: number }
+type Passage = { text: string; left: number; top: number; markable: boolean }
 
-/** A speech-only action for learning transcripts that have no quote toolbar. */
-export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDivElement | null> }) {
+/** Learning transcripts can opt into persistent annotations alongside speech. */
+export function SelectionSpeechToolbar({ rootRef, markReply }: {
+  rootRef: RefObject<HTMLDivElement | null>
+  markReply?: (style: "yellow" | "green" | "blue" | "underline" | "plain", edit?: boolean) => void
+}) {
   const { t } = useTranslation()
+  const canMark = Boolean(markReply)
   const [passage, setPassage] = useState<Passage | null>(null)
 
   useEffect(() => {
@@ -47,9 +51,15 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
         return
       }
       const top = rect.top >= 60 ? rect.top - 48 : rect.bottom + 8
+      const anchor = range.startContainer.parentElement?.closest('[data-chat-message-role="assistant"]')
+      const markable = !!anchor?.contains(range.endContainer) &&
+        !!range.startContainer.parentElement?.closest('.dt-markable-reply') &&
+        !!range.endContainer.parentElement?.closest('.dt-markable-reply')
+      const width = markable && canMark ? 286 : 40
       setPassage({
         text,
-        left: Math.max(12, Math.min(rect.right - 40, window.innerWidth - 52)),
+        markable,
+        left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
         top: Math.max(12, Math.min(top, window.innerHeight - 52)),
       })
     }
@@ -77,7 +87,7 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
       window.removeEventListener('resize', update)
       document.removeEventListener('selectionchange', clear)
     }
-  }, [rootRef])
+  }, [rootRef, canMark])
 
   useEffect(() => {
     if (!passage) return
@@ -97,9 +107,17 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
       role="toolbar"
       aria-label={t('Selected text')}
       onPointerDown={event => event.preventDefault()}
-      className="fixed z-[70] size-10 rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
+      className="fixed z-[70] flex h-10 max-w-[95vw] items-center rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
       style={{ left: passage.left, top: passage.top }}
     >
+      {passage.markable && markReply && <>
+        {([["yellow",t("studyNotes.highlightYellow"),"#f6ca53"],["green",t("studyNotes.highlightGreen"),"#64d4a3"],["blue",t("studyNotes.highlightBlue"),"#86bfff"]] as const).map(([style,label,color]) =>
+          <button key={style} aria-label={label} title={label} className="grid size-8 place-items-center"
+            onClick={() => markReply(style)}><span className="size-4 rounded-full" style={{background:color}}/></button>)}
+        <button title={t("Underline")} aria-label={t("Underline")} className="size-8 underline underline-offset-4" onClick={() => markReply("underline")}>U</button>
+        <button className="px-2 text-sm" onClick={() => markReply("plain",true)}>{t("studyNotes.comment")}</button>
+        <button className="px-2 text-sm" onClick={() => markReply("plain")}>{t("studyNotes.excerpt")}</button>
+      </>}
       <PlayAudioButton
         key={passage.text}
         content={passage.text}

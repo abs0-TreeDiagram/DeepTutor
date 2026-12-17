@@ -80,6 +80,7 @@ async function check() {
       if (url === origin) return route.fulfill({contentType:"text/html; charset=utf-8", body:source});
       const path = url.startsWith(origin) ? url.slice(origin.length) : "";
       if (path === "render.js") return route.fulfill({path:join(assets, path)});
+      if (path === "study-marks.js") return route.fulfill({path:join(__dirname, "../../../web/lib", path)});
       if (/^(?:katex\.min\.(?:js|css)|marked\.umd\.js|fonts\/KaTeX_[\w-]+\.woff2)$/.test(path)) {
         const dir = staged ? generated : join(modules, path === "marked.umd.js" ? "marked/lib" : "katex/dist");
         return route.fulfill({path:join(dir, path)});
@@ -111,6 +112,30 @@ async function check() {
       assert.equal(await page.locator("blockquote strong").textContent(), "几何直觉");
       assert.equal(full.excess, 0);
       assert.equal(full.tableOverflow, 0);
+      const check = await page.evaluate(() => {
+        const root = document.querySelector("#doc");
+        const selection = window.getSelection();
+        selection.selectAllChildren(root.querySelector("blockquote"));
+        const quote = StudyMarks.capture(root);
+        selection.removeAllRanges();
+        const range = StudyMarks.paint([[root, [{...quote, style:"yellow", id:"1"}]]], "1");
+        const filled = CSS.highlights.get("dt-study-yellow").size;
+        StudyMarks.paint([]);
+        return [quote.markdown, range.getBoundingClientRect().width, filled, CSS.highlights.size];
+      });
+      assert.match(check[0], /\*\*几何直觉\*\*.*\$\(2,-2,0\)\$/);
+      assert.ok(check[1] > 0);
+      assert.deepEqual(check.slice(2), [1,0]);
+      await page.evaluate(() => {
+        window.studySelectionEnabled = true;
+        document.getSelection().selectAllChildren(document.querySelector("blockquote strong"));
+      });
+      await page.waitForFunction(() => document.title.startsWith("dt-selection-"));
+      assert.equal(await page.evaluate(() => StudyMarks.capture(document.getElementById("doc")).quote), "几何直觉");
+      await page.evaluate(() => {
+        window.studySelectionEnabled = false;
+        document.getSelection().removeAllRanges();
+      });
       await page.setViewportSize({width:320, height:720});
       const narrow = await measure(page);
       assert.ok(narrow.height > full.height);

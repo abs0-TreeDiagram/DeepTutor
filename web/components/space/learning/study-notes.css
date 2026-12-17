@@ -1,0 +1,199 @@
+::highlight(dt-study-yellow) {
+  background-color: rgba(244, 190, 38, 0.39);
+}
+::highlight(dt-study-green) {
+  background-color: rgba(39, 192, 135, 0.31);
+}
+::highlight(dt-study-blue) {
+  background-color: rgba(91, 152, 255, 0.33);
+}
+::highlight(dt-study-underline) {
+  text-decoration: underline #d68232 2px;
+}
+::highlight(dt-study-focus) {
+  background-color: rgba(241, 136, 65, 0.47);
+}
+.sn-dialog {
+  margin: auto;
+  width: min(760px, 94vw);
+  height: min(84dvh, 920px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 0;
+  background: var(--background);
+  color: var(--foreground);
+}
+.sn-dialog::backdrop {
+  background: rgba(16, 25, 37, 0.34);
+  backdrop-filter: blur(3px);
+}
+.dt-study-notes {
+  --sn-active: color-mix(in srgb, var(--primary) 12%, var(--background));
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  height: 100%;
+  min-height: 0;
+  width: clamp(340px, 32vw, 560px);
+  flex-shrink: 0;
+  padding: 1rem;
+  font-size: 14px;
+  background: var(--background);
+  color: var(--foreground);
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+.sn-dialog .dt-study-notes {
+  width: 100%;
+  border: 0;
+  padding: 1.35rem;
+  position: static;
+  box-shadow: none;
+}
+@media (max-width: 980px) {
+  .dt-study-notes {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 65;
+    box-shadow: 0 0 50px #0002;
+    width: min(94vw, 480px);
+  }
+}
+.dt-study-notes .sn-row,
+.sn-search,
+.sn-assign {
+  display: flex;
+  gap: 0.38rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dt-study-notes .sn-row > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 0.36rem 0.55rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.dt-study-notes .sn-row > button:is(:hover, [aria-pressed='true']) {
+  background: var(--sn-active);
+  color: var(--primary);
+}
+.dt-study-notes .sn-row > button[aria-pressed='true'] {
+  outline: 1px solid var(--primary);
+}
+.dt-study-notes .sn-row > button.sn-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.dt-study-notes button:disabled {
+  opacity: 0.5;
+}
+.dt-study-notes .sn-row > button.sn-danger {
+  color: #cc5555;
+}
+.dt-study-notes select,
+.dt-study-notes .sn-search,
+.dt-study-notes textarea,
+.dt-study-notes .sn-title {
+  border: 1px solid var(--border);
+  background: var(--background);
+  padding: 0.5rem 0.65rem;
+  color: inherit;
+  border-radius: 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+.dt-study-notes .sn-assign select {
+  flex: 1 1 120px;
+  font-size: 13px;
+}
+.sn-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+.dt-study-notes .sn-search:focus-within {
+  border-color: var(--primary);
+}
+.dt-study-notes .sn-scroll {
+  min-height: 130px;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dt-study-notes .sn-empty {
+  margin: 2rem auto;
+  text-align: center;
+  color: var(--muted-foreground);
+  max-width: 18rem;
+}
+.dt-study-notes section > h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--background);
+  padding: 0.48rem 0;
+  font-size: 13px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.dt-study-notes article {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.95rem;
+  margin-bottom: 1rem;
+}
+.dt-study-notes small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.dt-study-notes img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.dt-study-notes blockquote {
+  border-inline-start: 3px solid var(--primary);
+  padding: 0.7rem 0.85rem;
+  margin: 0 0 0.45rem;
+  border-radius: 4px;
+  background: var(--muted);
+}
+.dt-study-notes [data-ink='yellow'] {
+  background-color: #ecb32430;
+}
+.dt-study-notes [data-ink='green'] {
+  background-color: #16b68029;
+}
+.dt-study-notes [data-ink='blue'] {
+  background-color: #3d98fc29;
+}
+.dt-study-notes [data-ink='underline'] {
+  text-decoration: underline #d68232 2px;
+  text-underline-offset: 3px;
+}
+.dt-study-notes .sn-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-height: 0;
+  flex: 1;
+}
+.dt-study-notes .sn-edit textarea {
+  width: 100%;
+  line-height: 1.8;
+  min-height: 14rem;
+  height: calc(100% - 0.5rem);
+  resize: vertical;
+}
+.dt-study-notes .sn-edit blockquote + textarea {
+  height: 65%;
+}

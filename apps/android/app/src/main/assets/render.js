@@ -158,6 +158,16 @@
   }
 
   const resize = () => { document.title = "dt-" + Math.ceil(doc.getBoundingClientRect().height); };
+  // Some tablet keyboards replace WebView's selection menu. Signal a second
+  // action in the app bar without putting any selected text into the title.
+  let pending, selectionChange = 0;
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(pending);
+    if (!window.studySelectionEnabled) return;
+    pending = setTimeout(() => {
+      document.title = "dt-selection-" + (++selectionChange);
+    }, document.getSelection()?.isCollapsed ? 350 : 130);
+  });
   if (window.ResizeObserver) new ResizeObserver(resize).observe(doc);
   else window.addEventListener("resize", resize);
   if (document.fonts) document.fonts.ready.then(resize);

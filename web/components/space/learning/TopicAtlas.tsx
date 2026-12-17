@@ -1,5 +1,6 @@
 'use client'
 
+import { NotebookButton } from './StudyNotebook'
 import { pageGridClass } from '@/components/layout/FeaturePage'
 import {
   LearningShell,
@@ -81,6 +82,8 @@ export function TopicAtlas({
         </div>
       }
       action={
+        <div className="flex items-center gap-2">
+        <NotebookButton />
         <button
           type="button"
           onClick={event => onCreate(event.currentTarget)}
@@ -89,6 +92,7 @@ export function TopicAtlas({
           <Plus className="h-4 w-4" />
           {t('New topic')}
         </button>
+        </div>
       }
     >
       {status === 'active' && dueCount > 0 && (

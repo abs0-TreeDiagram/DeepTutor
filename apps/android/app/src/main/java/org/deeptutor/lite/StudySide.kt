@@ -142,6 +142,26 @@ internal fun Scratchpad(s: TutorServices) {
             }
             TextButton(onClick = { pad.strokes.removeLastOrNull() },enabled=pad.strokes.isNotEmpty()) {Text("撤销")}
             TextButton(onClick = { clearing=true },enabled=pad.strokes.isNotEmpty()) {Text("清空")}
+            if (s.section == Section.Mastery) {
+                val book = s.mastery.notebook
+                TextButton(enabled = pad.strokes.isNotEmpty() && !attaching && !book.busy && !s.mastery.deleting,
+                    onClick = {
+                        val bmp = pad.image()
+                        attaching = true
+                        scope.launch {
+                            try {
+                                val jpeg = withContext(Dispatchers.Default) { bmp.toJpeg() }
+                                if (s.section == Section.Mastery) {
+                                    book.attachSketch(jpeg)
+                                    s.pad = false
+                                    s.page = null
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { s.toast("未能插入手写图，请重试。") }
+                            finally { attaching = false }
+                        }
+                    }) { Text("插入笔记") }
+            }
         }
         // Keep the original page aspect ratio when rotating or switching split-screen size.
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color(0xFFE0E6E1)),contentAlignment=Alignment.Center) {

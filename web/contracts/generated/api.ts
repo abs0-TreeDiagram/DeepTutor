@@ -3952,6 +3952,41 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/notes": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Study Notes */
+    readonly get: operations["list_study_notes_api_mastery_paths_notes_get"];
+    readonly put?: never;
+    /** Save Study Note */
+    readonly post: operations["save_study_note_api_mastery_paths_notes_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/notes/{note_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete Study Note */
+    readonly delete: operations["delete_study_note_api_mastery_paths_notes__note_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/progress": {
     readonly parameters: {
       readonly query?: never;
@@ -17877,6 +17912,100 @@ export interface components {
        */
       readonly todo: string;
     };
+    /** StudyNote */
+    readonly StudyNote: {
+      /**
+       * Body
+       * @default
+       */
+      readonly body: string;
+      /**
+       * Course
+       * @default
+       */
+      readonly course: string;
+      /**
+       * Created
+       * @default 0
+       */
+      readonly created: number;
+      /**
+       * Id
+       * Format: uuid
+       */
+      readonly id: string;
+      /**
+       * Image
+       * @default
+       */
+      readonly image: string;
+      /**
+       * Markdown
+       * @default
+       */
+      readonly markdown: string;
+      /**
+       * Message
+       * @default
+       */
+      readonly message: string;
+      /**
+       * Origin
+       * @default
+       */
+      readonly origin: string;
+      /**
+       * Point
+       * @default
+       */
+      readonly point: string;
+      /**
+       * Prefix
+       * @default
+       */
+      readonly prefix: string;
+      /**
+       * Quote
+       * @default
+       */
+      readonly quote: string;
+      /**
+       * Session
+       * @default
+       */
+      readonly session: string;
+      /**
+       * Sourcecourse
+       * @default
+       */
+      readonly sourceCourse: string;
+      /**
+       * Start
+       * @default 0
+       */
+      readonly start: number;
+      /**
+       * Style
+       * @default plain
+       * @enum {string}
+       */
+      readonly style: "plain" | "yellow" | "green" | "blue" | "underline";
+      /**
+       * Suffix
+       * @default
+       */
+      readonly suffix: string;
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+      /**
+       * Updated
+       * @default 0
+       */
+      readonly updated: number;
+    };
     /** SubagentMessageRequest */
     readonly SubagentMessageRequest: {
       /**
@@ -20072,6 +20201,7 @@ export type SchemaSoulTemplateUpdateRequest =
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
+export type SchemaStudyNote = components["schemas"]["StudyNote"];
 export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
 export type SchemaSubagentSettingsPayload =
@@ -28516,6 +28646,115 @@ export interface operations {
       };
     };
   };
+  readonly list_study_notes_api_mastery_paths_notes_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly session?: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_study_note_api_mastery_paths_notes_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["StudyNote"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_study_note_api_mastery_paths_notes__note_id__delete: {
+    readonly parameters: {
+      readonly query: {
+        readonly updated: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly note_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly list_all_progress_api_mastery_paths_progress_get: {
     readonly parameters: {
       readonly query?: never;
@@ -28586,7 +28825,10 @@ export interface operations {
   };
   readonly delete_progress_api_mastery_paths_progress__book_id__delete: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly allow_archived?: boolean;
+        readonly delete_notes?: boolean;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

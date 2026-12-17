@@ -24,7 +24,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SelectionSpeechToolbar } from "@/components/voice/SelectionSpeechToolbar";
+import { useRouter } from "next/navigation";
+import { masterySessionRoute as sessionUrl } from "@/lib/learning-routes";
+import { MAX_QUOTE_LENGTH, quoteAttachment, type QuotePendingAttachment } from "@/lib/quote-attachments";
+import { StudyMarkLayer } from "./StudyMarkLayer";
+import { NotebookPanel, useNotebook } from "./StudyNotebook";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
 import { buildSessionActivity } from "@/lib/session-activity";
 import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
@@ -217,6 +221,25 @@ export function MasteryStudy({
   );
   const canStudy = Boolean(topic) && !archived;
   const hasMessages = state.messages.length > 0;
+  const noteRouter = useRouter();
+  const session = state.sessionId ?? "";
+  const notePoint = topic && sessionMode !== "outline" ? currentWaypoint(topic, "", t).id || "" : "";
+  const book = useNotebook(session, pathId, notePoint);
+  const [jump, setJump] = useState("");
+  const [noteQuote, setNoteQuote] = useState<{
+    id: number; session: string; attachments: QuotePendingAttachment[];
+  } | null>(null);
+  useEffect(() => {
+    const follow = () => setJump(window.location.hash.match(/^#note-([\da-f-]+)$/i)?.[1] || "");
+    follow();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [session]);
+  const finishJump = useCallback(() => {
+    setJump("");
+    if (window.location.hash.startsWith("#note-"))
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }, []);
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
 
@@ -709,6 +732,10 @@ export function MasteryStudy({
         />}
 
         <div className="flex shrink-0 items-center gap-1.5 pl-2">
+          <button type="button" className="dt-quiet-button" aria-expanded={book.open}
+            onClick={() => book.open ? book.close() : book.show(pathId, notePoint)}>
+            {t("studyNotes.open")}
+          </button>
           <button
             ref={outlineButtonRef}
             type="button"
@@ -757,7 +784,7 @@ export function MasteryStudy({
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside
+        {!book.open && <aside
           className={`hidden shrink-0 overflow-y-auto transition-[width] duration-200 xl:block ${
             outlineOpen ? "w-[252px] px-5 py-5" : "w-9"
           }`}
@@ -769,7 +796,7 @@ export function MasteryStudy({
             collapsed={!outlineOpen}
             onToggleCollapsed={toggleOutline}
           />
-        </aside>
+        </aside>}
 
         <section className="flex min-w-0 flex-1 flex-col bg-[var(--background)]">
           <div className="relative min-h-0 flex-1">
@@ -941,7 +968,11 @@ export function MasteryStudy({
               onJump={jumpToTurn}
               onJumpToBottom={resumeFollowingLatest}
             />
-            <SelectionSpeechToolbar rootRef={messagesContainerRef} />
+            <StudyMarkLayer rootRef={messagesContainerRef} course={pathId} point={notePoint}
+              pointIds={topic.map.modules.flatMap(m => m.knowledge_points.map(p => p.id))}
+              session={session} book={book} messages={state.messages} branches={state.selectedBranches}
+              switchBranch={switchBranch} busy={state.isStreaming || sessionLoading}
+              jump={jump} done={finishJump} />
           </div>
 
           {archiveNotice}
@@ -951,6 +982,7 @@ export function MasteryStudy({
               className="shrink-0 bg-[var(--background)]"
             >
               <MasteryComposer
+                seedAttachments={noteQuote?.session === session ? noteQuote : null}
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,
                 })}
@@ -961,6 +993,21 @@ export function MasteryStudy({
             </div>
           )}
         </section>
+        {book.open && <NotebookPanel book={book} onJump={note => {
+          book.close();
+          if (note.session === session) setJump(note.id);
+          else noteRouter.push(sessionUrl(note.sourceCourse, note.session) + "#note-" + note.id);
+        }} onQuote={archived || sessionError || sessionLoading ? undefined : text => {
+          if (text.length > MAX_QUOTE_LENGTH) {
+            book.setError(t("studyNotes.tooLong"));
+            return;
+          }
+          const quote = quoteAttachment(text);
+          if (quote) {
+            setNoteQuote({id: Date.now(), session, attachments: [quote]});
+            book.close();
+          }
+        }}/>}
       </div>
 
       {outlineSheetOpen && (

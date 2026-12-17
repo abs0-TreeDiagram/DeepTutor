@@ -17,7 +17,7 @@ export function ConfirmDialog({
   returnFocusRef,
 }: {
   title: string;
-  description: string;
+  description: React.ReactNode;
   confirmLabel: string;
   cancelLabel: string;
   destructive?: boolean;

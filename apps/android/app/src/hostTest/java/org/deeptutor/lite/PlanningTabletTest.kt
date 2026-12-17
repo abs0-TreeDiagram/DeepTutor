@@ -67,18 +67,59 @@ class PlanningTabletTest {
         ui.waitUntil(10000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun preview() {
+    private fun preview(name: String = "planning") {
         ui.waitForIdle()
         ui.runOnIdle {
             val view = ui.activity.window.decorView
             val target = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(target))
-            val output = File("build/reports/previews/planning.png")
+            val output = File("build/reports/previews/$name.png")
             output.parentFile!!.mkdirs()
             val w = minOf(view.width, 1240)
             val image = Bitmap.createScaledBitmap(target, w, view.height * w / view.width, true)
             output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
+    }
+
+    @Test fun planExcerptAndIndependentNotesSurviveDeletion() {
+        val store = open(course)
+        val s = services.mastery
+        val b = s.notebook
+        ui.runOnIdle {
+            val phrase = "选出单位切向量"
+            b.selected(course, null, "plan-2", org.json.JSONObject().put("quote", phrase)
+                .put("start", course.planning[2].text.indexOf(phrase)))
+        }
+        ui.onNodeWithText("标注与摘录").assertIsDisplayed()
+        ui.onNodeWithText("下划线").performClick()
+        ui.onNodeWithText("保存").performClick()
+        ui.waitUntil(10000) { ui.runOnIdle { !b.busy } }
+        assertEquals("", b.error)
+        assertEquals("underline", b.entries.first().style)
+        ui.onNodeWithText("笔记").performClick()
+        ui.onNodeWithText("新建笔记").performClick()
+        ui.onNodeWithText("标题（选填）").performTextInput("单位切向量")
+        ui.onNodeWithText("正文").performTextInput("固定向量长度，比较不同方向的曲率。")
+        ui.onNodeWithText("保存笔记").performClick()
+        waitFor("单位切向量")
+        ui.onNodeWithText("单位切向量").assertIsDisplayed()
+        preview("notes")
+        ui.onNodeWithText("返回原文").performClick()
+        ui.onNodeWithText(course.planning.last().text).assertIsDisplayed()
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.onNodeWithContentDescription("删除课程 ${course.title}").performClick()
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithContentDescription("删除课程 ${course.title}").performClick()
+        ui.onNodeWithText("永久删除").performClick()
+        ui.waitUntil(10000) { ui.runOnIdle { !s.busy } }
+        assertEquals("", s.error)
+        assertTrue(s.courses.none { it.id == course.id })
+        ui.onNodeWithText("全部笔记").performClick()
+        ui.onNodeWithText("单位切向量").assertIsDisplayed()
+        ui.onNodeWithText("返回原文").assertDoesNotExist()
+        val kept = store.notes.load(emptyList()) { fail(it) }
+        assertEquals(2, kept.size)
+        assertTrue(kept.all { it.course.isEmpty() && it.message.isEmpty() })
     }
 
     @Test fun compareDraftWithDiscussionThenStartWhenReady() {

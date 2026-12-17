@@ -39,6 +39,7 @@ from deeptutor.learning.objective_relations import (
 )
 from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.learning.service import LearningService
+from deeptutor.learning.study_notes import NoteConflict, StudyNote, StudyNotes
 from deeptutor.learning.storage import (
     ArchivedTopicError,
     LearningConflictError,
@@ -158,10 +159,12 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 
 @asynccontextmanager
-async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
+async def _exclusive_path_mutation(
+    book_id: str, *, create_unbound_path: bool = True, allow_archived_delete: bool = False
+):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     store = LearningStore()
-    if await asyncio.to_thread(store.is_topic_archived, book_id):
+    if not allow_archived_delete and await asyncio.to_thread(store.is_topic_archived, book_id):
         raise HTTPException(status_code=409, detail=str(ArchivedTopicError()))
     await _cancel_active_learning_turn(book_id)
     operation_id = f"api-{uuid.uuid4().hex}"
@@ -173,6 +176,7 @@ async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = 
             operation_id,
             bind_session=False,
             create_unbound_path=create_unbound_path,
+            **({"allow_archived_delete": True} if allow_archived_delete else {}),
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
@@ -538,6 +542,53 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
+
+
+@router.get("/notes")
+async def list_study_notes(session: str = ""):
+    from deeptutor.services.session import get_session_store
+
+    notes = StudyNotes(LearningStore())
+    data = await asyncio.to_thread(notes.read, session)
+    # A hidden branch is still live. Resolve by persisted ID, never by visible order.
+    refs = {(r["session"], r["message"]) for r in data["entries"] if r["session"]}
+    if refs:
+        sessions = get_session_store()
+        resolve = getattr(sessions, "missing_note_sources", None)
+        if resolve:
+            missing = await resolve(refs)
+            if missing:
+                await asyncio.to_thread(notes.detach, missing)
+        else:
+            # A remote provider may represent an outage as a missing row.
+            # Suppress the jump this time without destroying the saved link.
+            missing = {pair for pair in refs if await sessions.get_message_role(*pair) != "assistant"}
+        for row in data["entries"]:
+            if (row["session"], row["message"]) in missing:
+                row.update(sourceCourse="", session="", message="", start=0, prefix="", suffix="")
+    return data
+
+
+@router.post("/notes")
+async def save_study_note(note: StudyNote):
+    if note.message and not note.updated:
+        from deeptutor.services.session import get_session_store
+
+        if await get_session_store().get_message_role(note.session, note.message) != "assistant":
+            raise HTTPException(status_code=409, detail="原回复尚未保存或已移除。")
+    try:
+        return await asyncio.to_thread(StudyNotes(LearningStore()).save, note)
+    except NoteConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/notes/{note_id}")
+async def delete_study_note(note_id: uuid.UUID, updated: int):
+    try:
+        await asyncio.to_thread(StudyNotes(LearningStore()).remove, note_id, updated)
+    except NoteConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True}
 
 
 @router.get("/topics")
@@ -1534,13 +1585,17 @@ async def rename_progress(book_id: str, body: RenamePathRequest):
 
 
 @router.delete("/progress/{book_id}")
-async def delete_progress(book_id: str):
+async def delete_progress(book_id: str, delete_notes: bool = False, allow_archived: bool = False):
     _validate_book_id(book_id)
     store = LearningStore()
     if not await asyncio.to_thread(store.exists, book_id):
         raise HTTPException(status_code=404, detail="Progress not found")
-    async with _exclusive_path_mutation(book_id):
-        await asyncio.to_thread(store.delete, book_id)
+    async with _exclusive_path_mutation(
+        book_id, create_unbound_path=False, allow_archived_delete=allow_archived
+    ):
+        await asyncio.to_thread(
+            store.delete, book_id, delete_notes=delete_notes, allow_archived=allow_archived
+        )
     return {"status": "ok"}
 
 

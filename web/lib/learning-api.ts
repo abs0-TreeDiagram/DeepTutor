@@ -354,9 +354,12 @@ export async function fetchAllProgress(): Promise<ProgressListResult> {
   return res.json();
 }
 
-export async function deleteProgress(bookId: string) {
+export async function deleteProgress(bookId: string, deleteNotes = false, allowArchived = false) {
+  const params = new URLSearchParams();
+  if (deleteNotes) params.set("delete_notes", "true");
+  if (allowArchived) params.set("allow_archived", "true");
   const res = await apiFetch(
-    apiUrl(`/api/mastery-paths/progress/${encodeURIComponent(bookId)}`),
+    apiUrl(`/api/mastery-paths/progress/${encodeURIComponent(bookId)}${params.size ? "?" + params : ""}`),
     { method: "DELETE" },
   );
   if (!res.ok) throw new Error(`Failed to delete progress: ${res.status}`);

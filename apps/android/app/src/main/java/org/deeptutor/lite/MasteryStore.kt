@@ -3,7 +3,6 @@ package org.deeptutor.lite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -101,27 +100,45 @@ internal object MasteryJson {
 }
 
 internal class MasteryStore(private val directory: File) {
-    fun load(warn: (String) -> Unit): List<MasteryCourse> = directory.listFiles()
-        .orEmpty().filter { it.extension == "json" }
-        .mapNotNull { file ->
-            try {
-                MasteryJson.decode(file.readText()).also { require(file.nameWithoutExtension == it.id) }
-            } catch (_: Exception) {
-                warn("部分课程无法读取，已保留原文件。")
-                null
-            }
-        }.sortedByDescending { it.updated }
+    val notes = StudyNoteStore(File(directory, "notes"))
+
+    private fun finishDeletion(marker: File) {
+        val id = marker.nameWithoutExtension
+        require(id == UUID.fromString(id).toString())
+        notes.deleteCourse(id, marker.extension == "purge")
+        Files.delete(marker.toPath())
+    }
+
+    @Synchronized
+    fun delete(id: String, purge: Boolean): Boolean {
+        require(id == UUID.fromString(id).toString())
+        val marker = File(directory, id + if (purge) ".purge" else ".deleted")
+        Files.move(File(directory, "$id.json").toPath(), marker.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        // Once renamed, the course must disappear from the live list too.
+        // Otherwise reopening it could recreate its file before recovery.
+        return runCatching { finishDeletion(marker) }.isSuccess
+    }
+
+    @Synchronized
+    fun load(warn: (String) -> Unit): List<MasteryCourse> {
+        // A crash between the rename and the last note update is safe to replay.
+        directory.listFiles().orEmpty().filter { it.extension in setOf("purge", "deleted") }.forEach {
+            runCatching { finishDeletion(it) }.onFailure { warn("课程删除尚未完成，请检查存储空间后重启。") }
+        }
+        return directory.listFiles().orEmpty().filter { it.extension == "json" }
+            .mapNotNull { file ->
+                try {
+                    MasteryJson.decode(file.readText()).also { require(file.nameWithoutExtension == it.id) }
+                } catch (_: Exception) {
+                    warn("部分课程无法读取，已保留原文件。")
+                    null
+                }
+            }.sortedByDescending { it.updated }
+    }
 
     @Synchronized
     fun save(c: MasteryCourse) {
         require(c.id == UUID.fromString(c.id).toString())
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建课程目录。" }
-        val target = File(directory, c.id + ".json")
-        val stage = File(directory, c.id + ".tmp")
-        FileOutputStream(stage).use {
-            it.write(MasteryJson.encode(c).toByteArray())
-            it.fd.sync()
-        }
-        Files.move(stage.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        File(directory, c.id + ".json").saveJson(MasteryJson.encode(c))
     }
 }

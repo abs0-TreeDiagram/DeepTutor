@@ -109,6 +109,15 @@ internal fun Workspace(s: TutorServices) {
                                     Text(if(s.section == Section.Chat) "DeepTutor" else "精通之路",
                                         fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                     Spacer(Modifier.weight(1f))
+                                    if (s.section == Section.Mastery && !s.mastery.creating) {
+                                        val book = s.mastery.notebook
+                                        book.selection?.let { (_, select) ->
+                                            FilledTonalButton(onClick = select) { Text("标注选段") }
+                                        }
+                                        TextButton(onClick = { if (book.open) book.close() else book.show() }) {
+                                            Text(if (book.open) "收起笔记" else if (s.mastery.course == null) "全部笔记" else "笔记")
+                                        }
+                                    }
                                     if (s.page != null && s.pad) TextButton(onClick = { s.pad = false }) { Text("原页") }
                                     TextButton(onClick = { s.pad = !s.pad }) {
                                         Icon(Icons.Default.Edit,null,Modifier.size(18.dp))
@@ -215,7 +224,7 @@ private fun SettingsScreen(s: TutorServices) {
                     else { s.notify = on; s.settings.prefs.edit().putBoolean("notify",on).apply() }
                 })
             }
-            Hint("DeepTutor Lite  ·  0.2.0    课程与对话独立保存在平板上。")
+            Hint("DeepTutor Lite  ·  0.3.0    课程与对话独立保存在平板上。")
             Spacer(Modifier.height(30.dp))
         }
     }

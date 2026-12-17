@@ -34,6 +34,7 @@ import {
 import { LearnerProfileCard } from "@/components/space/learning/LearnerProfileCard";
 import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
+import { NotebookButton } from "@/components/space/learning/StudyNotebook";
 import { EditTopicRouteDialog } from "@/components/space/learning/EditTopicRouteDialog";
 import { EditTopicMaterialsDialog } from "@/components/space/learning/EditTopicMaterialsDialog";
 import { LearningBoard } from "@/components/space/learning/LearningBoard";
@@ -84,6 +85,7 @@ export default function MasteryTopicPage() {
   const [sessionsError, setSessionsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [deleteNotes, setDeleteNotes] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"reset" | "delete" | null>(
@@ -124,6 +126,7 @@ export default function MasteryTopicPage() {
     trigger: HTMLButtonElement,
   ) => {
     confirmTriggerRef.current = trigger;
+    setDeleteNotes(false);
     setConfirmAction(action);
   };
 
@@ -396,7 +399,7 @@ export default function MasteryTopicPage() {
   const handleDelete = async () => {
     setMutationBusy(true);
     try {
-      await deleteProgress(pathId);
+      await deleteProgress(pathId, deleteNotes, archived);
       router.replace(scopedUrl(MASTERY_HOME));
     } finally {
       setMutationBusy(false);
@@ -486,6 +489,13 @@ export default function MasteryTopicPage() {
             <ArrowLeft className="h-3.5 w-3.5" />
             {t("Learning topics")}
           </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <NotebookButton course={pathId} point={selectedId} />
+            {archived && <button type="button" className="dt-quiet-button text-sm"
+              onClick={event => openConfirmation("delete", event.currentTarget)}>
+              <Trash2 className="size-4" /> {t("Delete topic")}
+            </button>}
+          </div>
           {/* The goal's own actions go up to the page bar, top right. */}
           {!archived && (
             <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
@@ -919,12 +929,18 @@ export default function MasteryTopicPage() {
           onClose={() => setConfirmAction(null)}
         />
       )}
-      {!archived && confirmAction === "delete" && (
+      {confirmAction === "delete" && (
         <ConfirmDialog
           title={t("Permanently delete this topic?")}
-          description={t(
+          description={<>{t(
             "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.",
           )}
+            <label className="mt-3 flex items-center gap-2">
+              <input type="checkbox" checked={deleteNotes} disabled={mutationBusy}
+                onChange={event => setDeleteNotes(event.target.checked)} />
+              {t("studyNotes.purge")}
+            </label>
+          </>}
           confirmLabel={t("Delete permanently")}
           cancelLabel={t("Cancel")}
           destructive

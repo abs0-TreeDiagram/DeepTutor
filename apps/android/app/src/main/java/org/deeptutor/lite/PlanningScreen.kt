@@ -50,7 +50,8 @@ internal fun PlanningScreen(s: MasterySession, c: MasteryCourse, now: Long, wide
 @Composable
 private fun ColumnScope.PlanningContent(s: MasterySession, c: MasteryCourse, now: Long, wide: Boolean) {
     var seePlan by rememberSaveable(c.id) { mutableStateOf(c.points.isNotEmpty() && c.planning.isEmpty()) }
-    val showAccept = c.points.isNotEmpty() && (!c.confirmed || c.revision != null)
+    LaunchedEffect(s.notebook.focus) { if (s.notebook.focus?.planIndex() != null) seePlan = false }
+    val showAccept = !c.archived && c.points.isNotEmpty() && (!c.confirmed || c.revision != null)
     if (!wide) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(!seePlan, { seePlan = false }, { Text("与导师商议") })
@@ -94,8 +95,15 @@ private fun ColumnScope.PlanConversation(s: MasterySession, c: MasteryCourse, wi
     val empty = c.points.isEmpty()
     val opening = messages.isEmpty() && empty
     var previous by rememberSaveable(c.id) { mutableIntStateOf(-1) }
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty() && previous != messages.size) list.scrollToItem(messages.size)
+    val focus = s.notebook.focus
+    LaunchedEffect(messages.size, focus) {
+        val index = focus?.planIndex()
+        if (index != null && index in messages.indices) {
+            list.scrollToItem(index + 1)
+            previous = messages.size
+            kotlinx.coroutines.delay(2500)
+            if (s.notebook.focus == focus) s.notebook.focus = null
+        } else if (messages.isNotEmpty() && previous != messages.size) list.scrollToItem(messages.size)
         previous = messages.size
     }
     LazyColumn(
@@ -123,9 +131,9 @@ private fun ColumnScope.PlanConversation(s: MasterySession, c: MasteryCourse, wi
             else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("导师", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                RichText(message.text)
+                TutorReplyText(s, c, null, "plan-$i", message.text)
                 StudySources(s, message.sources)
-                if (i == messages.lastIndex && message.choices.isNotEmpty()) {
+                if (!c.archived && i == messages.lastIndex && message.choices.isNotEmpty()) {
                     message.choices.forEach { choice ->
                         OutlinedButton(enabled = !s.busy, onClick = {
                             s.planInput = listOf(s.planInput.trim(), choice).filter { it.isNotEmpty() }.joinToString("\n")
@@ -145,6 +153,7 @@ private fun ColumnScope.PlanConversation(s: MasterySession, c: MasteryCourse, wi
             }
         }
     }
+    if (c.archived) return
     if (empty) Row(Modifier.horizontalScroll(rememberScrollState())) {
         if (opening && !s.busy) TextButton(onClick = { s.discuss() }) { Text("请导师先了解需求") }
         TextButton(onClick = { s.discuss(direct = true) }, enabled = !s.busy) {

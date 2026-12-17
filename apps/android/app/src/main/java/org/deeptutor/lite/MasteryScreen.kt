@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,24 @@ internal fun studyDate(at: Long): String = DateTimeFormatter.ofPattern("M 月 d 
 
 @Composable
 fun MasteryScreen(services: TutorServices) {
+    val s = services.mastery
+    val book = s.notebook
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 860.dp
+        Row(Modifier.fillMaxSize()) {
+            if (!book.open || wide) Box(Modifier.weight(1f)) { MasteryContent(services) }
+            if (book.open) {
+                if (wide) VerticalDivider()
+                Box(if (wide) Modifier.width(392.dp) else Modifier.fillMaxWidth()) { NotebookPanel(s) }
+            }
+        }
+    }
+    if (book.open) BackHandler(!services.pad && services.page == null) { book.close() }
+    book.passage?.let { PassageDialog(book, it) }
+}
+
+@Composable
+private fun MasteryContent(services: TutorServices) {
     val session = services.mastery
     val course = session.course
     val point = session.point
@@ -88,7 +107,7 @@ fun MasteryScreen(services: TutorServices) {
             when {
                 session.creating -> NewCourse(session)
                 course == null -> CourseShelf(session, now)
-                !course.archived && (!course.confirmed || session.revising) -> key(course.id) {
+                !course.confirmed || session.revising -> key(course.id) {
                     PlanningScreen(session, course, now, maxWidth >= 740.dp)
                 }
                 point == null -> key(course.id) { Outline(session, course, now) }
@@ -151,6 +170,32 @@ internal fun MasteryConfirmation(
 
 @Composable
 private fun CourseShelf(s: MasterySession, now: Long) {
+    var deleting by remember { mutableStateOf<MasteryCourse?>(null) }
+    deleting?.let { c ->
+        var purge by remember(c.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除「${c.title}」？") },
+            text = {
+                Column {
+                    Text("大纲、对话、作答和复习记录将永久删除。知识库与长期记忆不受影响。")
+                    Row(Modifier.fillMaxWidth().toggleable(purge, role = Role.Checkbox) { purge = it }
+                        .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(purge, null)
+                        Text("同时删除本课程笔记与摘录", Modifier.padding(start = 10.dp))
+                    }
+                    if (!purge) Text("笔记和摘录会转入「独立笔记」，保留原课程与知识点名称。")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !s.busy && !s.notebook.busy, onClick = {
+                    deleting = null
+                    s.deleteCourse(c.id, purge)
+                }) { Text("永久删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }
+        )
+    }
     val courses = s.courses.filter { it.archived == s.archived }
     val due = courses.sumOf { it.due(now).size }
     LazyColumn(
@@ -202,6 +247,10 @@ private fun CourseShelf(s: MasterySession, now: Long) {
                             else -> "已通过 $completed / ${c.points.size}"
                         }
                         Text(state, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        IconButton(onClick = { deleting = c },
+                            enabled = !s.busy && !s.notebook.busy && s.notebook.draft == null) {
+                            Icon(Icons.Default.Delete, "删除课程 ${c.title}")
+                        }
                     }
                     if (c.confirmed) LinearProgressIndicator(
                         progress = { completed.toFloat() / c.points.size.coerceAtLeast(1) },

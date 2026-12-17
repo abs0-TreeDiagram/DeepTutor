@@ -2957,6 +2957,22 @@ class SQLiteSessionStore:
 
         return await self._run(read)
 
+    async def missing_note_sources(self, refs: set[tuple[str, str]]) -> set[tuple[str, str]]:
+        """Resolve all quote targets without materializing attachments or transcripts."""
+        def read():
+            with self._connect() as conn:
+                found = conn.execute(
+                    """SELECT m.session_id, CAST(m.id AS TEXT)
+                       FROM json_each(?) AS ref
+                       JOIN messages m ON m.id=json_extract(ref.value, '$[1]')
+                         AND m.session_id=json_extract(ref.value, '$[0]')
+                       JOIN sessions s ON s.id=m.session_id
+                       WHERE m.role='assistant' AND s.deleted_at IS NULL""",
+                    (json.dumps(list(refs)),),
+                )
+                return refs.difference((row[0], row[1]) for row in found)
+        return await self._run(read)
+
     def _get_message_role_sync(self, session_id: str, message_id: int | str) -> str | None:
         with self._connect() as conn:
             row = conn.execute(

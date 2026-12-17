@@ -197,7 +197,7 @@ function AssistantResponseImpl({
                   content={part.content}
                   variant="prose"
                   learningTextSize={16}
-                  className="text-[var(--foreground)]"
+                  className="dt-markable-reply text-[var(--foreground)]"
                 />
               ) : null,
             )}

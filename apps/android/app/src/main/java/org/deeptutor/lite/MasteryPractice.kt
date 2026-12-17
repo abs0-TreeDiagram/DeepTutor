@@ -32,8 +32,15 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
     // formulas render and later manual scrolling must never pin the learner.
     var lastShown by rememberSaveable(p.id) { mutableStateOf("") }
     val anchor = "${last?.id}/$latestGrade"
-    LaunchedEffect(anchor) {
-        if (last != null && anchor != lastShown) {
+    val focus = s.notebook.focus
+    LaunchedEffect(anchor, focus) {
+        val selected = p.lines.indexOfFirst { it.id == focus?.message }
+        if (selected >= 0) {
+            scroll.scrollToItem(selected + 1)
+            lastShown = anchor
+            kotlinx.coroutines.delay(2500)
+            if (s.notebook.focus == focus) s.notebook.focus = null
+        } else if (last != null && anchor != lastShown) {
             val index = p.lines.indexOfFirst { it.unanswered }.takeIf { it >= 0 && last.quiz != null }
                 ?: p.lines.lastIndex
             scroll.scrollToItem(index + 1)
@@ -75,7 +82,7 @@ internal fun StudyPanel(s: MasterySession, c: MasteryCourse, p: StudyPoint, now:
                     entry.simulated > 0 -> Text("已自主确认掌握。", color = MaterialTheme.colorScheme.primary)
                     entry.learner -> LearnerBubble(entry.text)
                     else -> Column {
-                        RichText(entry.text, Modifier.fillMaxWidth())
+                        TutorReplyText(s, c, p, entry.id, entry.text)
                         StudySources(s, entry.sources)
                     }
                 }
