@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+html, body { margin:0; padding:0; background:transparent; }
+body {
+  font: @size@px/1.72 sans-serif;
+  color:#172621;
+  --accent:#006b5f;
+  --border:#9cafa783;
+  --tinted:#748d8416;
+}
+body.dark { color:#e0ebe6; --accent:#89d5c6; --border:#a5bfb158; --tinted:#a0ceb817; }
+#doc { display:flow-root; overflow-wrap:anywhere; padding:1px 0; }
+#doc > :first-child, li > :first-child, blockquote > :first-child { margin-top:0; }
+#doc > :last-child, li > :last-child, blockquote > :last-child { margin-bottom:0; }
+p, ol, ul, blockquote, pre, .table-scroll { margin:.65em 0; }
+h1,h2,h3,h4,h5,h6 { margin:1.05em 0 .42em; font-weight:700; line-height:1.45; }
+h1 { font-size:1.40em; }
+h2 { font-size:1.26em; }
+h3 { font-size:1.12em; }
+h4,h5,h6 { font-size:1em; color:var(--accent); }
+ol, ul { padding-left:1.65em; }
+li { padding-left:.15em; margin:.32em 0; }
+li::marker { color:var(--accent); font-weight:600; }
+li > ul, li > ol { margin:.25em 0; }
+blockquote { border-left:3px solid var(--accent); background:var(--tinted); padding:.45em .9em; }
+hr { border:0; border-top:1px solid var(--border); margin:1.1em 0; }
+pre, code { font-family:monospace; font-size:.93em; border-radius:.35em; background:var(--tinted); }
+code { padding:.08em .26em; white-space:pre-wrap; }
+pre { padding:.8em; line-height:1.54; }
+pre code { font-size:1em; background:none; padding:0; white-space:pre; }
+.katex { font-size:1.07em; }
+.katex-display { margin:.72em 0; padding:.1em 0; }
+.katex-display, .table-scroll, pre { overflow-x:auto; overflow-y:hidden; max-width:100%; }
+.katex-display > .katex { min-width:max-content; }
+table { border-collapse:collapse; text-align:left; font-size:.95em; min-width:100%; }
+th,td { border:1px solid var(--border); padding:.45em .7em; min-width:4em; }
+th { background:var(--tinted); font-weight:600; }
+</style>
+<script defer src="katex.min.js"></script>
+<script defer src="marked.umd.js"></script>
+<script defer src="render.js"></script>
+</head><body class="@theme@"><div id="doc">@source@</div></body></html>

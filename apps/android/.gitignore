@@ -1,0 +1,15 @@
+/.gradle/
+/.idea/
+/.local-signing/
+/dist/
+/local.properties
+/.kotlin/
+**/build/
+*.jks
+*.keystore
+*.iml
+*.apk
+*.aab
+*.dtmem
+*.dtkb
+__pycache__/

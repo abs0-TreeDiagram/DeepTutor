@@ -1,0 +1,14 @@
+// Keep the desktop YAML as the source of truth. Only the selected strings ship in the app.
+def generator = file('mastery-prompts.cjs')
+def desktop = file('../../../deeptutor/capabilities/mastery/prompts/zh/mastery_loop.yaml')
+def fragments = file('../../../deeptutor/services/prompt/fragments/zh.yaml')
+def generated = layout.buildDirectory.dir('generated/source/mastery/main')
+def target = generated.get().file('org/deeptutor/lite/DesktopMastery.kt').asFile
+def generatePrompts = tasks.register('generateMasteryPrompts', Exec) {
+    inputs.files(generator, desktop, fragments, file('../../../web/node_modules/js-yaml/package.json'))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(target)
+    commandLine 'node', generator, desktop, fragments, target
+}
+android.sourceSets.main.java.srcDir(generated)
+tasks.named('preBuild').configure { dependsOn generatePrompts }
