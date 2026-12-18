@@ -2725,3 +2725,78 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     assert refused.success is False
     assert "already answered correctly" in refused.content
     assert store.load(path_id).pending_question is None
+
+
+def _bind_evidence(path_id, kp_id):
+    """Give one objective a single source page the verifier can check against."""
+    store = LearningStore()
+    progress = store.load(path_id)
+    progress.lesson_evidence[kp_id] = {"sources": [{"ref": {}, "text": "alpha is the first letter"}]}
+    store.save(progress)
+    return store
+
+
+@pytest.mark.asyncio
+async def test_an_unfound_quote_sends_the_tutor_to_recheck_the_fact(path_id, monkeypatch):
+    """The verifier already retried, so the tutor needs a narrower source check
+    rather than another blind attempt. The question stays unregistered."""
+    from deeptutor.learning import lesson_evidence, semantic_assessment
+
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    store = _bind_evidence(path_id, kp_id)
+    monkeypatch.setattr(lesson_evidence, "validate_evidence", lambda *args, **kwargs: None)
+
+    attempts = []
+
+    async def support(*args, **kwargs):
+        attempts.append(args[0])
+        return {
+            "supported": True,
+            "citations": [{"index": 0, "quote": "beta is the second letter"}],
+        }
+
+    monkeypatch.setattr(semantic_assessment, "_request", support)
+    result = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        knowledge_point_id=kp_id,
+        question="Name this.",
+        expected_answer="alpha",
+    )
+    assert result.success is False
+    assert result.content == (
+        "Question support quote is absent from the source. Verification requires a "
+        "verbatim quote. Call `mastery_prepare_lesson` with `focus` on the specific "
+        "fact or rule and retry."
+    )
+    # The automatic retry is unchanged: one correction round, then the refusal.
+    assert len(attempts) == 2
+    assert store.load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+async def test_an_unsupported_question_keeps_its_own_refusal(path_id, monkeypatch):
+    """Only a quote that cannot be found gets the recheck guidance."""
+    from deeptutor.learning import lesson_evidence, semantic_assessment
+
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    store = _bind_evidence(path_id, kp_id)
+    monkeypatch.setattr(lesson_evidence, "validate_evidence", lambda *args, **kwargs: None)
+
+    async def unsupported(*args, **kwargs):
+        return {"supported": False, "citations": []}
+
+    monkeypatch.setattr(semantic_assessment, "_request", unsupported)
+    result = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        knowledge_point_id=kp_id,
+        question="Name this.",
+        expected_answer="alpha",
+    )
+    assert result.success is False
+    assert "does not support this exact question" in result.content
+    assert "mastery_prepare_lesson" not in result.content
+    assert store.load(path_id).pending_question is None

@@ -1300,6 +1300,15 @@ def _without_annotations(
     return out
 
 
+# The verifier already retried once before raising this, so the tutor cannot fix
+# it by asking again: it needs a narrower source check for the exact fact.
+_SOURCE_QUOTE_MISMATCH_GUIDANCE = (
+    "Question support quote is absent from the source. Verification requires a "
+    "verbatim quote. Call `mastery_prepare_lesson` with `focus` on the specific "
+    "fact or rule and retry."
+)
+
+
 class MasteryQuizTool(_StudyTool):
     """Register an objective-type question; the engine holds the answer."""
 
@@ -1696,10 +1705,16 @@ class MasteryQuizTool(_StudyTool):
 
         if pending is not None:
             from deeptutor.learning.lesson_evidence import LessonUnavailable
-            from deeptutor.learning.semantic_assessment import AssessmentUnavailable, bind_questions
+            from deeptutor.learning.semantic_assessment import (
+                AssessmentUnavailable,
+                SourceQuoteMismatch,
+                bind_questions,
+            )
 
             try:
                 await bind_questions(service.store, progress, pending.questions or [pending])
+            except SourceQuoteMismatch:
+                return ToolResult(content=_SOURCE_QUOTE_MISMATCH_GUIDANCE, success=False)
             except (AssessmentUnavailable, LessonUnavailable) as exc:
                 return ToolResult(content=str(exc), success=False)
         try:
