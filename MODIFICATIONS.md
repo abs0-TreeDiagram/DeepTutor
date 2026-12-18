@@ -100,6 +100,27 @@
 
 在精通之路中，点发送后即可起草下一问。回看长回复时应用会复用同一宽度下已经测得的排版高度，并将纵向滑动交给对话列表处理。
 
+## 13. 出题引文核验失败时告诉导师如何补查
+
+- **文件**：`deeptutor/capabilities/mastery/tools.py`、`deeptutor/learning/tests/test_mastery_tools.py`
+- **症状**：核验模型自动重试一次后仍无法在指定资料中匹配引文，`mastery_quiz` 只返回报错，导师有时不知道下一步该做什么。
+- **改法**：把 `SourceQuoteMismatch` 从通用异常捕获中分离，单独返回定稿提示，指引导师用 `mastery_prepare_lesson` 的 `focus` 针对具体事实重新备课。核验规则与自动重试次数未变。
+- **验证**：新增 2 项测试，与 `test_assessment.py`、`test_semantic_evidence_scope.py` 共 150 项通过。
+
+## 14. 精通之路的行间公式不再吃掉滚轮
+
+- **文件**：`web/components/space/learning/mastery-theme.css`、`web/tests/e2e/mastery-transcript-rendering.audit.ts`
+- **症状**：鼠标停在分式等较高的行间公式上滚动时，公式内部先移动，对话不动。
+- **改法**：把公式上下各一半的外边距移入内部（`margin-block: 0.5em`、`padding-block: 0.5em`），并用 `overflow-y: hidden` 关闭竖向滚动，横向滚动保留。
+- **验证**：Edge 对照实测，悬停公式滚动 240 像素后对话位移由 0 变为 240，公式内竖向溢出由 4 像素变为 0，横向可滚动范围不变。新增的端到端测试待随前端重建后实跑。
+
+## 15. 精通之路的侧边对话跟随账号的回复语言
+
+- **文件**：`web/components/chat/home/SessionViewerPanel.tsx`、`web/tests/side-chat-anchor.spec.tsx`
+- **症状**：在精通之路页面打开侧边对话时，回复始终是英文。
+- **改法**：精通之路渲染侧边对话面板时不传会话对象，组件落入英文兜底，该值随后被写入会话偏好并决定整条会话的提示词。两处兜底改为读取账号当前的回复语言；重开已有线程时不再回退到会话偏好，因为后者记录的是上一轮的语言。后端已有语言兜底，未改动。
+- **验证**：新增 3 项测试；把修复临时改回原逻辑后新增测试失败，恢复后 8 项全部通过。
+
 ## 未迁移的旧补丁
 
 - **按已覆盖来源判分（#2366）**：上游 1.7.7 已实现且更完整，本仓库不再携带。
