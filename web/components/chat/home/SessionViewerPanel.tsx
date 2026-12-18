@@ -100,6 +100,7 @@ import { listSessionThreads, type SessionSummary } from "@/lib/session-api";
 import { subscribeSessionChanges } from "@/lib/session-events";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
 import { SHORTCUTS } from "@/lib/shortcuts";
+import { readStoredResponseLanguage } from "@/context/app-shell-storage";
 
 const PdfPreview = dynamic(
   () => import("@/components/chat/preview/previewers/PdfPreview"),
@@ -904,7 +905,7 @@ function SessionViewerPanelInner(
       putSideChatTab(
         sideChatKey(sessionId ?? null),
         responder,
-        conversation?.language ?? "en",
+        conversation?.language ?? readStoredResponseLanguage(),
         null,
         seedQuote,
         sourceMessageId ?? null,
@@ -951,7 +952,9 @@ function SessionViewerPanelInner(
       putSideChatTab(
         live ?? `thread:${thread.session_id}`,
         named(responderFromPreferences(prefs)),
-        conversation?.language ?? prefs.language ?? "en",
+        // ``preferences.language`` is the last turn's language, not a durable
+        // choice, so the current reply language governs a reopened thread.
+        conversation?.language ?? readStoredResponseLanguage(),
         thread.session_id,
         undefined,
         // "" is how a detached thread stores "no anchor"; the wire uses null.

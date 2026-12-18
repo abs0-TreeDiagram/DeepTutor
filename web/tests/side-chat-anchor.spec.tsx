@@ -15,6 +15,7 @@ import {
 import { initI18n } from "@/i18n/init";
 import { buildSessionActivity } from "@/lib/session-activity";
 import type { SessionSummary } from "@/lib/session-api";
+import { writeStoredResponseLanguage } from "@/context/app-shell-storage";
 
 vi.mock("@/components/tasks/TaskPanelSection", () => ({ default: () => null }));
 vi.mock("@/hooks/usePartnerRoster", () => ({
@@ -32,7 +33,11 @@ vi.mock("@/hooks/usePartnerGroups", () => ({
 // probe shows the anchor the tab would submit, without mounting the composer.
 vi.mock("@/components/quiz/FollowupChatComposer", () => ({
   default: ({ context }: { context: QuizFollowupTabContext }) => (
-    <div data-testid="side-chat-anchor" data-question-key={context.questionKey}>
+    <div
+      data-testid="side-chat-anchor"
+      data-question-key={context.questionKey}
+      data-language={context.language}
+    >
       {String(context.sideChat?.sourceMessageId ?? "none")}
     </div>
   ),
@@ -59,13 +64,16 @@ afterEach(() => {
 const conversation = { title: "Fork and exec", leafMessageId: 12, language: "en" };
 const ada = { kind: "partner" as const, id: "ada", name: "Ada" };
 
-function renderPanel(onController?: (controller: QuizFollowupController) => void) {
+function renderPanel(
+  onController?: (controller: QuizFollowupController) => void,
+  conversationProp: SessionViewerPanelProps["conversation"] = conversation,
+) {
   const ref = createRef<SessionViewerPanelHandle>();
   const props: SessionViewerPanelProps = {
     open: true,
     sessionId: "session-a",
     sessionKey: "session-a",
-    conversation,
+    conversation: conversationProp,
     activity: buildSessionActivity([]),
     onClose: () => {},
     onAutoOpen: () => {},
@@ -207,4 +215,32 @@ it("keeps an anchor the learner moved after the detached one", async () => {
   // the newest selection wins over the entry point that was removed.
   act(() => ref.current!.clearSideChatSource("thread-1", 7));
   expect(anchor()).toHaveTextContent("9");
+});
+
+it("speaks the account reply language when the page supplies no conversation", async () => {
+  writeStoredResponseLanguage("zh");
+  const ref = renderPanel(undefined, null);
+
+  act(() => ref.current!.openSideChatTab({ responder: ada, quote: "rc = fork()", sourceMessageId: 7 }));
+  expect(await screen.findByTestId("side-chat-anchor")).toHaveAttribute("data-language", "zh");
+});
+
+it("keeps the conversation's own language when the page supplies one", async () => {
+  writeStoredResponseLanguage("zh");
+  const ref = renderPanel();
+
+  act(() => ref.current!.openSideChatTab({ responder: ada, quote: "rc = fork()", sourceMessageId: 7 }));
+  expect(await screen.findByTestId("side-chat-anchor")).toHaveAttribute("data-language", "en");
+});
+
+it("reopens a thread in the current reply language, not the one it last ran in", async () => {
+  writeStoredResponseLanguage("zh");
+  const ref = renderPanel(undefined, null);
+
+  // The stored preference is the last turn's language, not a durable choice.
+  act(() => ref.current!.openSideChatThread({ ...threadRow(7), preferences: {
+    ...threadRow(7).preferences,
+    language: "en",
+  } }));
+  expect(await screen.findByTestId("side-chat-anchor")).toHaveAttribute("data-language", "zh");
 });
