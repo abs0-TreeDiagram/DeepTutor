@@ -4,6 +4,8 @@
 
 ## 0.4.1 修复回复频闪和 Markdown 排版失效
 
+**已知问题**　向上回看时偶尔会被拉回底部。目前不影响正常使用，原因未确认，按学习者要求搁置。详见[追踪文档第 6.5 节](MODIFICATION_PLAN.md#65-平板向上回看时偶尔被拉回底部)。
+
 在 0.4.0 上，`ReaderLifecycleTest` 复现了网页排版成功后立即被替换的现象，屏幕宽度保持不变时也会发生。另一项测试复现了首次测量返回空值、随后收到有效高度却仍停留在原文的现象。此前的高度测试没有检查网页实例和原文占位是否稳定。
 
 `RichText.kt` 参照 [AndroidX 对网页等原生控件的创建与更新约定](https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/viewinterop/AndroidView.android.kt)，在固定位置创建网页并加载一次内容，原文占位单独显示。分屏或字体加载引起的尺寸变化只需重新排版。首次有效测量即可展示网页，迟到的首次测量结果不能覆盖已更新的高度。保留本地 Markdown、KaTeX 和选段标注，不增加依赖，不迁移学习记录。
