@@ -140,3 +140,51 @@ test("a wide display formula in a historical reply scrolls to its last term on n
     return element.contains(hit);
   })).toBe(true);
 });
+
+const tallMessages = Array.from({ length: 12 }, (_, index) => {
+  const user = index % 2 === 0;
+  const tallEquation = index === 1
+    ? "$$\n\\frac{\\frac{a_1}{b_1}}{\\frac{c_1}{d_1}} = \\frac{a_1 d_1}{b_1 c_1}\n$$\n\n"
+    : "";
+  const filler = Array.from({ length: 12 }, (_, line) =>
+    `Line ${line} of the surrounding derivation.`,
+  ).join("\n\n");
+  return {
+    id: index + 1,
+    session_id: sessionId,
+    parent_message_id: index || null,
+    role: user ? "user" : "assistant",
+    capability: "mastery_path",
+    content: user ? `Question ${index / 2 + 1}` : `Derivation ${(index + 1) / 2}\n\n${tallEquation}${filler}`,
+    events: [],
+    attachments: [],
+    created_at: 1,
+  };
+});
+
+test("a tall display formula leaves the wheel to the transcript", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await openSession(page, tallMessages);
+
+  const transcript = page.locator("[data-chat-scroll-root]");
+  const formula = transcript.locator('[data-chat-message-id="2"] .katex-display');
+  await expect(formula).toBeInViewport();
+  await expect(formula).toHaveCSS("overflow-y", "hidden");
+
+  // The equation is drawn whole inside its own box, not clipped by the hidden axis.
+  await expect.poll(() => formula.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const inner = element.querySelector(".katex-html");
+    if (!inner) return false;
+    const bounds = inner.getBoundingClientRect();
+    return bounds.top >= box.top - 1 && bounds.bottom <= box.bottom + 1;
+  })).toBe(true);
+
+  const before = await transcript.evaluate((element) => element.scrollTop);
+  await formula.hover();
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => transcript.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(before);
+  await expect.poll(() => formula.evaluate((element) => element.scrollTop)).toBe(0);
+});
+

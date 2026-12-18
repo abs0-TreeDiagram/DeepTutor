@@ -35,9 +35,15 @@
 }
 
 /* Keep wide equations scrollable inside the reply's paint boundary. A
-   full-width minimum preserves KaTeX's centering for equations that fit. */
+   full-width minimum preserves KaTeX's centering for equations that fit.
+   The block axis never scrolls: an equation taller than its box would take
+   the wheel before the transcript moves. Half of KaTeX's outer margin moves
+   inside the box so tall fractions and scripts are not clipped by that. */
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display {
   overflow-x: auto;
+  overflow-y: hidden;
+  margin-block: 0.5em;
+  padding-block: 0.5em;
 }
 
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display > .katex {
