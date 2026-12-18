@@ -51,8 +51,8 @@ async function measure(page) {
     return {
       height: Number(document.title.substring(3)),
       excess: document.documentElement.scrollWidth - innerWidth,
-      tableOverflow: wrap.scrollWidth - wrap.clientWidth,
-      tableScroll: getComputedStyle(wrap).overflowX,
+      tableOverflow: wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+      tableScroll: wrap ? getComputedStyle(wrap).overflowX : null,
       body: getComputedStyle(document.body).color,
       accent: getComputedStyle(document.querySelector("blockquote")).borderLeftColor,
       heading: parseFloat(getComputedStyle(document.querySelector("h2")).fontSize),
@@ -154,6 +154,43 @@ async function check() {
         await page.screenshot({path:join(preview, "markdown.png")});
       }
     }
+    // Revisit the middle of a multi-screen answer after a small width change
+    // and a split-screen resize. Use the same block syntax as the tablet.
+    const block = String.raw`## 约束检查
+
+> 先核对**操作权限**，再检查数据是否满足约束。
+
+$$\text{输入}
+\rightarrow \text{校验}
+\rightarrow \text{结果}$$
+
+---
+
+### 结果
+
+- 接受
+- 拒绝`;
+    source = html(Array(12).fill(block).join("\n\n"), "light");
+    await page.setViewportSize(wide);
+    await page.goto(origin);
+    const long = await measure(page);
+    assert.ok(long.height > 3 * wide.height);
+    await page.evaluate(() => { window.firstHeading = document.querySelector("#doc h2"); });
+    for (const width of [799, 800, 420, 800]) {
+      await page.setViewportSize({width, height:wide.height});
+      await page.evaluate(() => {
+        const headings = document.querySelectorAll("#doc h2");
+        headings[6].scrollIntoView();
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      });
+      const state = await measure(page);
+      if (width === wide.width) assert.equal(state.height, long.height);
+      assert.equal(await page.evaluate(() => window.firstHeading === document.querySelector("#doc h2")), true);
+      assert.equal(await page.locator("h2, h3, strong, .katex-display").count(), 48);
+      assert.equal(await page.locator(".katex-error").count(), 0);
+      assert.ok(await page.locator("h2").nth(6).isVisible());
+    }
+    console.log("Long reply retained headings, emphasis and formulas after scrolling and resizing");
     source = html('</div><img src="https://blocked.invalid/a"><script>window.injected=true</script>\n' +
       '[链接](https://blocked.invalid/) ![插图](https://blocked.invalid/b)', "light");
     await page.goto(origin);

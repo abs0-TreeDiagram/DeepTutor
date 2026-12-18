@@ -73,6 +73,7 @@ internal object ReaderHeights : LinkedHashMap<ReaderSize, Int>(128, 0.75f, true)
 }
 
 internal class ReaderView(ctx: android.content.Context) : WebView(ctx) {
+    var onHeight: ((Int) -> Unit)? = null
     var painted: String? = null
     var select: ((JSONObject) -> Unit)? = null
     var onRange: ((JSONObject?) -> Unit)? = null
@@ -165,15 +166,102 @@ private fun ReaderText(text: String, modifier: Modifier, notes: List<StudyNote> 
         val size = remember(constraints.maxWidth, density, fontSize, text) {
             ReaderSize(constraints.maxWidth, density, fontSize, text.length, text.hashCode())
         }
-        key(size, html) {
+        // Width changes reflow the existing document. A new document needs a
+        // new view, but the loading placeholder must never move that view.
+        key(html) {
             val cached = remember { ReaderHeights[size] }
             var height by remember { mutableIntStateOf(cached ?: 45) }
             var ready by remember { mutableStateOf(false) }
-            fun measured(pixels: Int) {
-                if (pixels <= 0) return
-                height = (pixels + 3).coerceIn(22, 24000)
-                ReaderHeights[size] = height
+            val reportHeight: (Int) -> Unit = { pixels ->
+                if (pixels > 0) {
+                    height = pixels.coerceIn(19, 23997) + 3
+                    ReaderHeights[size] = height
+                    ready = true
+                }
             }
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(height.dp).alpha(if (ready) 1f else 0f)
+                    .bringIntoViewRequester(bring),
+                factory = { ctx ->
+                    ReaderView(ctx).also {
+                        it.onHeight = reportHeight
+                        it.select = select
+                    }.apply {
+                        setBackgroundColor(0)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            allowFileAccess = false; allowContentAccess = false
+                            // The client below always supplies a local response, even for unknown paths.
+                            // Let Chromium dispatch HTTPS-shaped asset loads to the interceptor.
+                            blockNetworkImage = true
+                            textZoom = 100
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                        }
+                        isVerticalScrollBarEnabled = false
+                        overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onReceivedTitle(view: WebView, title: String?) {
+                                if (view !is ReaderView || view.onHeight == null) return
+                                if (title?.startsWith("dt-selection-") == true) {
+                                    view.readSelection { view.onRange?.invoke(it) }
+                                    return
+                                }
+                                if (title?.startsWith("dt-") == true) {
+                                    title.removePrefix("dt-").toIntOrNull()?.let { view.onHeight?.invoke(it) }
+                                }
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView, url: String) {
+                                if (view !is ReaderView || view.onHeight == null) return
+                                if (view.select != null) {
+                                    view.evaluateJavascript("window.studySelectionEnabled = true", null)
+                                }
+                                // This one-shot measurement is only a fallback. A delayed
+                                // result must not replace a newer ResizeObserver height.
+                                if (ready) return
+                                view.evaluateJavascript("Math.ceil(document.getElementById('doc').getBoundingClientRect().height)") {
+                                    value -> if (!ready) value.toIntOrNull()?.let { view.onHeight?.invoke(it) }
+                                }
+                            }
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse {
+                                val address = req.url.toString()
+                                val file = address.removePrefix(ORIGIN)
+                                val mime = localMime(address)
+                                if (mime != null) {
+                                    runCatching { ctx.assets.open(file) }.getOrNull()?.let {
+                                        return WebResourceResponse(mime, if (mime.startsWith("font")) null else "utf-8",it)
+                                    }
+                                }
+                                return WebResourceResponse("text/plain","utf-8",ByteArrayInputStream(byteArrayOf()))
+                            }
+                        }
+                        loadDataWithBaseURL(ORIGIN, html, "text/html", "utf-8", null)
+                    }
+                },
+                onRelease = {
+                    it.onHeight = null
+                    it.select = null
+                    it.onRange = null
+                    it.destroy()
+                },
+                update = { web ->
+                    web.onHeight = reportHeight
+                    web.select = select
+                    web.onRange = onRange
+                    if (select != null && ready && web.painted != highlights) {
+                        web.painted = highlights
+                        web.evaluateJavascript(highlights) { result ->
+                            val top = result.toFloatOrNull() ?: return@evaluateJavascript
+                            if (focus != null && web.painted == highlights && web.onHeight != null) scope.launch {
+                                withFrameNanos { }
+                                bring.bringIntoView(Rect(0f, top * density, 1f, (top + 72f) * density))
+                            }
+                        }
+                    }
+                }
+            )
             if (!ready) {
                 val fallback = remember(text, notes) {
                     androidx.compose.ui.text.buildAnnotatedString {
@@ -190,81 +278,6 @@ private fun ReaderText(text: String, modifier: Modifier, notes: List<StudyNote> 
                 Text(fallback, if (cached != null) Modifier.height(height.dp) else Modifier,
                     style = MaterialTheme.typography.bodyLarge)
             }
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(height.dp).alpha(if (ready) 1f else 0f)
-                    .bringIntoViewRequester(bring),
-                factory = { ctx ->
-                    ReaderView(ctx).apply {
-                        setBackgroundColor(0)
-                        settings.apply {
-                            javaScriptEnabled = true
-                            allowFileAccess = false; allowContentAccess = false
-                            // The client below always supplies a local response, even for unknown paths.
-                            // Let Chromium dispatch HTTPS-shaped asset loads to the interceptor.
-                            blockNetworkImage = true
-                            textZoom = 100
-                            cacheMode = WebSettings.LOAD_NO_CACHE
-                        }
-                        isVerticalScrollBarEnabled = false
-                        overScrollMode = android.view.View.OVER_SCROLL_NEVER
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onReceivedTitle(view: WebView, title: String?) {
-                                if (title?.startsWith("dt-selection-") == true && view is ReaderView) {
-                                    view.readSelection { view.onRange?.invoke(it) }
-                                    return
-                                }
-                                if (title?.startsWith("dt-") == true) title.removePrefix("dt-").toIntOrNull()?.let(::measured)
-                            }
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView, url: String) {
-                                if (view is ReaderView && view.select != null) {
-                                    view.evaluateJavascript("window.studySelectionEnabled = true", null)
-                                }
-                                // Also measure the original text if a device cannot run the renderer.
-                                view.evaluateJavascript("Math.ceil(document.getElementById('doc').getBoundingClientRect().height)") {
-                                    value -> value.toIntOrNull()?.takeIf { it > 0 }?.let {
-                                        measured(it)
-                                        ready = true
-                                    }
-                                }
-                            }
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse {
-                                val address = req.url.toString()
-                                val file = address.removePrefix(ORIGIN)
-                                val mime = localMime(address)
-                                if (mime != null) {
-                                    runCatching { ctx.assets.open(file) }.getOrNull()?.let {
-                                        return WebResourceResponse(mime, if (mime.startsWith("font")) null else "utf-8",it)
-                                    }
-                                }
-                                return WebResourceResponse("text/plain","utf-8",ByteArrayInputStream(byteArrayOf()))
-                            }
-                        }
-                    }
-                },
-                onRelease = { it.select = null; it.onRange = null; it.destroy() },
-                update = { web ->
-                    web.select = select
-                    web.onRange = onRange
-                    if (web.tag != html) {
-                        ready = false
-                        web.tag = html
-                        web.painted = null
-                        web.loadDataWithBaseURL(ORIGIN,html,"text/html","utf-8",null)
-                    } else if (select != null && ready && web.painted != highlights) {
-                        web.painted = highlights
-                        web.evaluateJavascript(highlights) { result ->
-                            val top = result.toFloatOrNull() ?: return@evaluateJavascript
-                            if (focus != null) scope.launch {
-                                withFrameNanos { }
-                                bring.bringIntoView(Rect(0f, top * density, 1f, (top + 72f) * density))
-                            }
-                        }
-                    }
-                }
-            )
         }
     }
 }

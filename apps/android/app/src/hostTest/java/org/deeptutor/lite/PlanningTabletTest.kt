@@ -206,12 +206,21 @@ class PlanningTabletTest {
         assertTrue("row=$measured view=${initial.height} measured=${initial.measuredHeight} cache=$ReaderHeights", measured > 325)
         ui.runOnIdle { visible.value = false }
         ui.runOnIdle { visible.value = true }
-        ui.runOnIdle {
+        val second = ui.runOnIdle {
             assertNotSame(initial, reader())
             assertEquals(measured, rowHeight)
             width.value = 260
+            reader()
         }
-        ui.runOnIdle { assertTrue("narrow=$rowHeight wide=$measured", rowHeight < measured) }
+        ui.runOnIdle {
+            assertSame(second, reader())
+            second.webChromeClient!!.onReceivedTitle(second, "dt-455")
+        }
+        val narrow = ui.runOnIdle { rowHeight }
+        assertTrue("narrow=$narrow wide=$measured", narrow > measured)
+        ui.runOnIdle { visible.value = false }
+        ui.runOnIdle { width.value = 340; visible.value = true }
+        ui.runOnIdle { assertEquals(measured, rowHeight) }
     }
 
     @Test fun verticalGesturesBelongToTheListAndLongPressesStayWithTheReader() {

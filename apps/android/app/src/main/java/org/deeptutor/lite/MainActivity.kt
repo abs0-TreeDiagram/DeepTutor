@@ -249,7 +249,7 @@ private fun SettingsScreen(s: TutorServices) {
                     else { s.notify = on; s.settings.prefs.edit().putBoolean("notify",on).apply() }
                 })
             }
-            Hint("DeepTutor Lite  ·  0.4.0    课程与对话独立保存在平板上。")
+            Hint("DeepTutor Lite  ·  0.4.1    课程与对话独立保存在平板上。")
             Spacer(Modifier.height(30.dp))
         }
     }
