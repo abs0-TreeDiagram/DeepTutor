@@ -973,6 +973,9 @@ class AgenticLoopPipeline:
         bundles = []
         seen_providers: set[str] = set()
         for kb in self._selected_kbs(context):
+            if kb in (context.runtime.kb_document_scope or {}):
+                # PageIndex SDK bundles expose a library, not a file selection.
+                continue
             resource = resolve_kb(kb, require_write=False)
             base_dir = str(resource.base_dir)
             provider = resolve_bound_provider(base_dir, resource.name)
@@ -2110,7 +2113,10 @@ class AgenticLoopPipeline:
     ) -> str:
         # Only traditional RAG KBs are pre-seeded. PageIndex and capability-owned
         # KBs are read with their tools inside the reasoning loop.
-        kbs = self._coexisting_rag_kbs(context)
+        # This pre-pass calls rag directly, before tool argument binding. Let
+        # the tutor query selected documents through the scoped tool instead.
+        scope = context.runtime.kb_document_scope or {}
+        kbs = [kb for kb in self._coexisting_rag_kbs(context) if kb not in scope]
         query = (context.user_message or "").strip()
         if not kbs or not query:
             return ""
@@ -2511,18 +2517,22 @@ class AgenticLoopPipeline:
         if not kbs:
             return
         try:
-            self._kb_manifests = await asyncio.to_thread(self._collect_kb_manifests, kbs)
+            self._kb_manifests = await asyncio.to_thread(
+                self._collect_kb_manifests, kbs, context.runtime.kb_document_scope or {}
+            )
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning("Failed to build knowledge base manifests: %s", exc)
 
     @staticmethod
-    def _collect_kb_manifests(kbs: list[str]) -> list[KbManifest]:
+    def _collect_kb_manifests(
+        kbs: list[str], scope: dict[str, tuple[str, ...]]
+    ) -> list[KbManifest]:
         from deeptutor.multi_user.knowledge_access import resolve_kb_manifest
 
         manifests: list[KbManifest] = []
         for kb in kbs:
             try:
-                manifest = resolve_kb_manifest(kb)
+                manifest = resolve_kb_manifest(kb, document_keys=scope.get(kb))
             except Exception as exc:
                 logger.warning("Failed to read documents of knowledge base '%s': %s", kb, exc)
                 continue

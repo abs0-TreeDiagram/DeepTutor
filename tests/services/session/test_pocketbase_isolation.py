@@ -147,6 +147,32 @@ async def test_create_session_stamps_current_user(fake_pb) -> None:
     assert row.session_id == "s_alice"
 
 
+async def test_read_ranges_are_bound_to_the_owner_and_reply(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    marks = [{"start": 0, "end": 1, "quote": "A"}]
+    with as_user("alice"):
+        await store.create_session(session_id="one")
+        user = await store.add_message("one", "user", "Question")
+        reply = await store.add_message("one", "assistant", "Answer", parent_message_id=user)
+        assert not await store.set_read_ranges("one", str(user), marks)
+        assert await store.set_read_ranges("one", str(reply), marks)
+    with as_user("bob"):
+        assert await store.get_read_ranges("one") is None
+        assert not await store.set_read_ranges("one", str(reply), [])
+    with as_user("alice"):
+        assert await store.get_read_ranges("one") == {str(reply): marks}
+        rows = await store.get_messages_for_context("one", reply)
+        assert [r["id"] for r in rows] == [user, reply]
+        await store.add_message(
+            "one",
+            "assistant",
+            "Replacement",
+            parent_message_id=user,
+            replace_assistant_message_id=reply,
+        )
+        assert await store.get_read_ranges("one") == {}
+
+
 async def test_context_builder_accepts_pocketbase_message_ids(fake_pb) -> None:
     """The second turn must retain native string-ID history without coercion."""
     from types import SimpleNamespace

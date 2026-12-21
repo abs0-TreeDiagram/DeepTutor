@@ -1925,6 +1925,7 @@ class MasteryQuizTool(_StudyTool):
                     expected_answer=expected,
                     options={option["label"]: option["body"] for option in options},
                     attached_kbs=kwargs.get("_attached_kb_names"),
+                    document_scope=kwargs.get("_kb_document_scope"),
                     inspected_image_hashes=kwargs.get("_inspected_image_hashes", []),
                 )
                 from deeptutor.learning.visual_practice import account_for_recent_assistance

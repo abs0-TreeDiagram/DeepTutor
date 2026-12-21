@@ -44,6 +44,7 @@ import {
 import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import { buildStartTurnInput } from "@/features/chat/controllers/buildStartTurnInput";
 import { notifySessionsChanged } from "@/lib/session-events";
+import { pendingReadSave } from "@/lib/read-range-api";
 import {
   getSession,
   replaceSubmission,
@@ -3485,6 +3486,8 @@ export function ChatStateAdapterProvider({
         (trackNewSubmission || Boolean(options?.retrySubmissionId));
       const replacesSubmissionId = options?.replacesSubmissionId ?? replaySnapshot?.replacesSubmissionId;
       if (replacesSubmissionId && !(await supportsSubmissionReplacement())) return false;
+      const pendingReading = pendingReadSave(session.sessionId);
+      if (pendingReading) await pendingReading;
       if (generation !== runtimeGeneration.current) return false;
       const showSubmission = () => {
         if (options?.displayUserMessage !== false) {

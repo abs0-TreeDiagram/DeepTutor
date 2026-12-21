@@ -1,35 +1,38 @@
-"use client";
+'use client'
 
-import { useMemo, useState, type RefObject } from "react";
-import { useTranslation } from "react-i18next";
+import { useMemo, useState, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   Loader2,
   Sparkles,
   X,
-} from "lucide-react";
+} from 'lucide-react'
 
-import ModelSelector from "@/components/chat/home/ModelSelector";
-import type { LLMSelection } from "@/features/chat/model/protocol";
-import { useLLMOptions } from "@/hooks/useLLMOptions";
-import { useModalDialog } from "@/hooks/useModalDialog";
+import ModelSelector from '@/components/chat/home/ModelSelector'
+import type { LLMSelection } from '@/features/chat/model/protocol'
+import { useLLMOptions } from '@/hooks/useLLMOptions'
+import { useModalDialog } from '@/hooks/useModalDialog'
 import {
   catalogTranslate,
   hydrateTopicSource,
   toggleSourceSelection,
   useTopicSourceLibrary,
-} from "@/hooks/useTopicSourceLibrary";
+} from '@/hooks/useTopicSourceLibrary'
 import {
   createMasteryTopic,
   type CreateTopicInput,
   type MasteryTopic,
   type TopicSourceInput,
-} from "@/lib/learning-api";
+} from '@/lib/learning-api'
 
-import { GoalStep, SourcesStep } from "./TopicWizardSteps";
+import { GoalStep, SourcesStep } from './TopicWizardSteps'
+import { TutorialWorkshop } from './TutorialWorkshop'
+import type { TutorialProject } from '@/lib/mastery-tutorials'
 
 /**
  * Creating a mastery goal: state the goal, choose the materials, done.
@@ -50,82 +53,73 @@ export function CreateTopicWizard({
   onCreated,
   returnFocusRef,
 }: {
-  onClose: () => void;
-  onCreated: (
-    topic: MasteryTopic,
-    selection: LLMSelection | null,
-  ) => void;
-  returnFocusRef: RefObject<HTMLElement | null>;
+  onClose: () => void
+  onCreated: (topic: MasteryTopic, selection: LLMSelection | null) => void
+  returnFocusRef: RefObject<HTMLElement | null>
 }) {
-  const { t } = useTranslation();
-  const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
-  const [step, setStep] = useState(1);
-  const [goal, setGoal] = useState("");
-  const [emoji, setEmoji] = useState("🧭");
+  const { t, i18n } = useTranslation()
+  const tr = catalogTranslate(t, !!i18n?.language?.startsWith('zh'))
+  const [workshop, setWorkshop] = useState<'new' | 'history' | null>(null)
+  const sourceTr = useMemo(() => catalogTranslate(t, false), [t])
+  const [step, setStep] = useState(1)
+  const [goal, setGoal] = useState('')
+  const [emoji, setEmoji] = useState('🧭')
   const {
     library,
     loading: libraryLoading,
     candidates,
     childLists,
     loadChildren,
-  } = useTopicSourceLibrary(sourceTr);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [llm, setLlm] = useState<LLMSelection | null>(null);
-  const {
-    options,
-    activeDefault,
-    loading: llmLoading,
-    error: llmError,
-    refresh,
-  } = useLLMOptions();
-  const dialogRef = useModalDialog(onClose, busy, returnFocusRef);
+  } = useTopicSourceLibrary(sourceTr)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [llm, setLlm] = useState<LLMSelection | null>(null)
+  const { options, activeDefault, loading: llmLoading, error: llmError, refresh } = useLLMOptions()
+  const dialogRef = useModalDialog(onClose, busy, returnFocusRef)
 
   const toggleSource = (key: string) => {
-    setSelected((previous) => toggleSourceSelection(previous, key, candidates));
-  };
+    setSelected(previous => toggleSourceSelection(previous, key, candidates))
+  }
 
-  const create = async () => {
-    setBusy(true);
-    setError(null);
+  const create = async (tutorial?: TutorialProject) => {
+    setBusy(true)
+    setError(null)
     try {
-      const chosen = candidates.filter((candidate) =>
-        selected.has(candidate.key),
-      );
-      const hydrated = await Promise.all(chosen.map(hydrateTopicSource));
+      const chosen = candidates.filter(candidate => selected.has(candidate.key))
+      if (tutorial && (!tutorial.source || tutorial.status !== 'ready')) return
+      const hydrated = tutorial?.source
+        ? [tutorial.source]
+        : await Promise.all(chosen.map(hydrateTopicSource))
+      const learningGoal = tutorial?.goal ?? goal.trim()
       const sources: TopicSourceInput[] = [
         {
-          kind: "goal",
-          label: t("Learning goal"),
-          excerpt: goal.trim(),
+          kind: 'goal',
+          label: t('Learning goal'),
+          excerpt: learningGoal,
         },
         ...hydrated,
-      ];
+      ]
       const payload: CreateTopicInput = {
-        goal: goal.trim(),
-        emoji,
+        goal: learningGoal,
+        emoji: tutorial?.emoji ?? emoji,
         sources,
         // No outline yet: the first session designs it with the tutor.
         modules: [],
-      };
-      onCreated(await createMasteryTopic(payload), llm);
+      }
+      onCreated(await createMasteryTopic(payload), llm)
     } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : t("Creation failed. Please retry."),
-      );
+      setError(reason instanceof Error ? reason.message : t('Creation failed. Please retry.'))
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
-  };
+  }
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--overlay)] p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
+      onMouseDown={event => {
+        if (event.target === event.currentTarget && !busy) onClose()
       }}
     >
       <div
@@ -140,71 +134,80 @@ export function CreateTopicWizard({
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--primary)]">
               <Sparkles className="h-3.5 w-3.5" />
-              {t("New mastery goal")}
+              {t('New mastery goal')}
             </div>
             <h2
               id="create-topic-title"
               className="mt-1 text-xl font-semibold tracking-tight text-[var(--foreground)]"
             >
-              {step === 1 ? t("What do you want to master?") : t("Choose materials")}
+              {workshop
+                ? tr('Codex 完全教程', 'Codex tutorials')
+                : step === 1
+                  ? t('What do you want to master?')
+                  : t('Choose materials')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            aria-label={t("Close")}
+            aria-label={t('Close')}
             className="rounded-lg p-2 text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
         </header>
 
-        <div className="border-b border-[var(--border)] px-5 py-3 sm:px-7">
-          <ol
-            className="grid grid-cols-2 gap-2"
-            aria-label={t("Creation steps")}
-          >
-            {[t("Goal"), t("Materials")].map((label, index) => {
-              const number = index + 1;
-              const active = number === step;
-              const done = number < step;
-              return (
-                <li key={label} className="flex items-center gap-2">
-                  <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
-                      active || done
-                        ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                        : "bg-[var(--muted)] text-[var(--muted-foreground)]"
-                    }`}
-                  >
-                    {done ? <Check className="h-3 w-3" /> : number}
-                  </span>
-                  <span
-                    className={`hidden text-xs sm:inline ${
-                      active
-                        ? "font-medium text-[var(--foreground)]"
-                        : "text-[var(--muted-foreground)]"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+        {!workshop && (
+          <div className="border-b border-[var(--border)] px-5 py-3 sm:px-7">
+            <ol className="grid grid-cols-2 gap-2" aria-label={t('Creation steps')}>
+              {[t('Goal'), t('Materials')].map((label, index) => {
+                const number = index + 1
+                const active = number === step
+                const done = number < step
+                return (
+                  <li key={label} className="flex items-center gap-2">
+                    <span
+                      className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
+                        active || done
+                          ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                          : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+                      }`}
+                    >
+                      {done ? <Check className="h-3 w-3" /> : number}
+                    </span>
+                    <span
+                      className={`hidden text-xs sm:inline ${
+                        active
+                          ? 'font-medium text-[var(--foreground)]'
+                          : 'text-[var(--muted-foreground)]'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+        )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-7">
-          {step === 1 && (
-            <GoalStep
+        <div key={workshop || step} className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-7">
+          {workshop && (
+            <TutorialWorkshop
+              fresh={workshop === 'new'}
+              tr={tr}
               goal={goal}
               emoji={emoji}
-              onGoal={setGoal}
-              onEmoji={setEmoji}
+              busy={busy}
+              chosen={candidates.filter(candidate => selected.has(candidate.key))}
+              onUse={project => void create(project)}
             />
           )}
-          {step === 2 && (
+          {!workshop && step === 1 && (
+            <GoalStep goal={goal} emoji={emoji} onGoal={setGoal} onEmoji={setEmoji} />
+          )}
+          {!workshop && step === 2 && (
             <SourcesStep
               library={library}
               loading={libraryLoading}
@@ -215,6 +218,11 @@ export function CreateTopicWizard({
             />
           )}
           <fieldset disabled={busy} className="mt-5 border-0 p-0">
+            {workshop && (
+              <legend className="mb-1 text-xs text-[var(--muted-foreground)]">
+                {tr('建课后使用的导师模型', 'Tutor model after course creation')}
+              </legend>
+            )}
             <ModelSelector
               options={options}
               activeDefault={activeDefault}
@@ -239,21 +247,41 @@ export function CreateTopicWizard({
         <footer className="flex items-center justify-between border-t border-[var(--border)] px-5 py-4 sm:px-7">
           <button
             type="button"
-            onClick={() => setStep(1)}
-            disabled={step === 1 || busy}
+            onClick={() => {
+              setWorkshop(null)
+              setError(null)
+              if (!workshop) setStep(1)
+            }}
+            disabled={(!workshop && step === 1) || busy}
             className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:invisible"
           >
             <ArrowLeft className="h-4 w-4" />
-            {t("Back")}
+            {t('Back')}
           </button>
-          {step === 1 ? (
+          {!workshop && (
+            <button
+              type="button"
+              disabled={busy || (step === 2 && selected.size === 0)}
+              onClick={() => {
+                setError(null)
+                setWorkshop(step === 1 ? 'history' : 'new')
+              }}
+              className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[var(--primary)] hover:bg-[var(--accent)] disabled:opacity-45"
+            >
+              <BookOpen className="size-4 shrink-0" />
+              {step === 1
+                ? tr('教程任务', 'Tutorial projects')
+                : tr('由 Codex 编写完全教程', 'Write a tutorial with Codex')}
+            </button>
+          )}
+          {workshop ? null : step === 1 ? (
             <button
               type="button"
               onClick={() => setStep(2)}
               disabled={!goal.trim()}
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {t("Choose sources")}
+              {t('Choose sources')}
               <ArrowRight className="h-4 w-4" />
             </button>
           ) : (
@@ -268,11 +296,11 @@ export function CreateTopicWizard({
               ) : (
                 <Sparkles className="h-4 w-4" />
               )}
-              {busy ? t("Creating…") : t("Design the outline with the tutor")}
+              {busy ? t('Creating…') : t('Design the outline with the tutor')}
             </button>
           )}
         </footer>
       </div>
     </div>
-  );
+  )
 }

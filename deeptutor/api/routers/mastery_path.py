@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, StrictInt
 from pydantic import ValidationError as PydanticValidationError
 
+from deeptutor.api.routers import mastery_tutorials
 from deeptutor.learning import policy as learning_policy
 from deeptutor.learning import prompts as learning_prompts
 from deeptutor.learning.models import (
@@ -39,19 +40,20 @@ from deeptutor.learning.objective_relations import (
 )
 from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.learning.service import LearningService
-from deeptutor.learning.study_notes import NoteConflict, StudyNote, StudyNotes
 from deeptutor.learning.storage import (
     ArchivedTopicError,
     LearningConflictError,
     LearningStore,
     PathLeaseConflictError,
 )
+from deeptutor.learning.study_notes import NoteConflict, StudyNote, StudyNotes
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
 
 router = APIRouter()
+mastery_tutorials.register(router)
 ws_router = APIRouter()
 
 #: Signals that change what a topic screen shows without advancing the path's

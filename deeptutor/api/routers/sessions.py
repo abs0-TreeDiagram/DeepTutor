@@ -95,6 +95,38 @@ class BranchSelectionRequest(BaseModel):
     selected_branches: dict[str, int | str] = Field(default_factory=dict)
 
 
+class ReadRange(BaseModel):
+    """Half-open UTF-16 offsets in the rendered reply, with text anchors for reflow."""
+
+    start: int = Field(ge=0, le=10_000_000, strict=True)
+    end: int = Field(gt=0, le=10_000_000, strict=True)
+    quote: str = Field(min_length=1, max_length=120_000)
+    prefix: str = Field(default="", max_length=128)
+    suffix: str = Field(default="", max_length=128)
+
+
+class ReplyReadRanges(BaseModel):
+    ranges: list[ReadRange] = Field(max_length=64)
+
+    @field_validator("ranges")
+    @classmethod
+    def validate_ranges(cls, ranges: list[ReadRange]) -> list[ReadRange]:
+        if sum(len(item.quote) for item in ranges) > 120_000:
+            raise ValueError("Selected text is too long")
+        previous_end = 0
+        for item in ranges:
+            if not item.quote.strip() or not previous_end <= item.start < item.end:
+                raise ValueError("Expected ordered, non-empty, disjoint reading ranges")
+            if item.end - item.start != len(item.quote.encode("utf-16-le")) // 2:
+                raise ValueError("Range offsets do not match the selected text")
+            previous_end = item.end
+        return ranges
+
+
+class SessionReadRanges(BaseModel):
+    messages: dict[str, list[ReadRange]]
+
+
 class SessionOrganizationRequest(BaseModel):
     """User-controlled organization metadata stored with the conversation."""
 
@@ -521,6 +553,25 @@ async def list_session_threads(session_id: str):
         logger.warning("Little Tutor thread attribution failed", exc_info=True)
     threads.sort(key=lambda row: float(row.get("updated_at") or 0), reverse=True)
     return {"threads": _with_source_workspace(threads)}
+
+
+@router.get("/{session_id}/read-ranges", response_model=SessionReadRanges)
+async def session_read_ranges(session_id: str):
+    messages = await get_session_store().get_read_ranges(session_id)
+    if messages is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"messages": messages}
+
+
+@router.put("/{session_id}/messages/{message_id}/read-ranges", response_model=ReplyReadRanges)
+async def set_read_ranges(session_id: str, message_id: str, payload: ReplyReadRanges):
+    """Replace this reply's ranges. Sending an empty list restores unknown status."""
+    updated = await get_session_store().set_read_ranges(
+        session_id, message_id, [item.model_dump() for item in payload.ranges]
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Assistant message not found")
+    return payload
 
 
 @router.get("/{session_id}/messages/{message_id}/events")

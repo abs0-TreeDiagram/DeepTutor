@@ -1,5 +1,13 @@
 {
   "studyNotes.open": "笔记",
+  "readMarks.mark": "单击标记从开头读到此行，拖动可另选一段。也可用上下方向键选行，回车确认。",
+  "readMarks.start": "拖动或用上下方向键调整已读起点",
+  "readMarks.end": "拖动或用上下方向键调整已读终点",
+  "readMarks.remove": "移除这段已读标记",
+  "readMarks.saveError": "已读标记保存失败，请重试。",
+  "readMarks.retry": "重新加载已读标记",
+  "readMarks.clear": "原文已变化，点击清除这条回复的已读标记",
+  "readMarks.limit": "每条回复最多标记 64 段，共 12 万个字符。",
   "studyNotes.all": "全部笔记",
   "studyNotes.courseNotes": "课程笔记",
   "studyNotes.body": "笔记内容",

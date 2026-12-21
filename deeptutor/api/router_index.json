@@ -1,5 +1,5 @@
 {
-  "fingerprint": "5f8ffa73cb14c866ac544ef1df52ad689de2f006ec443b293ac6d78d6e1cb5f9",
+  "fingerprint": "d871364c748440723552871457e7e2c6e38ed464b45303ac40dd265d78573c5d",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1218,6 +1218,70 @@
     ],
     "deeptutor.api.routers.mastery_path:router": [
       {
+        "path": "/tutorials",
+        "name": "list_tutorials",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/tutorials",
+        "name": "new_tutorial",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/tutorials/{project_id}",
+        "name": "tutorial_action",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/tutorials/{project_id}/preview",
+        "name": "preview_tutorial",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/tutorials/{project_id}",
+        "name": "remove_tutorial",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/notes",
+        "name": "list_study_notes",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/notes",
+        "name": "save_study_note",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/notes/{note_id}",
+        "name": "delete_study_note",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
         "path": "/topics",
         "name": "list_topics",
         "kind": "http",
@@ -1263,6 +1327,14 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/status",
+        "name": "set_topic_status",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3247,6 +3319,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/read-ranges",
+        "name": "session_read_ranges",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/messages/{message_id}/read-ranges",
+        "name": "set_read_ranges",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

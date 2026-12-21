@@ -58,6 +58,7 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "extended_tools",
         "skills",
         "sidebar_tutor_context",
+        "reading_context",
         "reply_language",
     }
 )
@@ -190,6 +191,9 @@ class LoopPromptAssembler:
         # one selection to the next: a runtime snapshot (see RUNTIME_BLOCK_NAMES).
         if context.sidebar_context:
             blocks.append(PromptBlock("sidebar_tutor_context", context.sidebar_context))
+        reading = (context.metadata or {}).get("reading_context")
+        if isinstance(reading, str) and reading:
+            blocks.append(PromptBlock("reading_context", reading))
         learner_profile = str((context.metadata or {}).get("learner_profile_prompt") or "")
         if learner_profile:
             blocks.append(PromptBlock("learner_profile", learner_profile))

@@ -31,9 +31,19 @@ const messages = Array.from({ length: 52 }, (_, index) => {
 });
 
 async function openSession(page: Page, sessionMessages = messages) {
+  const readingMarks: Record<string, { quote: string }[]> = {};
+  await page.routeWebSocket("**/ws/**", () => {});
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
+    const save = pathname.match(/^\/api\/sessions\/render-session\/messages\/(\d+)\/read-ranges$/);
+    if (save && route.request().method() === "PUT") {
+      const { ranges } = route.request().postDataJSON();
+      readingMarks[save[1]] = ranges;
+      return route.fulfill({ json: { ranges } });
+    }
     const fixtures: Record<string, unknown> = {
+      "/api/mastery-paths/notes": { entries: [], catalog: [] },
+      [`/api/sessions/${sessionId}/read-ranges`]: { messages: readingMarks },
       "/api/auth/status": { enabled: false, authenticated: true, role: "admin", is_admin: true },
       "/api/modules": sourceModuleInventory,
       "/api/settings/ui": { language: "en" },
@@ -75,7 +85,52 @@ async function openSession(page: Page, sessionMessages = messages) {
   });
 
   await page.goto(`/learning/mastery/${pathId}/sessions/${sessionId}`);
+  return readingMarks;
 }
+
+test("the reading cursor follows the marked prose through resizing, reload and removal", async ({ page }) => {
+  const text = ["First $x^2$.", "Second line.", "Skipped.", "Fourth.", "Fifth."].join("\n\n");
+  const reading = await openSession(page, messages.slice(0, 4).map(m =>
+    m.id === 2 ? { ...m, content: text } : { ...m, content: "More." },
+  ));
+  const reply = page.locator('[data-chat-message-id="2"]');
+  const track = reply.locator("[data-read-track]");
+  const marks = reply.locator("[data-read-mark]");
+  const quotes = () => (reading["2"] ?? []).map(r => r.quote.replace(/\s+/g, " "));
+  await expect(reply.locator(".katex-mathml")).toHaveCount(1);
+  await expect(track).toBeVisible();
+  const center = async (line: number) => {
+    const box = (await track.boundingBox())!;
+    const paragraph = (await reply.locator(".dt-markable-reply p").nth(line).boundingBox())!;
+    return { x: box.x + box.width / 2, y: paragraph.y + paragraph.height / 2 };
+  };
+  const down = await center(1);
+  await page.mouse.click(down.x, down.y);
+  await expect.poll(quotes).toEqual(["First $x^2$. Second line."]);
+  const fourth = await center(3);
+  const fifth = await center(4);
+  await page.mouse.move(fifth.x, fifth.y);
+  await page.mouse.down();
+  await page.mouse.move(fourth.x, fourth.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(quotes).toEqual(["First $x^2$. Second line.", "Fourth. Fifth."]);
+  await page.reload();
+  await expect(marks).toHaveCount(2);
+  await page.setViewportSize({ width: 860, height: 880 });
+  const first = await center(0);
+  await page.mouse.move(first.x, first.y);
+  const end = marks.first().locator('[data-read-edge="end"]');
+  await end.hover();
+  await page.mouse.down();
+  await page.mouse.move(first.x, first.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(quotes).toEqual(["First $x^2$.", "Fourth. Fifth."]);
+  await marks.last().locator("[data-read-remove]").click();
+  await expect.poll(quotes).toEqual(["First $x^2$."]);
+  await marks.first().locator("[data-read-remove]").click();
+  await expect.poll(quotes).toEqual([]);
+  await expect(marks).toHaveCount(0);
+});
 
 test("a long learning transcript defers offscreen formulas without losing history or draft text", async ({ page }) => {
   await openSession(page);
@@ -168,6 +223,10 @@ test("a tall display formula leaves the wheel to the transcript", async ({ page 
 
   const transcript = page.locator("[data-chat-scroll-root]");
   const formula = transcript.locator('[data-chat-message-id="2"] .katex-display');
+  // Reopening a saved course lands on its latest turn. Revisit the historical
+  // equation before testing what receives a wheel event over its contents.
+  await expect(transcript.locator('[data-chat-message-id="12"]')).toBeAttached();
+  await formula.scrollIntoViewIfNeeded();
   await expect(formula).toBeInViewport();
   await expect(formula).toHaveCSS("overflow-y", "hidden");
 

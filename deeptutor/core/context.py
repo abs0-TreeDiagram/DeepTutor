@@ -77,6 +77,10 @@ class TurnRuntimeContext:
     answer_by: str | None = None
     min_loop_rounds: int = 0
     workspace: WorkspaceRuntimeContext | None = None
+    # None keeps normal attachment behavior. A course selection restricts
+    # retrieval to UnifiedContext.knowledge_bases and, where listed here, to
+    # exact paths relative to the corresponding KB's document root.
+    kb_document_scope: dict[str, tuple[str, ...]] | None = None
 
 
 @dataclass

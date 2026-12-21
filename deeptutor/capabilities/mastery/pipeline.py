@@ -438,20 +438,18 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         context.metadata[NATIVE_LOOP_FLAG] = True
         import asyncio
 
-        from deeptutor.learning.storage import LearningStore
+        from deeptutor.learning.topic_materials import topic_kb_selection
         from deeptutor.services.workspace.knowledge import (
             knowledge_base_ref_available,
             learning_source_access,
         )
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
-        topic = await asyncio.to_thread(LearningStore().get_topic, path_id) if path_id else None
-        candidates = [*context.knowledge_bases]
-        for source in topic.sources if topic else []:
-            if source.kind.value == "knowledge_base":
-                candidates.append(source.source_id)
-            elif source.kind.value == "file" and source.metadata.get("kb_name"):
-                candidates.append(str(source.metadata["kb_name"]))
+        selected, scope = await asyncio.to_thread(topic_kb_selection, path_id)
+        # A session's saved KB selection can contain an alias of the same
+        # library. Do not mount it as a second, unrestricted reference.
+        candidates = selected if scope is not None else [*context.knowledge_bases, *selected]
+        context.runtime.kb_document_scope = scope
         # A source row outlives the knowledge base it names, and so does a
         # study session left open across the deletion; only mount a reference
         # that still resolves, whichever side named it. Resolving config and

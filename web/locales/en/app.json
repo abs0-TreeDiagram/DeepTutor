@@ -1,5 +1,13 @@
 {
   "studyNotes.open": "Notes",
+  "readMarks.mark": "Click to mark as read up to this line, or drag to add a passage. Use the arrow keys and Enter to select a line.",
+  "readMarks.start": "Drag or use the arrow keys to adjust the start",
+  "readMarks.end": "Drag or use the arrow keys to adjust the end",
+  "readMarks.remove": "Remove this reading mark",
+  "readMarks.saveError": "Could not save reading marks. Please try again.",
+  "readMarks.retry": "Reload reading marks",
+  "readMarks.clear": "The reply changed. Click to clear its reading marks.",
+  "readMarks.limit": "Mark up to 64 passages and 120,000 characters per reply.",
   "studyNotes.all": "All notes",
   "studyNotes.courseNotes": "Course notes",
   "studyNotes.body": "Note body",

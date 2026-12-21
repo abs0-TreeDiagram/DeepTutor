@@ -2973,6 +2973,59 @@ class SQLiteSessionStore:
                 return refs.difference((row[0], row[1]) for row in found)
         return await self._run(read)
 
+    async def get_read_ranges(self, session_id: str) -> dict[str, list[dict[str, Any]]] | None:
+        def read():
+            with self._connect() as conn:
+                if not conn.execute(
+                    "SELECT 1 FROM sessions WHERE id = ? AND deleted_at IS NULL", (session_id,)
+                ).fetchone():
+                    return None
+                # Keep model replay data and event traces out of the response.
+                rows = conn.execute(
+                    """
+                    SELECT id, json_extract(metadata_json, '$.read_ranges') AS ranges
+                    FROM messages WHERE session_id = ? AND role = 'assistant'
+                      AND instr(metadata_json, '"read_ranges"') > 0 AND json_valid(metadata_json)
+                    """,
+                    (session_id,),
+                )
+                return {
+                    str(row["id"]): _json_loads(row["ranges"], [])
+                    for row in rows
+                    if row["ranges"]
+                }
+
+        return await self._run(read)
+
+    async def set_read_ranges(
+        self, session_id: str, message_id: str, ranges: list[dict[str, Any]]
+    ) -> bool:
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", message_id):
+            return False
+
+        def write():
+            with self._connect() as conn:
+                # One atomic patch. JSON null removes the key, and deleting or
+                # replacing the message also drops its marks without a cleanup job.
+                result = conn.execute(
+                    """
+                    UPDATE messages
+                    SET metadata_json = json_patch(COALESCE(NULLIF(metadata_json, ''), '{}'), ?)
+                    WHERE session_id = ? AND id = ? AND role = 'assistant'
+                      AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND deleted_at IS NULL)
+                    """,
+                    (
+                        _json_dumps({"read_ranges": ranges or None}),
+                        session_id,
+                        message_id,
+                        session_id,
+                    ),
+                )
+                conn.commit()
+                return result.rowcount > 0
+
+        return await self._run(write)
+
     def _get_message_role_sync(self, session_id: str, message_id: int | str) -> str | None:
         with self._connect() as conn:
             row = conn.execute(

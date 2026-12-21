@@ -16,6 +16,7 @@ import unicodedata
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.llm.utils import clean_thinking_tags
 from deeptutor.services.session.protocol import SessionStoreProtocol
+from deeptutor.services.session.read_ranges import read_excerpts, reading_context
 from deeptutor.services.session.workspace_preferences import (
     WORKSPACE_MODE_MASTERY,
     WORKSPACE_MODES,
@@ -1190,10 +1191,12 @@ def _extract_side_chat_context(
     return context
 
 
-def _side_chat_transcript(messages: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _side_chat_transcript(
+    messages: list[dict[str, Any]], *, reserved: int = 0
+) -> list[dict[str, str]]:
     """The parent conversation a side chat reads, bounded from the newest end."""
     kept: list[dict[str, str]] = []
-    spent = 0
+    spent = reserved
     for message in reversed(messages):
         role = str(message.get("role") or "").strip()
         content = str(message.get("content") or "").strip()
@@ -1207,6 +1210,14 @@ def _side_chat_transcript(messages: list[dict[str, Any]]) -> list[dict[str, str]
         spent += len(content)
     kept.reverse()
     return kept
+
+
+def _attach_side_chat_transcript(resolved: dict[str, Any], path: list[dict[str, Any]]) -> None:
+    # Reserve room for marks even beyond a long reply's 6,000-character cutoff.
+    excerpts = read_excerpts(path)
+    if excerpts:
+        resolved["read_excerpts"] = excerpts
+    resolved["conversation_messages"] = _side_chat_transcript(path, reserved=len(excerpts))
 
 
 async def _resolve_side_chat_context(
@@ -1226,7 +1237,7 @@ async def _resolve_side_chat_context(
         )
     except Exception:
         raise ValueError("Could not read the conversation this side chat is about") from None
-    resolved["conversation_messages"] = _side_chat_transcript(path)
+    _attach_side_chat_transcript(resolved, path)
     return resolved
 
 
@@ -1426,6 +1437,8 @@ def _format_side_chat_context(context: dict[str, Any], language: str = "en") -> 
             lines.append(labels["omitted"])
             continue
         lines.extend([f"{labels.get(role, role)}:", str(message.get("content") or ""), ""])
+    if context.get("read_excerpts"):
+        lines.append(reading_context(context["read_excerpts"], language))
     lines.extend(
         ["", f"来源会话：{parent_session_id}" if zh else f"Source session: {parent_session_id}"]
     )
@@ -1649,7 +1662,7 @@ async def _resolve_selection_tutor_context(
             )
         except Exception:
             raise ValueError("Could not read the conversation this side chat is about") from None
-        resolved["conversation_messages"] = _side_chat_transcript(path)
+        _attach_side_chat_transcript(resolved, path)
         quoted_message_id = resolved.get("quoted_message_id")
         if quoted_message_id is not None:
             quoted_message = next(

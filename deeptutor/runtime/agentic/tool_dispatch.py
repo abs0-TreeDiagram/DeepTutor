@@ -599,6 +599,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_end_turn_on_card",
         "_grade_recorded",
         "_inspected_image_hashes",
+        "_kb_document_scope",
         "_language",
         "_learner_message",
         "_mastery_path_id",

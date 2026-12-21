@@ -1,0 +1,122 @@
+.rail {
+  --read-color: color-mix(in srgb, var(--foreground) 19%, #289e95);
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 20px;
+  z-index: 2;
+  color: var(--read-color);
+  touch-action: none;
+  user-select: none;
+}
+
+/* Do not reserve a cursor for an answer consisting solely of tools or cards. */
+:global([data-chat-message-role]):not(:has(:global(.dt-markable-reply))) > .rail {
+  display: none;
+}
+
+.rail button {
+  position: absolute;
+  inset-inline: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  touch-action: none;
+}
+
+.track {
+  top: 0;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.track::after {
+  content: '';
+  height: 100%;
+  width: 1px;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.rail:hover .track::after,
+.rail:focus-within .track::after {
+  opacity: 0.35;
+}
+
+.mark {
+  position: absolute;
+  width: 100%;
+  pointer-events: none;
+}
+
+.mark::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(50% - 1.5px);
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.72;
+}
+
+.handle,
+.remove {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rail:is(:hover, :focus-within) :is(.handle, .remove) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.handle {
+  height: 12px;
+  cursor: ns-resize;
+}
+
+.handle::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px var(--background);
+}
+
+.handle[data-read-edge='start'] {
+  top: -7px;
+}
+
+.handle[data-read-edge='end'] {
+  bottom: -7px;
+}
+
+.remove {
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.remove svg {
+  border-radius: 50%;
+  background: var(--background);
+}
+
+.remove:hover svg {
+  color: var(--destructive);
+}
+
+.cursor {
+  position: absolute;
+  pointer-events: none;
+  right: 0;
+  width: 8px;
+  height: 2px;
+  background: currentColor;
+}
+
+.clear {
+  top: 1rem;
+  cursor: pointer;
+  color: var(--destructive);
+}

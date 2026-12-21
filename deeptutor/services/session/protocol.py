@@ -138,6 +138,14 @@ class TurnRepository(Protocol):
 
 @runtime_checkable
 class MessageRepository(Protocol):
+    async def get_read_ranges(
+        self, session_id: str
+    ) -> dict[str, list[dict[str, Any]]] | None: ...
+
+    async def set_read_ranges(
+        self, session_id: str, message_id: str, ranges: list[dict[str, Any]]
+    ) -> bool: ...
+
     async def usage_records(self, start_at: float, end_at: float) -> list[dict[str, Any]]: ...
 
     async def add_message(

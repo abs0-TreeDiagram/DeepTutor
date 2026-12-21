@@ -11,6 +11,17 @@
  */
 
 import type { SessionPreferences } from "@/lib/session-api";
+import { buildVisiblePath, type BranchMessage, type BranchSelections } from "@/lib/message-branches";
+
+/** Only persisted numeric ids can bound the current side-chat protocol. */
+export function visibleLeaf(messages: BranchMessage[], selected: BranchSelections) {
+  const path = buildVisiblePath(messages, selected).messages;
+  for (let index = path.length - 1; index >= 0; index--) {
+    const id = path[index].id;
+    if (typeof id === "number" && id > 0) return id;
+  }
+  return null;
+}
 
 export type SideChatResponder =
   | { kind: "dito" }

@@ -695,7 +695,7 @@ class TurnRequestPreparer:
             selection_tutor_context = {
                 key: value
                 for key, value in resolved_selection_context.items()
-                if key != "conversation_messages"
+                if key not in {"conversation_messages", "read_excerpts"}
             }
             payload["selection_tutor_context"] = selection_tutor_context
             parent_session_id = str(selection_tutor_context.get("parent_session_id") or "").strip()

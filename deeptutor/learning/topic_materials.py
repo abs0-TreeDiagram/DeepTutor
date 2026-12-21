@@ -428,6 +428,57 @@ def _clean_name(value: str) -> str:
     return " ".join(str(value or "").split())
 
 
+def _file_locator(source: Any) -> tuple[str, str]:
+    metadata = getattr(source, "metadata", None) or {}
+    kb = str(metadata.get("kb_name") or metadata.get("knowledge_base") or "").strip()
+    path = str(metadata.get("path") or source.source_id or "").strip().replace("\\", "/")
+    return kb, path
+
+
+def topic_kb_selection(path_id: str) -> tuple[list[str], dict[str, tuple[str, ...]] | None]:
+    """Resolve the course inventory once per turn, independently of PDF eligibility.
+
+    None preserves the usual attachments for topics without a file selection.
+    An empty mapping still enforces the course's KB list when a file was
+    removed or its locator is incomplete.
+    """
+    from deeptutor.learning.storage import LearningStore
+
+    topic = LearningStore().get_topic(path_id) if path_id else None
+    whole: set[str] = set()
+    selected: dict[str, list[str]] = {}
+    has_files = False
+    for source in topic.sources if topic else ():
+        if source.kind.value == "knowledge_base" and source.source_id and source.available:
+            whole.add(source.source_id)
+            selected.setdefault(source.source_id, [])
+        elif source.kind.value == "file":
+            has_files = True
+            kb, path = _file_locator(source)
+            if kb and path and source.available:
+                selected.setdefault(kb, []).append(path)
+    if not has_files:
+        return list(selected), None
+
+    # Only a managed raw directory can supply a wizard file. A replacement
+    # connection under the same name must not mount an entire external vault.
+    from deeptutor.knowledge.kb_types import supports_local_raw_files
+    from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
+    from deeptutor.services.workspace.knowledge import learning_source_access
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    with learning_source_access(selected):
+        for kb in selected.keys() - whole:
+            try:
+                if not supports_local_raw_files(resolve_kb_metadata(kb)):
+                    selected.pop(kb)
+            except (WorkspaceError, FileNotFoundError, ValueError):
+                selected.pop(kb)
+    return list(selected), {
+        kb: tuple(dict.fromkeys(paths)) for kb, paths in selected.items() if kb not in whole
+    }
+
+
 def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
     """Resolve a topic's persisted sources into readable / searchable rows.
 
@@ -486,7 +537,7 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
             # searched, not read. Saying which base and which document is the
             # point: before this row existed, hand-picking a file produced a
             # material the tutor was told it could never read.
-            kb_name = str((getattr(source, "metadata", None) or {}).get("kb_name") or "").strip()
+            kb_name, path = _file_locator(source)
             if kb_name and not knowledge_base_ref_available(kb_name):
                 result.materials.append(
                     TopicMaterial(
@@ -504,7 +555,7 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
                     sid="",
                     kind=kind,
                     name=label,
-                    note=f"search with rag ({where}); this goal uses only this document",
+                    note=f"search with rag ({where}, source_path={path!r})",
                 )
             )
             continue
@@ -618,4 +669,5 @@ __all__ = [
     "TopicMaterials",
     "build_topic_materials",
     "render_topic_manifest",
+    "topic_kb_selection",
 ]

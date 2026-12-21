@@ -121,6 +121,18 @@ class MasteryLoopCapability:
             return kwargs
         path_id = str(context.metadata.get("mastery_path_id") or "").strip()
         state = context.extension("mastery")
+        scope = context.runtime.kb_document_scope
+        if scope is not None and tool_name in {
+            "rag",
+            "kb_files",
+            "knowledge_frontier",
+            "mastery_quiz",
+        }:
+            kwargs = {
+                **kwargs,
+                "_attached_kb_names": list(context.knowledge_bases),
+                "_kb_document_scope": scope,
+            }
         if tool_name == "rag":
             from deeptutor.learning.service import LearningService
 
@@ -818,6 +830,12 @@ def _path_binder(context: UnifiedContext) -> Callable[[str], None]:
     """Return the callback that repoints ``context`` at another path."""
 
     def bind(path_id: str) -> None:
+        if path_id != context.metadata.get("mastery_path_id"):
+            # Tools and manifests are mounted once per turn. Never carry the
+            # former course's material permissions into a newly bound path.
+            context.knowledge_bases = []
+            context.runtime.kb_document_scope = {}
+            context.metadata["mastery_topic_source_index"] = {}
         context.metadata["mastery_path_id"] = path_id
 
     return bind

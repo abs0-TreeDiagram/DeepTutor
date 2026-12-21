@@ -2,6 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
+import { ReadRail } from "./ReadRail";
+import { useReadRanges } from "./useReadRanges";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
   memo,
@@ -329,6 +331,7 @@ const ProcessBody = memo(
   }) {
     return (
       <div
+        data-read-process=""
         className="flex flex-col gap-3"
         // The padding is the content edge — where prose starts and where a
         // row's text is pulled back to. Wide enough to hold the dots.
@@ -1863,6 +1866,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
+  readRanges = false,
   readOnly = false,
   isStreaming,
   sessionId,
@@ -1898,6 +1902,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDetachThread,
 }: {
   messages: ChatMessageItem[];
+  /** Explicit reading marks are private to the main chat and learning transcript. */
+  readRanges?: boolean;
   /** Keep the transcript and its grades visible without actions that change the conversation. */
   readOnly?: boolean;
   isStreaming: boolean;
@@ -2173,6 +2179,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { rate: voiceRate, setRate: setVoiceRate } = useVoicePlaybackRate(
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
+  const reading = useReadRanges(readRanges ? sessionId : null);
 
   return (
     <>
@@ -2309,14 +2316,26 @@ export const ChatMessageList = memo(function ChatMessageList({
         const showDelete = deletableTurnUserId != null;
 
         const costSummary = msgDone ? messageUsage(msg.events) : null;
+        const markable = reading.key && msgDone && sourceReply === msg &&
+          isPersistedMessageId(msg.id) && (reading.marks || reading.retry);
 
         return (
           <div
             key={`${msg.role}-${i}`}
-            className="w-full"
+            className={markable ? "relative w-full" : "w-full"}
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}
           >
+            {markable && (
+              <ReadRail
+                key={JSON.stringify([reading.key, msg.id])}
+                id={String(msg.id)}
+                ranges={reading.marks?.[String(msg.id)]}
+                commit={reading.commit}
+                retry={reading.retry}
+                readOnly={readOnly}
+              />
+            )}
             <InlineFileCardProvider
               attachments={msg.attachments ?? []}
               events={msg.events}

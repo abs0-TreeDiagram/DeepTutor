@@ -271,6 +271,24 @@ def test_unchanged_turn_data_appends_no_snapshot(turn_data: dict[str, Any]) -> N
     assert _snapshots(second[len(first) :]) == {}
 
 
+def test_reading_marks_update_and_retract_without_changing_system(turn_data) -> None:
+    history = None
+    systems = []
+    for reading in ("First page", "Last page", ""):
+        context = UnifiedContext(
+            session_id="s",
+            user_message="continue",
+            metadata={"reading_context": reading},
+            runtime=TurnRuntimeContext(model_history=history),
+        )
+        messages = _pipeline()._build_loop_messages(context=context, enabled_tools=[])
+        systems.append(messages[0]["content"])
+        changed = _snapshots(messages[1 + len(history or []) :])
+        assert (reading or "earlier values no longer apply") in changed["reading_context"][0]
+        history = messages[1:] + [{"role": "assistant", "content": "OK"}]
+    assert len(set(systems)) == 1
+
+
 def test_native_tool_calling_sends_no_tool_manifest(turn_data: dict[str, Any]) -> None:
     _ = turn_data
     pipeline = _pipeline()

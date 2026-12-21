@@ -1,0 +1,227 @@
+"""Reading ranges remain attached to one answer even as the visible branch changes."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+import httpx
+import pytest
+
+from deeptutor.api.routers import sessions
+from deeptutor.capabilities.mastery.memory import MasteryContextBuilder
+from deeptutor.core.stream import StreamEvent, StreamEventType
+from deeptutor.services.session._turn_runtime_shared import (
+    _format_side_chat_context,
+    _resolve_side_chat_context,
+)
+from deeptutor.services.session.context_builder import ContextBuilder
+from deeptutor.services.session.read_ranges import read_excerpts
+from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+from deeptutor.services.session.turn_runtime import TurnRuntimeManager
+
+
+def _range(text, start=0):
+    return {"start": start, "end": start + len(text), "quote": text, "prefix": "", "suffix": ""}
+
+
+@pytest.mark.asyncio
+async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(tmp_path, monkeypatch):
+    path = tmp_path / "history.db"
+    store = SQLiteSessionStore(path)
+    app = FastAPI()
+    app.include_router(sessions.router, prefix="/api/sessions")
+    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
+    await store.create_session(session_id="one")
+    await store.create_session(session_id="other")
+    user = await store.add_message("one", "user", "What is E?")
+    reply = await store.add_message("one", "assistant", "First\n\nSecond", metadata={"x": 42})
+    before = await store.get_session("one")
+    ranges = [_range("First"), _range("Second", 7)]
+    url = f"/one/messages/{reply}/read-ranges"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test/api/sessions/"
+    ) as api:
+        assert (await api.get("/one/read-ranges")).json() == {"messages": {}}
+        assert (await api.get("/missing/read-ranges")).status_code == 404
+        for target in [f"/one/messages/{user}/read-ranges", f"/other/messages/{reply}/read-ranges"]:
+            assert (await api.put(target, json={"ranges": ranges})).status_code == 404
+        for invalid in [
+            [_range(" ")],
+            [_range("xyz"), _range("y", 1)],
+            [_range("x", -1)],
+            [_range("A" * 120_001)],
+            [_range("x", i) for i in range(65)],
+            [_range("📚")],  # Two UTF-16 units, unlike Python's len.
+        ]:
+            assert (await api.put(url, json={"ranges": invalid})).status_code == 422
+        assert (await api.put(url, json={"ranges": ranges})).json() == {"ranges": ranges}
+        store = SQLiteSessionStore(path)
+        assert (await api.get("/one/read-ranges")).json() == {"messages": {str(reply): ranges}}
+        assert (await api.get("/other/read-ranges")).json() == {"messages": {}}
+        assert "read_ranges" not in (await api.get("/one")).text
+        assert await store.get_session("one") == before
+        assert (await api.put(url, json={"ranges": []})).status_code == 200
+        assert (await api.get("/one/read-ranges")).json() == {"messages": {}}
+        row = (await store.get_messages_for_context("one"))[-1]
+        assert row["metadata"] == {"x": 42}
+        assert row["content"] == "First\n\nSecond"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("builder_class", [ContextBuilder, MasteryContextBuilder])
+async def test_read_ranges_respect_ancestry_and_survive_context_compaction(tmp_path, builder_class):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    await store.create_session(session_id="one")
+    user = await store.add_message("one", "user", "What is E?")
+    first = await store.add_message("one", "assistant", "First, second, last.")
+    sibling = await store.add_message("one", "assistant", "Revised.", parent_message_id=user)
+    builder = builder_class(store)
+
+    async def build(leaf):
+        return await builder.build(
+            session_id="one",
+            llm_config=SimpleNamespace(max_tokens=4096, model="test", context_window=32768),
+            language="zh",
+            leaf_message_id=leaf,
+        )
+
+    assert not (await build(first)).reading_context
+    ranges = [_range("First"), _range("last.", 15)]
+    assert await store.set_read_ranges("one", str(first), ranges)
+    assert not (await build(sibling)).reading_context
+    assert not (await build(user)).reading_context
+    result = await build(first)
+    assert result.conversation_history[-1]["content"] == "First, second, last."
+    assert json.loads(result.reading_context.splitlines()[-1])["read"] == ["First", "last."]
+    assert "阅读情况未知" in result.reading_context
+    assert "不据此评分" in result.reading_context
+    await store.update_summary("one", "Stored summary", first)
+    assert (await build(first)).reading_context == result.reading_context
+    assert await store.set_read_ranges("one", str(first), [])
+    assert not (await build(first)).reading_context
+    assert (await store.get_session("one"))["compressed_summary"] == "Stored summary"
+
+
+@pytest.mark.asyncio
+async def test_side_chat_refreshes_marks_beyond_transcript_limit(tmp_path):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    await store.create_session(session_id="one")
+    user = await store.add_message("one", "user", "Original")
+    first = await store.add_message("one", "assistant", "A" * 8_000 + "尾段")
+    sibling = await store.add_message("one", "assistant", "Revised", parent_message_id=user)
+    await store.set_read_ranges("one", str(first), [_range("尾段", 8000)])
+    ctx = {"parent_session_id": "one", "source_message_id": first}
+    side = await _resolve_side_chat_context(store, ctx)
+    assert "尾段" not in side["conversation_messages"][-1]["content"]
+    assert "尾段" in _format_side_chat_context(side, language="zh")
+    assert "never affect grades" in _format_side_chat_context(side, language="en")
+    other = await _resolve_side_chat_context(store, {**ctx, "source_message_id": sibling})
+    assert "尾段" not in _format_side_chat_context(other)
+    await store.set_read_ranges("one", str(first), [])
+    assert "尾段" not in _format_side_chat_context(await _resolve_side_chat_context(store, ctx))
+    assert len(await store.get_messages("one")) == 3
+
+
+@pytest.mark.asyncio
+async def test_replacement_and_purge_drop_marks(tmp_path):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    await store.create_session(session_id="one")
+    user = await store.add_message("one", "user", "Question")
+    reply = await store.add_message("one", "assistant", "A")
+    assert await store.set_read_ranges("one", str(reply), [_range("A")])
+    new = await store.add_message(
+        "one", "assistant", "B", parent_message_id=user, replace_assistant_message_id=reply
+    )
+    assert await store.get_read_ranges("one") == {}
+    assert not await store.set_read_ranges("one", str(reply), [_range("A")])
+    assert await store.set_read_ranges("one", str(new), [_range("B")])
+    assert await store.soft_delete_session("one")
+    assert await store.get_read_ranges("one") is None
+    assert not await store.set_read_ranges("one", str(new), [])
+    assert await store.restore_session("one")
+    assert await store.get_read_ranges("one") == {str(new): [_range("B")]}
+    assert await store.delete_session("one")
+    await store.create_session(session_id="one")
+    assert await store.get_read_ranges("one") == {}
+
+
+def test_snapshot_is_bounded_and_preserves_both_ends_of_long_selections():
+    rows = [
+        {
+            "role": "assistant",
+            "content": f"Answer {i}",
+            "metadata": {"read_ranges": [_range("开始" + "x" * 80_000 + "读到这里")]},
+        }
+        for i in range(30)
+    ]
+    excerpt = read_excerpts(rows)
+    assert len(excerpt) <= 4800
+    assert "Answer 29" in excerpt
+    assert "开始" in excerpt and "读到这里" in excerpt
+
+
+@pytest.mark.asyncio
+async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
+    tmp_path, monkeypatch
+):
+    store = SQLiteSessionStore(tmp_path / "runtime.db")
+    runtime = TurnRuntimeManager(store)
+    seen = []
+
+    class Tutor:
+        async def handle(self, context):
+            seen.append(context)
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="OK")
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    async def noop(*args, **kwargs):
+        pass
+
+    config = SimpleNamespace(model="test", binding="openai", context_window=32768, max_tokens=4096)
+    monkeypatch.setattr(
+        "deeptutor.services.model_selection.runtime.activate_llm_selection", lambda _: (config, None)
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", Tutor)
+    monkeypatch.setattr(runtime, "_maybe_generate_session_title", noop)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=noop),
+    )
+    await store.create_session(session_id="main")
+    await store.add_message("main", "user", "Question")
+    reply = await store.add_message("main", "assistant", "Intro. Derivation.")
+    await store.set_read_ranges("main", str(reply), [_range("Intro.")])
+    for sid, options in [
+        ("main", {"parent_message_id": reply}),
+        (
+            None,
+            {"selection_tutor_context": {"parent_session_id": "main", "source_message_id": reply}},
+        ),
+    ]:
+        _, turn = await runtime.start_turn(
+            {
+                "type": "start_turn",
+                "content": "Why?",
+                "session_id": sid,
+                "capability": "chat",
+                "tools": [],
+                "knowledge_bases": [],
+                "attachments": [],
+                "language": "en",
+                **options,
+            }
+        )
+        async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+            pass
+    assert len(seen) == 2
+    assert '"read": ["Intro."]' in seen[0].metadata["reading_context"]
+    assert '"read": ["Intro."]' in seen[1].sidebar_context
+    assert seen[1].metadata["reading_context"] == ""
+    assert [row["content"] for row in await store.get_messages("main")] == [
+        "Question",
+        "Intro. Derivation.",
+        "Why?",
+        "OK",
+    ]

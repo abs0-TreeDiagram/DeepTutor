@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import math
+from pathlib import Path
 from typing import Any
 
 from deeptutor.core.tool_protocol import (
@@ -163,7 +164,9 @@ async def _semantic_tool_result(
     ]
     model_message = None
     if visual_sources and vision_supported:
-        model_message = await asyncio.to_thread(_rag_visual_model_message, kb_name, visual_sources)
+        model_message = await asyncio.to_thread(
+            _rag_visual_model_message, kb_name, visual_sources, result.get("source_scope")
+        )
         if model_message is None:
             content += "\nRetrieved source visuals were unavailable for pixel inspection."
     elif visual_sources:
@@ -180,14 +183,8 @@ async def _semantic_tool_result(
     )
 
 
-def _document_keys_of(value: Any) -> set[str]:
-    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
-    normalized = str(value or "").replace("\\", "/").strip("/")
-    return {normalized} if normalized else set()
-
-
-def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
-    """Document keys one retrieved source entry claims, or ``None`` if it names none.
+def _scoped_source_identity(entry: dict[str, Any], raw: Path) -> str:
+    """Identify a retrieved source by its exact relative path under raw/.
 
     Pipelines disagree on how a provenance row names its document —
     ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
@@ -199,28 +196,39 @@ def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
     never matches a bare basename request — or a different folder path.
     Rows that name no document at all (query metadata) stay neutral.
     """
-    keys: set[str] = set()
-    for field in ("document_key", "source"):
-        keys |= _document_keys_of(entry.get(field))
-    if not keys:
-        keys = _document_keys_of(entry.get("file_name"))
-    return keys or None
+    key = (
+        entry.get("document_key")
+        or entry.get("source_path")
+        or entry.get("source")
+        or entry.get("file_name")
+        or ""
+    )
+    path = str(key).replace("\\", "/")
+    # Plain-text nodes often record only an absolute file_path.
+    if Path(path).is_absolute():
+        try:
+            return Path(path).relative_to(raw).as_posix()
+        except ValueError:
+            return path
+    return path
 
 
 def _split_scoped_sources(
-    entries: list[Any] | None, source_path: str
+    entries: list[Any] | None, paths: list[str], raw: Path
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition retrieved rows into (matching, foreign) for one source scope."""
-    wanted = _document_keys_of(source_path)
+    """Partition retrieved rows without trying to extract a safe answer from a mixed result."""
+    wanted = set(paths)
     matching: list[dict[str, Any]] = []
     foreign: list[dict[str, Any]] = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        identity = _scoped_source_identity(entry)
-        if identity is None:
+        identity = _scoped_source_identity(entry, raw)
+        if not identity and not any(
+            entry.get(key) for key in ("content", "evidence_text", "visual_asset_id")
+        ):
             continue
-        (matching if identity & wanted else foreign).append(entry)
+        (matching if identity in wanted else foreign).append(entry)
     return matching, foreign
 
 
@@ -428,12 +436,19 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         selectors = _normalize_rag_selectors(kwargs)
         if isinstance(selectors, str):
             return _rag_selector_error(selectors)
+        allowed = kwargs.get("_kb_document_scope", {}).get(kb_name)
+        if allowed is not None:
+            requested = str(selectors.get("source_path") or "").replace("\\", "/")
+            if not allowed or (requested and requested not in allowed):
+                return _rag_selector_error("Choose a course document listed by kb_files.")
+            selectors["source_path"] = requested or None
         visual_requested = any(
             selectors.get(key) is not None and selectors.get(key) != ""
             for key in ("asset_id", "figure", "page", "region")
         ) or bool(figure_labels(query))
         if (
-            any(selectors.get(key) is not None and selectors.get(key) != "" for key in exact_keys)
+            allowed is not None
+            or any(selectors.get(key) is not None and selectors.get(key) != "" for key in exact_keys)
             or visual_requested
         ):
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
@@ -445,7 +460,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     content=f"Knowledge base '{kb_name}' is not accessible.", success=False
                 )
             if (
-                selectors.get("source_path")
+                (selectors.get("source_path") or allowed)
                 and not visual_requested
                 and page_reference(query) is None
             ):
@@ -454,6 +469,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     kb_name=kb_name,
                     kb_dir=resolve_kb_dir(resource.base_dir, resource.name),
                     selectors=selectors,
+                    allowed=allowed,
                     event_sink=event_sink,
                     vision_supported=vision_supported,
                 )
@@ -464,6 +480,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     kb_name,
                     query=query,
                     **{key: selectors[key] for key in exact_keys if selectors.get(key) is not None},
+                    **({"document_keys": allowed} if allowed is not None else {}),
                 )
             except (OSError, ValueError, TypeError) as exc:
                 return ToolResult(content=f"Source visual inspection failed: {exc}", success=False)
@@ -517,6 +534,8 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "kb_name",
                 "event_sink",
                 "_vision_supported",
+                "_attached_kb_names",
+                "_kb_document_scope",
                 "presentation",
                 "_mastery_source_context",
                 "_present_mastery_sources",
@@ -540,12 +559,13 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         *,
         query: str,
         kb_name: str,
-        kb_dir: Any,
+        kb_dir: Path,
         selectors: dict[str, Any],
+        allowed: tuple[str, ...] | None,
         event_sink: Any,
         vision_supported: bool,
     ) -> ToolResult:
-        """Semantic retrieval restricted to one source document (#2374).
+        """Semantic retrieval restricted to selected source documents (#2374).
 
         Source scope and evidence modality are separate axes: an ordinary text
         query with only ``source_path`` runs on the text path, restricted to
@@ -557,18 +577,22 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         from deeptutor.services.rag.visual_assets import _sha256_file
         from deeptutor.tools.rag_tool import rag_search
 
-        source_path = str(selectors["source_path"])
+        requested = str(selectors.get("source_path") or "").replace("\\", "/")
+        paths = [requested] if requested else list(allowed or ())
+        source_path: str | list[str] = paths[0] if len(paths) == 1 else paths
+        expected_hash = str(selectors.get("source_hash") or "")
+        if expected_hash and len(paths) != 1:
+            return _rag_selector_error("Specify the exact source_path for this source hash.")
         try:
-            source = await asyncio.to_thread(source_file, kb_dir, source_path)
+            sources = await asyncio.to_thread(lambda: [source_file(kb_dir, key) for key in paths])
         except (OSError, ValueError) as exc:
             return ToolResult(
                 content=str(exc) or "Source is unavailable; select an existing document.",
                 success=False,
                 metadata={"error_type": "source_unavailable", "source_scope": source_path},
             )
-        expected_hash = str(selectors.get("source_hash") or "")
         if expected_hash:
-            digest = await asyncio.to_thread(_sha256_file, source)
+            digest = await asyncio.to_thread(_sha256_file, sources[0])
             if digest != expected_hash:
                 return ToolResult(
                     content=(
@@ -582,22 +606,24 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             query=query,
             kb_name=kb_name,
             event_sink=event_sink,
-            document_keys=[source_path],
+            document_keys=paths,
         )
         if result.get("error_type") or result.get("needs_reindex"):
+            if allowed is not None:
+                # Never forward partial passages or diagnostic excerpts on an
+                # unverified search, even if a provider returns them on error.
+                result = {k: result[k] for k in ("error_type", "needs_reindex") if k in result}
             return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
-        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        matching, foreign = _split_scoped_sources(result.get("sources"), paths, kb_dir / "raw")
         if foreign:
             provider = str(result.get("provider") or "").strip() or "rag"
             return ToolResult(
                 content=(
                     f"The {provider} backend did not restrict retrieval to "
-                    f"'{source_path}', so no scoped answer was returned; passages "
-                    "from other documents were withheld. Scope the query by "
-                    "rephrasing it around content you know is in that document, "
-                    "or run an unscoped semantic search without source_path."
+                    f"{source_path!r}. Passages from other documents were withheld. "
+                    "Check kb_files and retry with the exact source_path."
                 ),
                 success=False,
                 metadata={
@@ -609,10 +635,9 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         if not matching:
             return ToolResult(
                 content=(
-                    f"No content from '{source_path}' matched this query; the scope "
-                    "was enforced and no other document was searched. Rephrase the "
-                    "query around that document's content, or check with kb_files "
-                    "that the document is indexed in this knowledge base."
+                    f"No content from {source_path!r} matched this query and no other "
+                    "document was searched. Rephrase the query or check the selected "
+                    "files with kb_files."
                 ),
                 success=False,
                 metadata={"error_type": "source_scope_no_match", "source_scope": source_path},
@@ -624,7 +649,9 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         )
 
 
-def _rag_visual_model_message(kb_name: str, sources: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _rag_visual_model_message(
+    kb_name: str, sources: list[dict[str, Any]], scope: str | list[str] | None
+) -> dict[str, Any] | None:
     """Hydrate retrieved source pixels only after resolving this user's KB scope."""
     import base64
 
@@ -637,6 +664,7 @@ def _rag_visual_model_message(kb_name: str, sources: list[dict[str, Any]]) -> di
     if resource is None:
         return None
     store = VisualAssetStore(resolve_kb_dir(resource.base_dir, resource.name))
+    allowed = [scope] if isinstance(scope, str) else scope
     parts: list[dict[str, Any]] = []
     seen: set[str] = set()
     for source in sources:
@@ -650,6 +678,8 @@ def _rag_visual_model_message(kb_name: str, sources: list[dict[str, Any]]) -> di
                 if loaded is None:
                     continue
                 record, data = loaded
+                if allowed is not None and record.get("source_path") not in allowed:
+                    continue
                 if source_state(store.kb_dir, record) in {"changed", "missing"}:
                     continue
         except OSError:
@@ -731,12 +761,14 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         _require_attached_kb(kb_name, kwargs)
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
+        allowed = kwargs.get("_kb_document_scope", {}).get(kb_name)
 
         manifest = await asyncio.to_thread(
             resolve_kb_manifest,
             kb_name,
             limit=_kb_files_limit(kwargs.get("limit")),
             pattern=pattern,
+            **({"document_keys": allowed} if allowed is not None else {}),
         )
         if manifest is None:
             raise ValueError(f"Knowledge base '{kb_name}' is not accessible.")
@@ -826,6 +858,11 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
         _require_attached_kb(kb_name, kwargs)
 
+        if kb_name in kwargs.get("_kb_document_scope", {}):
+            return ToolResult(
+                content="Research discovery requires a whole library. Use rag for course documents.",
+                success=False,
+            )
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
             raise ValueError(f"Knowledge base '{kb_name}' is not accessible.")

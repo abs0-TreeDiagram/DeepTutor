@@ -1494,7 +1494,17 @@ function SessionViewerPanelInner(
         ) : activeTab?.kind === "side-chat" ? (
           <QuizFollowupTabBody
             key={activeTab.context.questionKey}
-            context={activeTab.context}
+            // An open tab can outlive a branch switch or a new reply. Refresh
+            // the reading boundary without changing the quoted passage.
+            context={
+              conversation && activeTab.context.sideChat?.parentSessionId === sessionId &&
+              activeTab.context.sideChat.leafMessageId !== conversation.leafMessageId
+                ? {
+                    ...activeTab.context,
+                    sideChat: { ...activeTab.context.sideChat, leafMessageId: conversation.leafMessageId },
+                  }
+                : activeTab.context
+            }
             resourceCatalog={resourceCatalog}
             agents={agents}
             onResponderChange={(responder) =>

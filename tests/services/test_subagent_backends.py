@@ -607,6 +607,18 @@ async def test_codex_item_updated_streams_cumulative_answer() -> None:
 
 
 @pytest.mark.asyncio
+async def test_codex_recovers_after_reconnect_only_when_turn_completes() -> None:
+    events = [
+        {"type": "error", "message": "Reconnecting... 2/5 (request timed out)"},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "Done"}},
+    ]
+    incomplete, _ = await _drive(CodexBackend(), events)
+    assert not incomplete.success
+    complete, _ = await _drive(CodexBackend(), [*events, {"type": "turn.completed"}])
+    assert complete.success and not complete.error
+
+
+@pytest.mark.asyncio
 async def test_codex_turn_failed_marks_error() -> None:
     backend = CodexBackend()
     result, emitted = await _drive(backend, [{"type": "turn.failed", "message": "boom"}])

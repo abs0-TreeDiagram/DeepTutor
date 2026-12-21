@@ -1097,6 +1097,11 @@ class TurnExecutor:
                     "conversation_context_text": conversation_context_text,
                     "history_token_count": history_result.token_count,
                     "history_budget": history_result.budget,
+                    "reading_context": (
+                        ""
+                        if branch_parent_explicit and branch_parent_id is None
+                        else getattr(history_result, "reading_context", "")
+                    ),
                     "reply_language_fixed": bool(payload.get("_reply_language_fixed")),
                     "turn_id": turn_id,
                     "question_followup_context": followup_question_context or {},
@@ -1173,6 +1178,26 @@ class TurnExecutor:
                     },
                 },
             )
+
+            if workspace_mode == WORKSPACE_MODE_MASTERY and capability_name != "mastery_path":
+                # Alternate actions can inherit whole KBs from a previous turn.
+                # Only loop actions can enforce the course's document filter.
+                from deeptutor.learning.topic_materials import topic_kb_selection
+
+                selected, scope = await asyncio.to_thread(
+                    topic_kb_selection, context.metadata["mastery_path_id"]
+                )
+                if scope is not None:
+                    context.runtime.kb_document_scope = scope
+                    loop_action = is_chat_capability or capability_name in {
+                        "ask_questions",
+                        "deep_solve",
+                    }
+                    context.knowledge_bases = [
+                        kb
+                        for kb in context.knowledge_bases
+                        if kb in selected and (loop_action or kb not in scope)
+                    ]
 
             pending_done_event: StreamEvent | None = None
             async for event in self.turn_engine.execute(context):

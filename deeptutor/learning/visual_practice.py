@@ -95,6 +95,7 @@ def prepare_visual(
     expected_answer: str,
     options: dict[str, str],
     attached_kbs: list[str] | None = None,
+    document_scope: dict[str, tuple[str, ...]] | None = None,
     inspected_image_hashes: list[str] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     hints_used = visual_hint_count(request.get("hints_used"))
@@ -130,6 +131,8 @@ def prepare_visual(
             for key in ("asset_id", "source_path", "page", "region", "source_hash", "figure")
             if ref.get(key) is not None
         }
+        if document_scope and kb_name in document_scope:
+            selectors["document_keys"] = document_scope[kb_name]
         evidence = retrieve_visual(
             resolve_kb_dir(resource.base_dir, resource.name), kb_name, **selectors
         )

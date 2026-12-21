@@ -53,6 +53,7 @@ import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
 import { consumePendingPrompt } from "@/lib/pending-prompt";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
+import { visibleLeaf } from "@/lib/side-chat";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import {
   masterySessionRoute,
@@ -256,6 +257,11 @@ export function MasteryStudy({
   const [viewerOpen, setViewerOpen] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const sessionActivity = buildSessionActivity(state.messages);
+  const viewerConversation = useMemo(() => {
+    if (!state.sessionId || !topic || sessionLoading) return null;
+    const id = visibleLeaf(state.messages, state.selectedBranches);
+    return id ? { title: topic.name, leafMessageId: id, language: state.language } : null;
+  }, [topic, sessionLoading, state.language, state.messages, state.sessionId, state.selectedBranches]);
   /* ── Transcript scrolling ────────────────────────────────────────────
      Was a bare `scrollIntoView` keyed on message count — no notion of the
      user having scrolled away, so it yanked the view back to the bottom
@@ -917,6 +923,7 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
+                      readRanges
                       key={archived ? "history" : "study"}
                       readOnly={archived}
                       messages={state.messages}
@@ -1052,6 +1059,7 @@ export function MasteryStudy({
         ref={viewerPanelRef}
         open={viewerOpen}
         sessionId={state.sessionId}
+        conversation={viewerConversation}
         activity={sessionActivity}
         onClose={() => setViewerOpen(false)}
         onAutoOpen={() => setViewerOpen(true)}

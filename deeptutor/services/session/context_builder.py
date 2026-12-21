@@ -36,6 +36,7 @@ from .model_history import (
 )
 from .protocol import SessionStoreProtocol
 from .provider_response_state import normalize_provider_response_state
+from .read_ranges import read_excerpts, reading_context
 from .token_encoding import get_local_encoding
 
 logger = logging.getLogger(__name__)
@@ -332,6 +333,7 @@ class ContextBuildResult:
     model_history: list[dict[str, Any]] | None = None
     previous_model_turn: dict[str, Any] | None = None
     history_sources: dict[str, str] = field(default_factory=dict)
+    reading_context: str = ""
 
 
 class _ContextSummaryAgent(BaseAgent):
@@ -733,6 +735,9 @@ class ContextBuilder:
         if session is None:
             return ContextBuildResult([], "", "", [], 0, self._history_budget(llm_config))
 
+        # Independent of the rolling summary: changes to an old mark take effect
+        # immediately, without summarizing again or altering the stored dialogue.
+        reading = reading_context(read_excerpts(messages), language)
         budget = self._history_budget(llm_config)
         summary_budget = self._summary_budget(budget, llm_config)
         recent_budget = self._recent_budget(budget)
@@ -768,7 +773,7 @@ class ContextBuilder:
             if not compatibility_reason(llm_config):
                 from .native_history import build_native_history
 
-                return await build_native_history(
+                native = await build_native_history(
                     self,
                     session_id=session_id,
                     llm_config=llm_config,
@@ -779,6 +784,8 @@ class ContextBuilder:
                     route=route,
                     on_event=on_event,
                 )
+                native.reading_context = reading
+                return native
         current_history = self._build_history(stored_summary, unsummarized)
         current_tokens = self._model_tokens(unsummarized, stored_summary, route)
         previous_model_turn = next(
@@ -795,6 +802,7 @@ class ContextBuilder:
                 budget=budget,
                 model_history=replay_history(unsummarized, stored_summary, route),
                 previous_model_turn=previous_model_turn,
+                reading_context=reading,
             )
 
         older_unsummarized, recent_messages = self._select_recent_messages(
@@ -941,6 +949,7 @@ class ContextBuilder:
             budget=budget,
             model_history=replay,
             previous_model_turn=previous_model_turn,
+            reading_context=reading,
         )
 
 

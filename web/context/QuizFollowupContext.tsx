@@ -29,6 +29,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { updateNotebookEntry } from "@/lib/notebook-api";
 import { notifySessionsChanged } from "@/lib/session-events";
+import { pendingReadSave } from "@/lib/read-range-api";
 import { shouldAppendEventContent } from "@/lib/stream";
 import { hasPendingAskUser } from "@/lib/ask-user-state";
 import {
@@ -445,6 +446,13 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
     ): Promise<boolean> {
       const attempt = options.attempt ?? 0;
       const runner = ensureRunner(key);
+      if (message.type === "start_turn") {
+        const parent = message.selection_tutor_context?.parent_session_id;
+        const pending = typeof parent === "string" && pendingReadSave(parent);
+        if (pending) return pending.then(() =>
+          runnersRef.current.get(key) === runner && send(key, message, options),
+        );
+      }
       if (!runner.client.connected) {
         if (attempt >= SUBMIT_CONNECT_RETRY_LIMIT) {
           updateThread(key, (prev) => ({

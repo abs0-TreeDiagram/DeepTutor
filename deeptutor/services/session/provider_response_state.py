@@ -18,7 +18,7 @@ MAX_THINKING_BLOCK_BYTES = 256 * 1024
 _ALLOWED_RESPONSE_OUTPUT_TYPES = frozenset(
     {"reasoning", "message", "function_call", "web_search_call", "web_search"}
 )
-_PRIVATE_MESSAGE_METADATA_KEYS = frozenset({"provider_response_state", "model_turn"})
+_PRIVATE_MESSAGE_METADATA_KEYS = frozenset({"provider_response_state", "model_turn", "read_ranges"})
 
 
 def _normalized_output_items(value: Any) -> list[dict[str, Any]]:
@@ -116,7 +116,7 @@ def normalize_provider_response_state(value: Any) -> dict[str, Any] | None:
 
 
 def redact_private_message_metadata(messages: list[dict[str, Any]]) -> None:
-    """Remove provider-only replay state before messages cross a public boundary."""
+    """Keep private replay state and separately fetched reading marks out of transcripts."""
     for message in messages:
         metadata = message.get("metadata")
         if not isinstance(metadata, dict):

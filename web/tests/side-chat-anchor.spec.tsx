@@ -16,6 +16,7 @@ import { initI18n } from "@/i18n/init";
 import { buildSessionActivity } from "@/lib/session-activity";
 import type { SessionSummary } from "@/lib/session-api";
 import { writeStoredResponseLanguage } from "@/context/app-shell-storage";
+import { visibleLeaf } from "@/lib/side-chat";
 
 vi.mock("@/components/tasks/TaskPanelSection", () => ({ default: () => null }));
 vi.mock("@/hooks/usePartnerRoster", () => ({
@@ -37,6 +38,7 @@ vi.mock("@/components/quiz/FollowupChatComposer", () => ({
       data-testid="side-chat-anchor"
       data-question-key={context.questionKey}
       data-language={context.language}
+      data-leaf={context.sideChat?.leafMessageId}
     >
       {String(context.sideChat?.sourceMessageId ?? "none")}
     </div>
@@ -117,6 +119,29 @@ function threadRow(sourceMessageId: number | string | null): SessionSummary {
 }
 
 const anchor = () => screen.getByTestId("side-chat-anchor");
+
+it("follows the visible branch and newly marked replies without changing the quoted message", async () => {
+  const ref = createRef<SessionViewerPanelHandle>();
+  const panel = (leafMessageId: number | null) => (
+    <QuizFollowupProvider>
+      <SessionViewerPanel ref={ref} open sessionId="session-a" sessionKey="session-a"
+        conversation={{ ...conversation, leafMessageId }}
+        activity={buildSessionActivity([])} onClose={() => {}} onAutoOpen={() => {}} />
+    </QuizFollowupProvider>
+  );
+  const messages = [
+    { id: 7, parentMessageId: null }, { id: 8, parentMessageId: 7 },
+    { id: 9, parentMessageId: 7 }, { id: -11, parentMessageId: 8 },
+  ];
+  const { rerender } = render(panel(visibleLeaf(messages, { 7: 8 })));
+  act(() => ref.current!.openSideChatTab({ quote: "rc = fork()", sourceMessageId: 7 }));
+  expect(await screen.findByTestId("side-chat-anchor")).toHaveAttribute("data-leaf", "8");
+  rerender(panel(visibleLeaf(messages, { 7: 9 })));
+  expect(anchor()).toHaveAttribute("data-leaf", "9");
+  rerender(panel(visibleLeaf([...messages, { id: 11, parentMessageId: 9 }], { 7: 9 })));
+  expect(anchor()).toHaveAttribute("data-leaf", "11");
+  expect(anchor()).toHaveTextContent("7");
+});
 
 it("moves the anchor with a new selection but keeps it when opened bare", async () => {
   const ref = renderPanel();

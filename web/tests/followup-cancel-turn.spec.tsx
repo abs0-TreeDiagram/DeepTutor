@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { useEffect, useRef } from "react";
 import { expect, it, vi } from "vitest";
+import { putReadRanges } from "@/lib/read-range-api";
 import {
   QuizFollowupProvider,
   useFollowupThread,
@@ -91,4 +92,35 @@ it("stops a side thread's turn the way the main chat does", async () => {
   expect(client.send).toHaveBeenLastCalledWith({ type: "cancel_turn", turn_id: "turn-1" });
   expect(client.disconnect).toHaveBeenCalled();
   expect(screen.getByText("idle")).toBeInTheDocument();
+});
+
+it("waits for the parent reading mark before sending a side question", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(pending.promise);
+  const save = putReadRanges("parent-1", "7", [
+    { start: 0, end: 4, quote: "Read", prefix: "", suffix: "" },
+  ]);
+  let controller: QuizFollowupController | null = null;
+  render(
+    <QuizFollowupProvider>
+      <Probe onReady={(value) => (controller = value)} />
+    </QuizFollowupProvider>,
+  );
+  await act(async () => {
+    controller!.sendMessage({
+      questionKey: KEY,
+      content: "Can you clarify?",
+      attachments: [],
+      config: { selection_tutor_context: { parent_session_id: "parent-1" } },
+    });
+  });
+  const client = clients.at(-1)!;
+  expect(client.send).not.toHaveBeenCalled();
+  await act(async () => {
+    pending.resolve(Response.json({}));
+    await save;
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(client.send).toHaveBeenCalledTimes(1);
+  request.mockRestore();
 });

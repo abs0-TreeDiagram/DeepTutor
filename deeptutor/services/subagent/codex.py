@@ -178,6 +178,11 @@ class CodexBackend(SubagentBackend):
             await emit(EVENT_ERROR, message, event)
             return
         if etype == "turn.completed":
+            # The CLI can emit several non-terminal "error" events while it
+            # reconnects, then successfully finish the very same turn.
+            if result.final_text and result.error.startswith("Reconnecting"):
+                result.success = True
+                result.error = ""
             return  # the agent_message item already carried the answer text
 
         item = event.get("item") if isinstance(event.get("item"), dict) else None

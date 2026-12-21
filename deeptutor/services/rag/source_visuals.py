@@ -217,8 +217,17 @@ def retrieve_visual(
     page: int | None = None,
     region: list[float] | None = None,
     source_hash: str = "",
+    document_keys: tuple[str, ...] | None = None,
 ) -> VisualEvidence:
     """Exact references are resolved strictly; ambiguity never becomes similarity."""
+    if document_keys is not None:
+        source_path = str(source_path or "").replace("\\", "/")
+        if not source_path and len(document_keys) == 1:
+            source_path = document_keys[0]
+        if source_path and source_path not in document_keys:
+            return VisualEvidence(
+                "Select a document from this course with kb_files.", error="outside_scope"
+            )
     # Lookup, source validation and pixels must observe the same raw/manifest
     # transaction. Async callers offload this entire synchronous operation.
     with VisualAssetStore(kb_dir).transaction():
@@ -232,6 +241,7 @@ def retrieve_visual(
             page=page,
             region=region,
             source_hash=source_hash,
+            document_keys=document_keys,
         )
 
 
@@ -246,6 +256,7 @@ def _retrieve_visual(
     page: int | None,
     region: list[float] | None,
     source_hash: str,
+    document_keys: tuple[str, ...] | None,
 ) -> VisualEvidence:
     store = VisualAssetStore(kb_dir)
     records = store._read_manifest()
@@ -272,6 +283,7 @@ def _retrieve_visual(
         for key, r in records.items()
         if (not asset_id or key == asset_id)
         and (not source_path or r.get("source_path") == source_path)
+        and (document_keys is None or r.get("source_path") in document_keys)
         and (not label or label in (r.get("figure_labels") or figure_labels(r.get("caption", ""))))
         and (not kind or f"{kind}:{label}" in figure_references(r.get("caption", "")))
         and (page is None or r.get("page_number") == page)

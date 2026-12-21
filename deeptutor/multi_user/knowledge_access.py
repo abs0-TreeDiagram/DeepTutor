@@ -378,6 +378,7 @@ def resolve_kb_manifest(
     *,
     limit: int = MANIFEST_NOTE_LIMIT,
     pattern: str = "",
+    document_keys: tuple[str, ...] | None = None,
 ) -> KbManifest | None:
     """Access-checked document inventory for ``kb_ref`` (``None`` if inaccessible).
 
@@ -403,6 +404,7 @@ def resolve_kb_manifest(
         entry=entry,
         limit=limit,
         pattern=pattern,
+        document_keys=document_keys,
     )
 
 

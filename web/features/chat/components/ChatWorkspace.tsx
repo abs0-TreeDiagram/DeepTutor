@@ -179,7 +179,7 @@ import {
   type AnswerAttachmentPayload,
 } from "@/features/chat/inline-answers/answer-attachment";
 import "@/features/chat/inline-answers/inline-answers.css";
-import type { SideChatResponder } from "@/lib/side-chat";
+import { visibleLeaf, type SideChatResponder } from "@/lib/side-chat";
 import QueuedMessages from "@/features/chat/components/QueuedMessages";
 import SelectionActions, {
   type SelectionAnchor,
@@ -976,14 +976,9 @@ export default function ChatWorkspace() {
   // persisted one; none yet means nothing to talk about.
   const viewerConversation = useMemo(() => {
     if (!state.sessionId) return null;
-    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-      const id = state.messages[index]?.id;
-      if (typeof id === "number" && id > 0) {
-        return { title: displaySessionTitle, leafMessageId: id, language: state.language };
-      }
-    }
-    return null;
-  }, [displaySessionTitle, state.language, state.messages, state.sessionId]);
+    const id = visibleLeaf(state.messages, state.selectedBranches);
+    return id ? { title: displaySessionTitle, leafMessageId: id, language: state.language } : null;
+  }, [displaySessionTitle, state.language, state.messages, state.sessionId, state.selectedBranches]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -2933,6 +2928,7 @@ export default function ChatWorkspace() {
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList
+                        readRanges
                         messages={state.messages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}

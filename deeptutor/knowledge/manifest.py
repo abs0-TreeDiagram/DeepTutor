@@ -123,7 +123,7 @@ class KbManifest:
     status: str = ""
     kb_type: str = ""
     total: int = 0
-    """Documents in the KB — always the full count, ignoring ``pattern``."""
+    """Documents in scope before applying ``pattern``."""
 
     matched: int = 0
     """Documents matching ``pattern`` (equal to ``total`` when unfiltered)."""
@@ -137,6 +137,8 @@ class KbManifest:
 
     total_is_lower_bound: bool = False
     """True when a bounded remote listing stopped early — ``total`` is "at least"."""
+    document_scoped: bool = False
+    """The inventory covers an explicit selection within the KB."""
 
     @property
     def enumerable(self) -> bool:
@@ -201,6 +203,7 @@ def build_manifest(
     entry: Mapping[str, Any] | None = None,
     limit: int = MANIFEST_NOTE_LIMIT,
     pattern: str = "",
+    document_keys: tuple[str, ...] | None = None,
 ) -> KbManifest:
     """Read ``name``'s document inventory off disk.
 
@@ -218,11 +221,14 @@ def build_manifest(
         "status": str(record.get("status") or "").strip(),
         "kb_type": kb_type,
         "pattern": pattern.strip(),
+        "document_scoped": document_keys is not None,
     }
 
     reader = _REMOTE_INVENTORY_READERS.get(kb_type)
     if reader is not None:
-        return _remote_manifest(manifest_fields, record, reader=reader, limit=limit)
+        return _remote_manifest(
+            manifest_fields, record, reader=reader, limit=limit, document_keys=document_keys
+        )
 
     root = document_root(kb_dir, record)
     if root is None:
@@ -233,6 +239,9 @@ def build_manifest(
         return KbManifest(**manifest_fields, unavailable=UNAVAILABLE_MISSING)
 
     all_names = [path.relative_to(root).as_posix() for path in iter_kb_documents(root)]
+    if document_keys is not None:
+        permitted = set(document_keys)
+        all_names = [name for name in all_names if name in permitted]
     matched_names = _filter_names(all_names, manifest_fields["pattern"])
     kept = matched_names[: max(0, limit)]
     return KbManifest(
@@ -249,6 +258,7 @@ def _remote_manifest(
     *,
     reader: RemoteInventoryReader,
     limit: int,
+    document_keys: tuple[str, ...] | None,
 ) -> KbManifest:
     """Build a manifest from a connected service's own document listing.
 
@@ -265,6 +275,9 @@ def _remote_manifest(
         return KbManifest(**fields, unavailable=UNAVAILABLE_REMOTE)
 
     names, complete = listing
+    if document_keys is not None:
+        permitted = set(document_keys)
+        names = [name for name in names if name in permitted]
     matched_names = _filter_names(names, fields["pattern"])
     kept = matched_names[: max(0, limit)]
     return KbManifest(
@@ -413,6 +426,8 @@ def _total_number(manifest: KbManifest) -> str:
 def _qualifier(manifest: KbManifest, language: str) -> str:
     """Parenthesised provider + index status, e.g. ``(llamaindex, index ready)``."""
     parts = [part for part in (manifest.provider, _status_label(manifest, language)) if part]
+    if manifest.document_scoped:
+        parts.append("仅限所选文件" if language == "zh" else "selected files only")
     if not parts:
         return ""
     return f"（{'，'.join(parts)}）" if language == "zh" else f" ({', '.join(parts)})"

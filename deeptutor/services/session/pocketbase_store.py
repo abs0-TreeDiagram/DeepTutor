@@ -1008,15 +1008,17 @@ class PocketBaseSessionStore:
                 record = messages.create(payload)
             else:
                 mid = _validate_id(str(replace_assistant_message_id), "message_id")
-                previous = messages.get_one(mid)
-                if (
-                    role != "assistant"
-                    or previous.role != "assistant"
-                    or previous.session_id != sid
-                ):
-                    raise ValueError("Previous assistant message no longer exists")
-                # A single record update keeps retries idempotent and thread anchors stable.
-                record = messages.update(mid, payload)
+                # Serialize with edits to this reply's reading ranges. Replacement
+                # reuses the id but must never inherit the previous answer's marks.
+                with self._prefs_lock(sid, _current_user_id()):
+                    previous = messages.get_one(mid)
+                    if (
+                        role != "assistant"
+                        or previous.role != "assistant"
+                        or previous.session_id != sid
+                    ):
+                        raise ValueError("Previous assistant message no longer exists")
+                    record = messages.update(mid, payload)
             _pb().collection("sessions").update(session_record.id, {"session_updated_at": now})
             # Title generation is owned by the turn runtime (LLM-driven
             # after the first user+assistant pair). Until that runs the
@@ -1321,6 +1323,58 @@ class PocketBaseSessionStore:
         except Exception as exc:
             logger.warning(f"delete_turn_by_message failed: {exc}")
             return missing
+
+    @_captured_store_context
+    async def get_read_ranges(self, session_id: str) -> dict[str, list[dict[str, Any]]] | None:
+        if not _VALID_ID.fullmatch(session_id) or await self.get_session(session_id) is None:
+            return None
+
+        def read():
+            records = _pb().collection("messages").get_full_list(
+                query_params={
+                    "filter": f'session_id="{session_id}" && role="assistant"',
+                    "fields": "id,metadata_json",
+                }
+            )
+            result = {}
+            for record in records:
+                metadata = _json_loads(getattr(record, "metadata_json", None), {})
+                if isinstance(metadata, dict) and metadata.get("read_ranges"):
+                    result[str(record.id)] = metadata["read_ranges"]
+            return result
+
+        return await asyncio.to_thread(read)
+
+    @_captured_store_context
+    async def set_read_ranges(
+        self, session_id: str, message_id: str, ranges: list[dict[str, Any]]
+    ) -> bool:
+        if not _VALID_ID.fullmatch(session_id) or not _VALID_ID.fullmatch(message_id):
+            return False
+        uid = _current_user_id()
+
+        def write():
+            with self._prefs_lock(session_id, uid):
+                pb = _pb()
+                if _find_session_record(pb, session_id, uid, recycled=False) is None:
+                    return False
+                messages = pb.collection("messages")
+                records = messages.get_full_list(
+                    query_params={
+                        "filter": f'session_id="{session_id}" && role="assistant" && id="{message_id}"'
+                    }
+                )
+                if not records:
+                    return False
+                metadata = dict(_json_loads(getattr(records[0], "metadata_json", None), {}))
+                if ranges:
+                    metadata["read_ranges"] = ranges
+                else:
+                    metadata.pop("read_ranges", None)
+                messages.update(message_id, {"metadata_json": metadata})
+                return True
+
+        return await asyncio.to_thread(write)
 
     @_captured_store_context
     async def get_message_role(self, session_id: str, message_id: int | str) -> str | None:
