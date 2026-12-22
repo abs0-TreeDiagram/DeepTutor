@@ -43,6 +43,8 @@ export function StudyMarkLayer({
   const { t } = useTranslation()
   const { entries, refresh, setError } = book
   const previous = useRef(0)
+  // Live text deltas do not change which branch owns a saved note.
+  const jumpMessages = jump && !busy ? messages : undefined
   useEffect(() => {
     if (previous.current > messages.length && !busy) void refresh()
     if (!busy) previous.current = messages.length
@@ -52,10 +54,18 @@ export function StudyMarkLayer({
     const root = rootRef.current
     if (!root || !session) return
     const marks = entries.filter(n => n.session === session && n.sourceCourse === course)
+    if (!marks.length) return
+    const byMessage = new Map<string, StudyNote[]>()
+    for (const note of marks) {
+      if (!note.message) continue
+      const group = byMessage.get(note.message) ?? []
+      group.push(note)
+      byMessage.set(note.message, group)
+    }
     const focus = marks.find(n => n.id === jump)
-    if (focus && !busy && messages.length) {
-      const visible = buildVisiblePath(messages, branches).messages
-      const fork = nextFork(messages, visible, focus.message)
+    if (focus && jumpMessages?.length) {
+      const visible = buildVisiblePath(jumpMessages, branches).messages
+      const fork = nextFork(jumpMessages, visible, focus.message)
       if (fork && branches[String(fork[0])] !== fork[1]) {
         switchBranch(...fork)
         return
@@ -78,8 +88,8 @@ export function StudyMarkLayer({
     const draw = () => {
       const groups: [Element, StudyNote[]][] = []
       root.querySelectorAll<HTMLElement>(selector).forEach(el => {
-        const match = marks.filter(n => n.message === el.dataset.chatMessageId)
-        if (match.length && el.querySelector('.dt-markable-reply')) groups.push([el, match])
+        const match = byMessage.get(el.dataset.chatMessageId ?? "")
+        if (match?.length && el.querySelector('.dt-markable-reply')) groups.push([el, match])
       })
       const range = paint(groups, jump)
       if (range && !busy && !settling) {
@@ -94,9 +104,23 @@ export function StudyMarkLayer({
       cancelAnimationFrame(scheduled)
       scheduled = requestAnimationFrame(draw)
     }
-    const observer = new MutationObserver(queue)
-    if (marks.length)
-      observer.observe(root, { childList: true, characterData: true, subtree: true })
+    const observer = new MutationObserver(records => {
+      for (const change of records) {
+        const target = change.target
+        const el = target instanceof Element ? target : target.parentElement
+        const row = el?.closest<HTMLElement>(selector)
+        // Outside a reply, only adding/replacing a message subtree can
+        // move an anchor. Inside a reply ignore edits to unrelated turns.
+        if (row ? byMessage.has(row.dataset.chatMessageId ?? "") :
+          [...change.addedNodes, ...change.removedNodes].some(
+            node => node instanceof Element && (node.matches(selector) || node.querySelector(selector))
+          )) {
+          queue()
+          return
+        }
+      }
+    })
+    observer.observe(root, { childList: true, characterData: true, subtree: true })
     queue()
     return () => {
       observer.disconnect()
@@ -111,7 +135,7 @@ export function StudyMarkLayer({
     course,
     session,
     branches,
-    messages,
+    jumpMessages,
     busy,
     switchBranch,
     jump,

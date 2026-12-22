@@ -1,6 +1,6 @@
 import { recoveryPrincipal } from "@/lib/recovery-principal";
 
-/** Server-authoritative learning typography. No browser persistence. */
+/** Account-scoped learning display preferences. No browser persistence. */
 export const CONTENT_FONT_SCALES = [90, 100, 110, 125, 150] as const;
 export type ContentFontScale = (typeof CONTENT_FONT_SCALES)[number];
 export const CONTENT_LINE_SPACING = {
@@ -12,10 +12,12 @@ export type ContentLineSpacing = keyof typeof CONTENT_LINE_SPACING;
 export type LearningDisplay = {
   content_font_scale: ContentFontScale;
   content_line_spacing: ContentLineSpacing;
+  show_model_thinking?: boolean;
 };
 export const DEFAULT_LEARNING_DISPLAY: LearningDisplay = {
   content_font_scale: 100,
   content_line_spacing: "normal",
+  show_model_thinking: false,
 };
 export const LEARNING_DISPLAY_APPLIED = "deeptutor:learning-display-applied";
 export function normalizeLearningDisplay(
@@ -33,6 +35,7 @@ export function normalizeLearningDisplay(
     )
       ? value!.content_line_spacing!
       : "normal",
+    show_model_thinking: value?.show_model_thinking === true,
   };
 }
 export function publishLearningDisplay(

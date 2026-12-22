@@ -219,7 +219,7 @@ it("brings an earlier side chat back with its history and who answered it", asyn
   expect(await within(tabBar()).findByRole("button", { name: "Ada" })).toBeVisible();
   await waitFor(() => expect(screen.getByText("Once in each process.")).toBeVisible());
   expect(screen.getByText("rc = fork()")).toBeVisible();
-  expect(api.getSession).toHaveBeenCalledWith("thread-1");
+  expect(api.getSession).toHaveBeenCalledWith("thread-1", expect.any(AbortSignal));
 
   // An open thread is not offered again.
   fireEvent.click(screen.getByRole("button", { name: "New tab" }));
@@ -262,7 +262,7 @@ it("restores an open side chat after a reload", async () => {
   await entered();
 
   expect(await within(tabBar()).findByRole("button", { name: "Ada" })).toBeVisible();
-  await waitFor(() => expect(api.getSession).toHaveBeenCalledWith("thread-1"));
+  await waitFor(() => expect(api.getSession).toHaveBeenCalledWith("thread-1", expect.any(AbortSignal)));
   expect(screen.getByText("Once in each process.")).toBeVisible();
 });
 

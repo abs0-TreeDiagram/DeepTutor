@@ -1,5 +1,7 @@
 "use client";
 
+import { setThinkingDisplay } from "@/lib/thinking-display";
+
 import {
   createContext,
   useCallback,
@@ -117,6 +119,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     const reload = async () => {
       const request = ++generation;
+      setThinkingDisplay(false);
       setLearningDisplay(DEFAULT_LEARNING_DISPLAY);
       // The existing auth boundary is authoritative, including cross-tab logout.
       const owner = recoveryPrincipal();
@@ -128,6 +131,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
         if (!response.ok) return;
         const payload = await response.json();
         if (alive && request === generation && recoveryPrincipal() === owner) {
+          setThinkingDisplay(payload?.show_model_thinking === true);
           setLearningDisplay(normalizeLearningDisplay(payload));
         }
       } catch {
@@ -148,6 +152,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
         return;
       // A successful Apply supersedes any in-flight bootstrap response.
       generation += 1;
+      setThinkingDisplay(detail.preferences.show_model_thinking === true);
       setLearningDisplay(normalizeLearningDisplay(detail.preferences));
     };
     window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, onBoundary);

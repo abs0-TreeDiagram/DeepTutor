@@ -28,6 +28,7 @@ DEFAULT_UI_SETTINGS: dict[str, Any] = {
     "response_language": "en",
     "content_font_scale": 100,
     "content_line_spacing": "normal",
+    "show_model_thinking": False,
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
@@ -165,10 +166,11 @@ def resolve_languages(saved: Mapping[str, Any]) -> dict[str, str]:
 
 
 def resolve_display_settings(saved: Mapping[str, Any]) -> dict[str, Any]:
-    """Read bounded learning typography, including legacy or malformed files."""
+    """Read learning display preferences, including legacy or malformed files."""
     scale = saved.get("content_font_scale")
     spacing = saved.get("content_line_spacing")
     return {
+        "show_model_thinking": saved.get("show_model_thinking") is True,
         "content_font_scale": scale
         if type(scale) is int and scale in (90, 100, 110, 125, 150)
         else 100,

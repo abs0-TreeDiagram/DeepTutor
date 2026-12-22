@@ -8814,7 +8814,7 @@ export interface paths {
     };
     /**
      * Get Display Settings
-     * @description Read learning typography through the authenticated, request-scoped router.
+     * @description Read learning display preferences through the authenticated, request-scoped router.
      */
     readonly get: operations["get_display_settings_api_settings_display_get"];
     readonly put?: never;
@@ -14392,7 +14392,7 @@ export interface components {
     };
     /**
      * DisplaySettings
-     * @description Account-scoped learning text preferences; no interface chrome settings.
+     * @description Account-scoped learning display preferences.
      */
     readonly DisplaySettings: {
       /**
@@ -14407,6 +14407,11 @@ export interface components {
        * @enum {string}
        */
       readonly content_line_spacing: "compact" | "normal" | "relaxed";
+      /**
+       * Show Model Thinking
+       * @default false
+       */
+      readonly show_model_thinking: boolean;
     };
     /**
      * DoclingRemoteTest
@@ -19016,6 +19021,11 @@ export interface components {
             | "fa"
           )
         | null;
+      /**
+       * Show Model Thinking
+       * @default false
+       */
+      readonly show_model_thinking: boolean;
       /** Sidebar Description */
       readonly sidebar_description?: string | null;
       readonly sidebar_nav_order?:

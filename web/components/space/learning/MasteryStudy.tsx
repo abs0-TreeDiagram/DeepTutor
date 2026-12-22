@@ -256,7 +256,10 @@ export function MasteryStudy({
   );
   const [viewerOpen, setViewerOpen] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
-  const sessionActivity = buildSessionActivity(state.messages);
+  const sessionActivity = useMemo(
+    () => buildSessionActivity(viewerOpen ? state.messages : []),
+    [viewerOpen, state.messages],
+  );
   const viewerConversation = useMemo(() => {
     if (!state.sessionId || !topic || sessionLoading) return null;
     const id = visibleLeaf(state.messages, state.selectedBranches);
@@ -326,7 +329,7 @@ export function MasteryStudy({
   const { modalMessages: notebookSaveMessages, payload: notebookSavePayload } =
     useMemo(
       () =>
-        buildConversationNotebookSave(state.messages, {
+        buildConversationNotebookSave(showSaveModal ? state.messages : [], {
           source: "mastery_path",
           fallbackTitle: notebookFallbackTitle,
           activeCapability: state.activeCapability,
@@ -334,6 +337,7 @@ export function MasteryStudy({
           sessionId: state.sessionId,
         }),
       [
+        showSaveModal,
         notebookFallbackTitle,
         state.activeCapability,
         state.language,
@@ -758,7 +762,7 @@ export function MasteryStudy({
             <button
               type="button"
               onClick={() => setShowSaveModal(true)}
-              disabled={!notebookSavePayload}
+              disabled={!state.messages.length}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40"
               aria-label={t("Save to Notebook")}
             >

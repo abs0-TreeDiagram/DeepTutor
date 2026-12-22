@@ -516,6 +516,8 @@ export type SettingsContextValue = {
   updateContentLineSpacing: (
     next: LearningDisplay["content_line_spacing"],
   ) => Promise<void>;
+  showModelThinking: boolean;
+  updateShowModelThinking: (next: boolean) => Promise<void>;
   resetLearningText: () => Promise<void>;
 
   // Catalog mutation
@@ -1102,6 +1104,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         for (const key of [
           "content_font_scale",
           "content_line_spacing",
+          "show_model_thinking",
         ] as const) {
           // A failed GET must not turn placeholder defaults into a preference.
           if (!(key in patch) && !(pending && key in pending)) delete next[key];
@@ -1173,8 +1176,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       stageUi({ content_line_spacing }),
     [stageUi],
   );
+  const updateShowModelThinking = useCallback(
+    async (show_model_thinking: boolean) => stageUi({ show_model_thinking }),
+    [stageUi],
+  );
   const resetLearningText = useCallback(
-    async () => stageUi(DEFAULT_LEARNING_DISPLAY),
+    async () => stageUi({
+      content_font_scale: DEFAULT_LEARNING_DISPLAY.content_font_scale,
+      content_line_spacing: DEFAULT_LEARNING_DISPLAY.content_line_spacing,
+    }),
     [stageUi],
   );
 
@@ -1197,6 +1207,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const next = { ...pending };
         delete next.content_font_scale;
         delete next.content_line_spacing;
+        delete next.show_model_thinking;
         pendingRef.current.set("ui", next);
         void stageUiRef.current({});
       }
@@ -2076,7 +2087,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ?.payload as Partial<UiSettings> | undefined;
       if (
         uiPayload &&
-        ("content_font_scale" in uiPayload ||
+        ("show_model_thinking" in uiPayload ||
+          "content_font_scale" in uiPayload ||
           "content_line_spacing" in uiPayload) &&
         displayOwnerRef.current !== undefined &&
         displayOwnerRef.current !== displayOwner
@@ -2150,7 +2162,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if (
         displayOwner === recoveryPrincipal() &&
         appliedUi &&
-        ("content_font_scale" in appliedUi ||
+        ("show_model_thinking" in appliedUi ||
+          "content_font_scale" in appliedUi ||
           "content_line_spacing" in appliedUi)
       ) {
         let display = normalizeLearningDisplay({
@@ -2578,8 +2591,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       codeBlockWrapLongLines: editedUi.code_block_wrap_long_lines,
       contentFontScale: editedUi.content_font_scale,
       contentLineSpacing: editedUi.content_line_spacing,
+      showModelThinking: editedUi.show_model_thinking === true,
       updateContentFontScale,
       updateContentLineSpacing,
+      updateShowModelThinking,
       resetLearningText,
       toast,
       setToast,
@@ -2711,6 +2726,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       updateProfileField,
       updateContentFontScale,
       updateContentLineSpacing,
+      updateShowModelThinking,
       resetLearningText,
       updateTheme,
     ],

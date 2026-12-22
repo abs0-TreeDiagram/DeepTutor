@@ -49,6 +49,8 @@ export default function AppearanceSettingsPage() {
     theme,
     contentFontScale,
     contentLineSpacing,
+    showModelThinking,
+    updateShowModelThinking,
     updateContentFontScale,
     updateContentLineSpacing,
     resetLearningText,
@@ -118,6 +120,19 @@ export default function AppearanceSettingsPage() {
             )}
           </p>
         </div>
+      </SettingSection>
+
+      <SettingSection title={t("Conversation")}>
+        <SettingRow
+          title={t("thinkingDisplay.title")}
+          description={t("thinkingDisplay.description")}
+          control={
+            <Toggle
+              checked={showModelThinking}
+              onChange={(next) => void updateShowModelThinking(next)}
+            />
+          }
+        />
       </SettingSection>
 
       <SettingSection

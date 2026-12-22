@@ -1,5 +1,7 @@
 {
   "studyNotes.open": "笔记",
+  "thinkingDisplay.title": "显示模型思考过程",
+  "thinkingDisplay.description": "在普通聊天、精通之路和侧边对话中实时显示思考内容。关闭后保留计时、工具调用和正式回答，模型的推理方式不变。",
   "readMarks.understood": "已理解。单击标至本行，保留已有疑问。拖动可覆盖原标记。也可用方向键选行，回车确认。",
   "readMarks.confused": "没看懂。单击标记本行，拖动选择多行。也可用方向键选行，回车确认。",
   "readMarks.start": "拖动或用上下方向键调整标记起点",

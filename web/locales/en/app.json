@@ -1,5 +1,7 @@
 {
   "studyNotes.open": "Notes",
+  "thinkingDisplay.title": "Show model thinking",
+  "thinkingDisplay.description": "Show reasoning as it arrives in chat, Mastery Path and side chats. Turning this off keeps the timer, tool calls and answer, with no change to how the model reasons.",
   "readMarks.understood": "Understood. Click through this line, keeping existing questions. Drag to override. Use arrow keys and Enter to select a line.",
   "readMarks.confused": "Unclear. Click this line or drag over several lines. Use arrow keys and Enter to select a line.",
   "readMarks.start": "Drag or use the arrow keys to adjust the start",

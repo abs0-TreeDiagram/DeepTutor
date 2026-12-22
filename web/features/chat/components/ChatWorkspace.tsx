@@ -1189,7 +1189,7 @@ export default function ChatWorkspace() {
   const { modalMessages: chatSaveMessages, payload: chatSavePayload } =
     useMemo(
       () =>
-        buildConversationNotebookSave(state.messages, {
+        buildConversationNotebookSave(showSaveModal ? state.messages : [], {
           source: "chat",
           fallbackTitle: "Chat Session",
           activeCapability: state.activeCapability,
@@ -1197,6 +1197,7 @@ export default function ChatWorkspace() {
           sessionId: state.sessionId,
         }),
       [
+        showSaveModal,
         state.activeCapability,
         state.language,
         state.messages,
@@ -1774,10 +1775,10 @@ export default function ChatWorkspace() {
   // SessionActivityPanel on the right (tools, KBs, space refs, attachments).
   const sessionActivity = useMemo(
     () =>
-      buildSessionActivity(state.messages, {
+      buildSessionActivity(viewerPanelOpen ? state.messages : [], {
         availableKbNames: knowledgeBasesLoaded ? availableKbNames : undefined,
       }),
-    [state.messages, availableKbNames, knowledgeBasesLoaded],
+    [viewerPanelOpen, state.messages, availableKbNames, knowledgeBasesLoaded],
   );
 
   // Context-window readout for the composer chip: the newest turn that was
@@ -2841,7 +2842,7 @@ export default function ChatWorkspace() {
                   title={displaySessionTitle}
                   workspaces={workspaces}
                   live={state.isStreaming}
-                  canSave={Boolean(chatSavePayload)}
+                  canSave={state.messages.length > 0}
                   onSave={() => setShowSaveModal(true)}
                   canExport={state.messages.length > 0}
                   onExport={handleDownloadMarkdown}

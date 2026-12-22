@@ -94,6 +94,17 @@ export function plainTextPreview(markdown: string, maxLength = 160): string {
   return `${text.slice(0, maxLength).trimEnd()}…`;
 }
 
+// Streaming replaces only the current message. Do not repeatedly strip
+// Markdown and math from every completed reply on each new token.
+const previews = new WeakMap<MessageItem, string>();
+function messagePreview(message: MessageItem): string {
+  const cached = previews.get(message);
+  if (cached !== undefined) return cached;
+  const preview = plainTextPreview(message.content, 160);
+  previews.set(message, preview);
+  return preview;
+}
+
 /**
  * One entry per user turn on the visible branch, in reading order.
  *
@@ -113,7 +124,7 @@ export function buildChatOutline(
     const msg = visible[index];
     if (msg.role !== "user") continue;
     if (msg.content.startsWith(SYNTHETIC_USER_PREFIX)) continue;
-    const title = plainTextPreview(msg.content, 160);
+    const title = messagePreview(msg);
     if (!title) continue;
 
     // The reply is the first assistant row before the next question.
@@ -124,7 +135,7 @@ export function buildChatOutline(
       const next = visible[j];
       if (next.role === "user") break;
       if (next.role !== "assistant") continue;
-      const preview = plainTextPreview(next.content, 160);
+      const preview = messagePreview(next);
       if (preview) {
         reply = preview;
         break;

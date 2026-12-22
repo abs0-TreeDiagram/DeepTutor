@@ -19,6 +19,7 @@ import {
   verifiedReadingLocators,
 } from "@/lib/reading-citations";
 import { linkifyMediaTimestamps } from "@/lib/reading-media-citations";
+import { useThinkingDisplay } from "@/lib/thinking-display";
 import { parseModelThinkingSegments } from "@/lib/think-segments";
 import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
 import { AnswerCard } from "@/features/chat/inline-answers/AnswerCard";
@@ -75,6 +76,7 @@ function AssistantResponseImpl({
   language,
   messageId,
 }: AssistantResponseProps) {
+  const showThinking = useThinkingDisplay();
   const displayContent = useSmoothStreamText(content, isStreaming);
   // A locator becomes interactive only when this turn's persisted reading-tool
   // events prove it belongs to the material that was open for the turn. The
@@ -129,12 +131,12 @@ function AssistantResponseImpl({
   // instead of dropping the assistant bubble entirely.
   const hasRenderableSegment = useMemo(() => {
     return segments.some((segment) => {
-      if (segment.kind === "think") return segment.content.trim().length > 0;
+      if (segment.kind === "think") return showThinking && segment.content.trim().length > 0;
       return splitAnswerMarkers(segment.content).some(
         (part) => part.type === "answer" || hasVisibleMarkdownContent(part.content),
       );
     });
-  }, [segments]);
+  }, [segments, showThinking]);
 
   if (!hasRenderableSegment) return null;
 
@@ -155,6 +157,7 @@ function AssistantResponseImpl({
     >
       {segments.map((segment, index) => {
         if (segment.kind === "think") {
+          if (!showThinking) return null;
           return (
             <ModelThinkingCard
               key={`think-${index}`}

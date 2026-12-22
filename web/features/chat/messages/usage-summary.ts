@@ -68,7 +68,10 @@ export function combineUsage(summaries: UsageSummary[]): UsageSummary {
 
 /** Results are snapshots; DONE supersedes them. Research bubbles may contain
  * multiple backend turns, each delimited by its own DONE. */
+const usageCache = new WeakMap<StreamEvent[], UsageSummary | null>()
 export function messageUsage(events?: StreamEvent[]): UsageSummary | null {
+  if (!events?.length) return null
+  if (usageCache.has(events)) return usageCache.get(events) ?? null
   const turns: UsageSummary[] = []
   let pending: UsageSummary | null = null
   for (const event of events ?? []) {
@@ -85,7 +88,9 @@ export function messageUsage(events?: StreamEvent[]): UsageSummary | null {
     }
   }
   if (pending) turns.push(pending)
-  return turns.length ? combineUsage(turns) : null
+  const result = turns.length ? combineUsage(turns) : null
+  usageCache.set(events, result)
+  return result
 }
 
 /** Prefix totals on the visible branch, including this reply but never later replies. */

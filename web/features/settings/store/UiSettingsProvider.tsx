@@ -9,6 +9,8 @@ type UiSettingsSlice = Pick<
   | "contentLineSpacing"
   | "updateContentFontScale"
   | "updateContentLineSpacing"
+  | "showModelThinking"
+  | "updateShowModelThinking"
   | "resetLearningText"
   | "theme"
   | "language"
@@ -34,6 +36,8 @@ export function UiSettingsProvider({ children }: { children: ReactNode }) {
       contentLineSpacing: source.contentLineSpacing,
       updateContentFontScale: source.updateContentFontScale,
       updateContentLineSpacing: source.updateContentLineSpacing,
+      showModelThinking: source.showModelThinking,
+      updateShowModelThinking: source.updateShowModelThinking,
       resetLearningText: source.resetLearningText,
       theme: source.theme,
       language: source.language,
@@ -53,6 +57,8 @@ export function UiSettingsProvider({ children }: { children: ReactNode }) {
       source.contentLineSpacing,
       source.updateContentFontScale,
       source.updateContentLineSpacing,
+      source.showModelThinking,
+      source.updateShowModelThinking,
       source.resetLearningText,
       source.theme,
       source.language,

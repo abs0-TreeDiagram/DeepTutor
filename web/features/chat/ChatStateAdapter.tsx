@@ -1,5 +1,8 @@
 "use client";
 
+import { filterThinkingEvents, shouldSkipThinking } from "@/lib/thinking-display";
+import { trimSessions } from "./trace/session-cache";
+
 import { supportsSubmissionReplacement } from "@/lib/session-api";
 
 import { activeWorkspaceId } from "@/lib/workspace-scope";
@@ -447,6 +450,7 @@ interface RunnerRecord {
   key: string;
   client: UnifiedTurnClient;
   frameCount: number;
+  hiddenThinking?: { turnId: string; seq: number; at: number };
   postDone?: boolean;
   replyCommand?: { fingerprint: string; commandId: string };
 }
@@ -788,33 +792,7 @@ function applySessionConfiguration(
   };
 }
 
-const MAX_CACHED_SESSIONS = 20;
-
-/**
- * Keep at most ``MAX_CACHED_SESSIONS`` conversations in memory, dropping the
- * least recently touched first. Every way a conversation enters the map goes
- * through here — a new draft, one opened from history, a draft becoming a
- * session — so browsing a long history does not hold each one opened, with
- * its messages and traces, for the life of the tab. The one on screen and any
- * still streaming are never dropped; a dropped one is fetched again on open.
- */
-function trimSessions(
-  sessions: Record<string, SessionEntry>,
-  keep: string | null,
-): Record<string, SessionEntry> {
-  const keys = Object.keys(sessions);
-  if (keys.length <= MAX_CACHED_SESSIONS) return sessions;
-  const evictable = keys
-    .filter(
-      (k) => k !== keep && sessions[k].status !== "running" && !sessions[k].isStreaming,
-    )
-    .sort((a, b) => sessions[a].updatedAt - sessions[b].updatedAt);
-  const next = { ...sessions };
-  for (const k of evictable.slice(0, keys.length - MAX_CACHED_SESSIONS)) delete next[k];
-  return next;
-}
-
-/** Add an empty session under ``key`` and make it the selected one. */
+/** Add an empty session under key and make it the selected one. */
 function selectFreshDraft(
   state: ProviderState,
   key: string,
@@ -868,7 +846,7 @@ function canApplyRevalidation(local: SessionEntry | undefined, reconcileFrom?: S
 function reducer(state: ProviderState, action: Action): ProviderState {
   const next = reduce(state, action);
   // Opening a conversation from history is how most of them enter memory.
-  return action.type === "LOAD_SESSION" && next !== state
+  return (action.type === "LOAD_SESSION" || action.type === "SETTLE_MESSAGE_TRACE") && next !== state
     ? { ...next, sessions: trimSessions(next.sessions, next.selectedKey) }
     : next;
 }
@@ -1624,11 +1602,14 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           );
           return {
             ...message,
-            // Measured now, over the full stream, exactly as before — only the
-            // events are kept. ``truncated`` describes the preview that was
-            // not taken, so leaving it set would send the reader on a fetch
-            // for rows already in hand.
-            trace: { ...settled.trace, truncated: false },
+            // A hidden stream kept only the status. Let the learner fetch
+            // its original trace if they turn the display back on.
+            trace: {
+              ...settled.trace,
+              truncated: message.events?.some(
+                event => event.metadata?.trace_kind === "thinking_status",
+              ) ?? false,
+            },
           };
         }
         return {
@@ -2272,7 +2253,7 @@ export function ChatStateAdapterProvider({
                 ? normalizeMarkdownForDisplay(raw)
                 : raw,
             capability: message.capability || "",
-            events: Array.isArray(message.events) ? message.events : [],
+            events: Array.isArray(message.events) ? filterThinkingEvents(message.events) : [],
             attachments,
             trace: message.trace,
             parentMessageId:
@@ -2316,6 +2297,16 @@ export function ChatStateAdapterProvider({
       const current = runnersRef.current.get(origin.key);
       if (current !== origin && !(origin.postDone && !current && event.type === "session_meta")) return;
       const effectiveKey = origin.key;
+      // The transport has already checked sequence continuity. Keep the
+      // watchdog cursor live without appending thousands of hidden deltas.
+      if (shouldSkipThinking(event)) {
+        const previous = origin.hiddenThinking;
+        origin.hiddenThinking = { turnId: event.turn_id ?? "", seq: event.seq ?? 0, at: Date.now() };
+        if (previous?.turnId === origin.hiddenThinking.turnId) return;
+        event = { ...event, type: "progress", content: "", metadata: { trace_kind: "thinking_status" } };
+      } else {
+        origin.hiddenThinking = undefined;
+      }
       // Reading tools ask the reader to act (scroll to a locator, show a mark
       // they just made) by tagging their result metadata. Re-broadcast it as a
       // DOM event so the reader pane can listen without the chat knowing it
@@ -2603,7 +2594,9 @@ export function ChatStateAdapterProvider({
       if (existing) {
         const session = stateRef.current.sessions[key];
         if (resume && session) {
-          existing.client.setResumeState(session.activeTurnId, session.lastSeq);
+          const cursor = existing.hiddenThinking;
+          existing.client.setResumeState(session.activeTurnId,
+            cursor?.turnId === session.activeTurnId ? Math.max(cursor.seq, session.lastSeq) : session.lastSeq);
         }
         if (!existing.client.connected) existing.client.connect();
         return existing;
@@ -2797,7 +2790,7 @@ export function ChatStateAdapterProvider({
             controller.signal,
           );
           if (controller.signal.aborted) return;
-          events.push(...page.events);
+          events.push(...filterThinkingEvents(page.events));
           if (page.complete || page.next_seq == null) break;
           if (page.next_seq <= afterSeq) return;
           afterSeq = page.next_seq;
@@ -3170,6 +3163,8 @@ export function ChatStateAdapterProvider({
       const now = Date.now();
       const current = stateRef.current;
       for (const [key, session] of Object.entries(current.sessions)) {
+        const cursor = runnersRef.current.get(key)?.hiddenThinking;
+        const thinking = cursor?.turnId === session.activeTurnId ? cursor : undefined;
         const decision = decideIdleTurnRecovery({
           isStreaming: session.isStreaming,
           hasPendingUserInput: hasPendingAskUserInMessages(
@@ -3177,8 +3172,8 @@ export function ChatStateAdapterProvider({
             session.activeTurnId,
           ),
           activeTurnId: session.activeTurnId,
-          lastSeq: session.lastSeq,
-          updatedAt: session.updatedAt,
+          lastSeq: Math.max(thinking?.seq ?? 0, session.lastSeq),
+          updatedAt: Math.max(thinking?.at ?? 0, session.updatedAt),
           now,
           idleTimeoutMs,
         });

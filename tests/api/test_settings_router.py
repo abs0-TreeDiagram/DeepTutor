@@ -2176,12 +2176,14 @@ async def test_learning_display_partial_updates_preserve_legacy_and_unrelated_fi
     monkeypatch.setattr(interface_settings, "_interface_settings_file", lambda: settings_file)
     settings_file.write_text(json.dumps({"language": "zh", "unrelated": {"keep": True}}))
     assert (await settings_router.get_display_settings()).model_dump() == {
+        "show_model_thinking": False,
         "content_font_scale": 100,
         "content_line_spacing": "normal",
     }
     await settings_router.update_ui_settings(
         settings_router.UISettingsUpdate(
             content_font_scale=150,
+            show_model_thinking=True,
             content_line_spacing="relaxed",
         )
     )
@@ -2193,6 +2195,7 @@ async def test_learning_display_partial_updates_preserve_legacy_and_unrelated_fi
     assert saved["unrelated"] == {"keep": True}
     assert saved["content_font_scale"] == 150
     assert saved["content_line_spacing"] == "compact"
+    assert (await settings_router.get_display_settings()).show_model_thinking is True
     assert saved["language"] == "zh"
     assert interface_settings.get_ui_settings()["content_font_scale"] == 150
     public = await settings_router.get_ui_settings()
@@ -2257,7 +2260,11 @@ def test_display_read_requires_auth_and_returns_only_display_fields(monkeypatch,
     monkeypatch.setattr(auth_router, "AUTH_ENABLED", False)
     response = client.get("/api/settings/display")
     assert response.status_code == 200
-    assert response.json() == {"content_font_scale": 125, "content_line_spacing": "normal"}
+    assert response.json() == {
+        "content_font_scale": 125,
+        "content_line_spacing": "normal",
+        "show_model_thinking": False,
+    }
 
 
 def test_llm_provider_choices_include_cloudgpu() -> None:

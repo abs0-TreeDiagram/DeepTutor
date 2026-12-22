@@ -185,7 +185,9 @@ class SidebarNavOrder(BaseModel):
 
 
 class DisplaySettings(BaseModel):
-    """Account-scoped learning text preferences; no interface chrome settings."""
+    """Account-scoped learning display preferences."""
+
+    show_model_thinking: bool = False
 
     content_font_scale: Literal[90, 100, 110, 125, 150] = 100
     content_line_spacing: Literal["compact", "normal", "relaxed"] = "normal"
@@ -2463,7 +2465,7 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 
 @router.get("/display", response_model=DisplaySettings)
 async def get_display_settings() -> DisplaySettings:
-    """Read learning typography through the authenticated, request-scoped router."""
+    """Read learning display preferences through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
 
 

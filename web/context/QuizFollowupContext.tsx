@@ -31,7 +31,8 @@ import { updateNotebookEntry } from "@/lib/notebook-api";
 import { notifySessionsChanged } from "@/lib/session-events";
 import { pendingReadSave } from "@/lib/read-range-api";
 import { shouldAppendEventContent } from "@/lib/stream";
-import { hasPendingAskUser } from "@/lib/ask-user-state";
+import { hasPendingAskUser, hasPendingAskUserInMessages } from "@/lib/ask-user-state";
+import { shouldSkipThinking } from "@/lib/thinking-display";
 import {
   SUBMIT_CONNECT_RETRY_INTERVAL_MS,
   SUBMIT_CONNECT_RETRY_LIMIT,
@@ -51,9 +52,8 @@ export interface FollowupMessage {
   content: string;
   /**
    * Stream events that produced this message (assistant turns only).
-   * Keeping the full event log on the assistant message lets the
-   * follow-up tab render the same inline trace rows (``TraceFlow``) the
-   * main chat uses — reasoning blocks, tool calls, stage transitions, etc.
+   * Adjacent text deltas from the same model call share one entry. Tool,
+   * card and stage boundaries remain available to the inline trace.
    */
   events?: StreamEvent[];
   /** Passages the learner quoted with this message (user turns only). */
@@ -62,6 +62,10 @@ export interface FollowupMessage {
 
 export interface FollowupThreadState {
   isOpen: boolean;
+  sideChat?: boolean;
+  /** The last turn was restored from storage or acknowledged as persisted. */
+  replayable?: boolean;
+  historyReleased?: boolean;
   input: string;
   isStreaming: boolean;
   currentStage: string;
@@ -71,6 +75,46 @@ export interface FollowupThreadState {
   error: string | null;
   /** The skills and connectors this thread narrows itself to. */
   resourceSelection: { skills: string[]; mcp: string[] };
+}
+
+const MAX_IDLE_SIDE_CHATS = 4;
+
+// Keep keys, server bindings and resource selections even when their transcript
+// is cold. A tab can be switched away before its first session id arrives.
+// Quiz follow-ups also drive the message-count badge on the parent question.
+function trimIdleSideChats(threads: Record<string, FollowupThreadState>) {
+  let remaining = MAX_IDLE_SIDE_CHATS;
+  for (const key of Object.keys(threads).reverse()) {
+    const state = threads[key];
+    if (
+      !state.sideChat || state.isOpen || !state.replayable || !state.sessionId ||
+      state.isStreaming || state.activeTurnId || state.input || state.error ||
+      !state.messages.length || hasPendingAskUserInMessages(state.messages)
+    ) continue;
+    if (remaining-- > 0) continue;
+    threads[key] = { ...state, messages: [], historyReleased: true };
+  }
+}
+
+// The transport already consumed the individual sequence numbers. Coalesce
+// only the UI copy of plain deltas, never events on opposite sides of a card.
+function appendThreadEvent(events: StreamEvent[], event: StreamEvent): StreamEvent[] {
+  const last = events.at(-1);
+  if (
+    last && (event.type === "content" || event.type === "thinking") &&
+    event.type === last.type && event.turn_id === last.turn_id &&
+    event.stage === last.stage && event.source === last.source &&
+    event.metadata?.trace_kind === "llm_chunk" &&
+    last.metadata?.trace_kind === "llm_chunk" &&
+    last.metadata.call_id === event.metadata.call_id &&
+    last.metadata.call_kind === event.metadata.call_kind &&
+    last.metadata.call_state === event.metadata.call_state
+  ) {
+    const next = events.slice();
+    next[next.length - 1] = { ...last, content: last.content + event.content };
+    return next;
+  }
+  return [...events, event];
 }
 
 export function createEmptyThreadState(): FollowupThreadState {
@@ -276,10 +320,22 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
       key: string,
       updater: (prev: FollowupThreadState) => FollowupThreadState,
     ) => {
-      setThreads((prev) => ({
-        ...prev,
-        [key]: updater(prev[key] ?? createEmptyThreadState()),
-      }));
+      setThreads((prev) => {
+        const state = updater(prev[key] ?? createEmptyThreadState());
+        if (state === prev[key]) return prev;
+        const next = { ...prev };
+        const idle = state.sideChat && !state.isOpen && !state.isStreaming;
+        // Reinsert on becoming idle so cache order follows recent use.
+        if (idle) delete next[key];
+        if (
+          idle && !state.sessionId && !state.activeTurnId && !state.messages.length &&
+          !state.input && !state.error && !state.resourceSelection.skills.length &&
+          !state.resourceSelection.mcp.length
+        ) return next;
+        next[key] = state;
+        if (idle) trimIdleSideChats(next);
+        return next;
+      });
     },
     [],
   );
@@ -310,6 +366,7 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
 
   const handleThreadEvent = useCallback(
     (key: string, event: StreamEvent) => {
+      if (shouldSkipThinking(event)) return;
       if (event.type === "session") {
         const metadata = (event.metadata ?? {}) as {
           session_id?: string;
@@ -342,6 +399,8 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
           isStreaming: false,
           currentStage: "",
           activeTurnId: null,
+          replayable: event.metadata?.status === "completed" &&
+            event.metadata?.assistant_message_id != null,
         }));
         // The first turn usually names the thread; refresh the lists so the
         // marker's popover shows the question instead of "Side chat".
@@ -373,9 +432,6 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
             next.activeTurnId = null;
           }
         }
-        // Append the streaming event to the latest assistant message's
-        // event log so the trace surface can render the full reasoning /
-        // tool-call narrative — matching the main chat's behaviour.
         const messages = [...prev.messages];
         let last = messages[messages.length - 1];
         if (!last || last.role !== "assistant") {
@@ -383,7 +439,7 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
         } else {
           messages[messages.length - 1] = {
             ...last,
-            events: [...(last.events ?? []), event],
+            events: appendThreadEvent(last.events ?? [], event),
           };
         }
         last = messages[messages.length - 1];
@@ -489,7 +545,7 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
 
       updateThread(input.questionKey, (prev) => ({
         ...prev,
-        isOpen: true,
+        replayable: false,
         input: "",
         isStreaming: true,
         error: null,
@@ -655,24 +711,24 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
 
   const hydrateThread = useCallback(
     (key: string, sessionId: string, messages: HydratedFollowupMessage[]) => {
-      // Skip when the thread already holds local state — we never
-      // overwrite an active conversation with a stale snapshot. The
-      // ``sessionId`` check covers the case where the in-memory thread
-      // is empty but we already wired a session id from a prior call.
-      const current = threadsRef.current[key];
-      if (current && (current.messages.length > 0 || current.isStreaming)) {
-        return;
-      }
-      updateThread(key, (prev) => ({
-        ...prev,
-        sessionId,
-        messages: messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-          events: m.events ?? [],
-          ...(m.quotes?.length ? { quotes: m.quotes } : {}),
-        })),
-      }));
+      // Check the current snapshot inside the update: a send or a different
+      // binding can arrive in the same batch as this history response.
+      updateThread(key, (prev) => {
+        if (prev.messages.length || prev.isStreaming) return prev;
+        if (prev.sessionId && prev.sessionId !== sessionId) return prev;
+        return {
+          ...prev,
+          sessionId,
+          replayable: true,
+          historyReleased: false,
+          messages: messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            events: m.events ?? [],
+            ...(m.quotes?.length ? { quotes: m.quotes } : {}),
+          })),
+        };
+      });
     },
     [updateThread],
   );

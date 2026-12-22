@@ -15,12 +15,12 @@
  */
 
 import {
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
+  useState,
 } from "react";
 import {
   HelpCircle,
@@ -50,6 +50,9 @@ import {
 import { apiUrl } from "@/lib/api";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
 import { getSession } from "@/lib/session-api";
+import { hasPendingAskUser } from "@/lib/ask-user-state";
+import { filterThinkingEvents, useThinkingDisplay, visibleModelText } from "@/lib/thinking-display";
+import { useFollowupTranscript } from "./useFollowupTranscript";
 
 /** Resolve a possibly-relative AttachmentStore URL to an absolute one. */
 function resolveImageSrc(url: string | null | undefined): string {
@@ -59,6 +62,7 @@ function resolveImageSrc(url: string | null | undefined): string {
 }
 
 interface QuizFollowupTabBodyProps {
+  open?: boolean;
   context: QuizFollowupTabContext;
   resourceCatalog?: ComposerResourceCatalog;
   agents?: { name: string; kind?: string }[];
@@ -69,6 +73,7 @@ interface QuizFollowupTabBodyProps {
 }
 
 export default function QuizFollowupTabBody({
+  open = true,
   context,
   resourceCatalog,
   agents,
@@ -78,72 +83,61 @@ export default function QuizFollowupTabBody({
   const { t } = useTranslation();
   const controller = useQuizFollowupController();
   const thread = useFollowupThread(context.questionKey);
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const shouldFollowRef = useRef(true);
+  const { scroller, handleScroll, released } = useFollowupTranscript(open);
+  const isSideChat = Boolean(context.sideChat);
+  const questionKey = context.questionKey;
+  const [failed, setFailed] = useState(false);
+  const historyId = thread.historyReleased
+    ? thread.sessionId
+    : thread.sessionId || thread.messages.length || thread.isStreaming
+      ? null
+      : context.followupSessionId;
 
-  // Pin-to-bottom autoscroll: direct ``scrollTop = scrollHeight`` in
-  // layout phase, no smooth animation. ``scrollIntoView`` with
-  // ``behavior: 'smooth'`` was the previous strategy here, but it
-  // races against the next-frame layout update during fast streams
-  // (the in-flight animation interrupts itself when a new delta
-  // lands and grows the container again), producing the visible
-  // jitter we're trying to eliminate. The pin pattern matches what
-  // ``useChatAutoScroll`` does on the main chat surface so the two
-  // surfaces feel identical mid-stream.
-  useLayoutEffect(() => {
-    if (!shouldFollowRef.current) return;
-    const el = scrollerRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [thread.messages, thread.isStreaming]);
+  // The active tab retains its thread even while the viewer is tucked away.
+  // Its composer and any unanswered picker own unsent input.
+  useEffect(() => {
+    if (!isSideChat) return;
+    controller.updateThread(questionKey, (prev) => ({ ...prev, sideChat: true, isOpen: true }));
+    return () => {
+      controller.updateThread(questionKey, (prev) => ({ ...prev, isOpen: false }));
+    };
+  }, [controller, questionKey, isSideChat]);
 
-  const handleScroll = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    shouldFollowRef.current =
-      el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  }, []);
+  const submitReply = useCallback(
+    (reply: Parameters<typeof controller.submitAskUserReply>[1]) =>
+      controller.submitAskUserReply(questionKey, reply),
+    [controller, questionKey],
+  );
 
   // Hydrate prior chat history when the tab opens and the notebook
   // entry has a persisted ``followup_session_id``. Skipped when the
   // in-memory thread is already populated (page reload while the
   // controller still holds state, or the user toggles the tab).
   useEffect(() => {
-    const followupSessionId = context.followupSessionId;
-    if (!followupSessionId) return;
-    if (thread.messages.length > 0 || thread.sessionId) return;
-    let cancelled = false;
+    if (!open || !historyId || failed) return;
+    const abort = new AbortController();
     const run = async () => {
       try {
-        const detail = await getSession(followupSessionId);
-        if (cancelled || !detail) return;
+        const detail = await getSession(historyId, abort.signal);
+        if (abort.signal.aborted) return;
         const hydrated = (detail.messages ?? []).map((m) => ({
           role: m.role,
           content: m.content || "",
-          events: m.events ?? [],
+          events: filterThinkingEvents(m.events ?? []),
           quotes: (m.attachments ?? []).filter(isQuoteAttachment).map(quoteText),
         }));
         controller.hydrateThread(
-          context.questionKey,
-          followupSessionId,
+          questionKey,
+          historyId,
           hydrated,
         );
       } catch {
-        /* best-effort — leave the thread empty so the user can re-ask */
+        if (!abort.signal.aborted) setFailed(true);
       }
     };
     void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    context.followupSessionId,
-    context.questionKey,
-    controller,
-    thread.messages.length,
-    thread.sessionId,
-  ]);
+    return () => abort.abort();
+  }, [open, historyId, controller, questionKey, failed]);
 
   // A fresh side chat gets its server session id on the first turn. The
   // parent needs that id to persist the tab across reloads.
@@ -167,13 +161,13 @@ export default function QuizFollowupTabBody({
           (see app/globals.css) so the manual pin isn't fought by the
           browser's built-in scroll anchoring. */}
       <div
-        ref={scrollerRef}
+        ref={scroller}
         onScroll={handleScroll}
         data-chat-scroll-root="true"
         className="flex-1 overflow-y-auto px-4 pb-3 pt-1"
       >
         <div className="mx-auto flex max-w-[640px] flex-col gap-2.5">
-          {sideChat ? (
+          {released ? null : sideChat ? (
             // Beside a draft there is no conversation yet to be about.
             sideChat.parentSessionId ? (
             <PinnedCard icon={MessagesSquare} label={t("About this conversation")}>
@@ -198,7 +192,7 @@ export default function QuizFollowupTabBody({
             </PinnedCard>
           )}
 
-          {!sideChat && (
+          {!released && !sideChat && (
             <PinnedCard icon={PenLine} label={t("Your Answer")}>
               {context.userAnswer ? (
                 <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
@@ -246,7 +240,7 @@ export default function QuizFollowupTabBody({
             </PinnedCard>
           )}
 
-          {!sideChat && context.aiJudgment && (
+          {!released && !sideChat && context.aiJudgment && (
             <PinnedCard icon={Sparkles} label={t("AI Judgment")} tone="primary">
               <div className="text-[12.5px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
@@ -258,7 +252,14 @@ export default function QuizFollowupTabBody({
           )}
 
           <div className="flex flex-col gap-3 py-1">
-            {visibleMessages.length === 0 ? (
+            {historyId ? (
+              failed ? (
+                <div role="alert" className="flex gap-2 text-sm">
+                  {t("Failed to load session")}
+                  <button type="button" onClick={() => setFailed(false)}>{t("Retry")}</button>
+                </div>
+              ) : <span role="status">{t("Loading…")}</span>
+            ) : visibleMessages.length === 0 ? (
               // What this thread can see, so the first question is asked of
               // the right thing — the composer already says what to type.
               <p className="px-1 text-[12px] leading-[1.6] text-[var(--muted-foreground)]">
@@ -276,9 +277,12 @@ export default function QuizFollowupTabBody({
               </p>
             ) : (
               visibleMessages.map((message, index) => {
+                // Keep the actual picker mounted so a partially filled answer
+                // survives a close. No other row needs a hidden renderer.
+                if (released && !hasPendingAskUser(message.events)) return null;
                 if (message.role === "user") {
                   return (
-                    <div key={`user-${index}`} className="flex justify-end">
+                    <div key={`user-${index}`} data-followup-message="" className="flex justify-end">
                       <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-[14px] rounded-br-md bg-[var(--primary)] px-3 py-2 text-[13px] leading-[1.6] text-[var(--primary-foreground)]">
                         {message.quotes?.map((quote, qi) => (
                           <div
@@ -307,9 +311,8 @@ export default function QuizFollowupTabBody({
                     key={`assistant-${index}`}
                     message={message}
                     isStreaming={isStreamingThis}
-                    onSubmitUserReply={(reply) =>
-                      controller.submitAskUserReply(context.questionKey, reply)
-                    }
+                    onSubmitUserReply={submitReply}
+                    pickerOnly={released}
                   />
                 );
               })
@@ -319,7 +322,6 @@ export default function QuizFollowupTabBody({
                 {thread.error}
               </div>
             )}
-            <div ref={threadEndRef} />
           </div>
         </div>
       </div>
@@ -327,7 +329,7 @@ export default function QuizFollowupTabBody({
       {/* Composer — the same ChatComposer used on the main chat page,
           wired through FollowupChatComposer to route sends into the
           QuizFollowupController and keep its own state pool. */}
-      <div className="shrink-0 bg-[var(--card)] px-1 pt-1">
+      <div className="shrink-0 bg-[var(--card)] px-1 pt-1" inert={Boolean(historyId)}>
         <FollowupChatComposer
           context={context}
           resourceCatalog={resourceCatalog}
@@ -379,10 +381,11 @@ function PinnedCard({
  * card lives inline with the surrounding narration — mirroring the
  * default chat surface's behaviour from ``ChatMessages``.
  */
-function AssistantThreadMessage({
+const AssistantThreadMessage = memo(function AssistantThreadMessage({
   message,
   isStreaming,
   onSubmitUserReply,
+  pickerOnly,
 }: {
   message: {
     role: "user" | "assistant" | "system";
@@ -390,43 +393,53 @@ function AssistantThreadMessage({
     events?: import("@/features/chat/model/protocol").StreamEvent[];
   };
   isStreaming: boolean;
+  pickerOnly: boolean;
   onSubmitUserReply: (reply: {
     text?: string;
     answers?: Array<{ questionId: string; text: string }>;
   }) => void | boolean | Promise<void | boolean>;
 }) {
+  const showThinking = useThinkingDisplay();
+  const events = useMemo(
+    () => showThinking ? message.events : filterThinkingEvents(message.events ?? []),
+    [message.events, showThinking],
+  );
   const segments = useMemo(
     () =>
-      extractMessageSegments(message.events, message.content, {
+      extractMessageSegments(events, message.content, {
         streaming: isStreaming,
       }),
-    [message.events, message.content, isStreaming],
+    [events, message.content, isStreaming],
   );
   const hasInlineAskUser = segments.some((s) => s.kind === "ask_user");
   // Same split as the main chat surface: rounds that ran after a card
   // render below it, so this top trace keeps only what came before.
   const headerTraceEvents = useMemo(
-    () => leadingTraceEvents(message.events, segments),
-    [message.events, segments],
+    () => leadingTraceEvents(events, segments),
+    [events, segments],
+  );
+  const visible = useMemo(
+    () => visibleModelText(message.content, showThinking),
+    [message.content, showThinking],
   );
   // Smooth the trailing-text growth via the shared rAF typewriter so
   // the markdown renderer sees a steadily-growing string instead of
   // bursty deltas. Off when ``isStreaming`` is false — the hook
   // short-circuits to a pure pass-through in that case.
-  const smoothedContent = useSmoothStreamText(message.content, isStreaming);
+  const smoothedContent = useSmoothStreamText(visible, isStreaming && !pickerOnly && !hasInlineAskUser);
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <TraceFlow events={headerTraceEvents} isStreaming={isStreaming} />
+    <div className="flex flex-col gap-1.5" data-followup-message="">
+      {!pickerOnly && <TraceFlow events={headerTraceEvents} isStreaming={isStreaming} />}
       {hasInlineAskUser ? (
         segments.map((seg) =>
-          seg.kind === "text" ? (
+          pickerOnly && seg.kind !== "ask_user" ? null : seg.kind === "text" ? (
             seg.text ? (
               <div
                 key={seg.key}
                 className="text-[13px] leading-[1.6] text-[var(--foreground)]"
               >
-                <MarkdownRenderer content={seg.text} variant="compact" />
+                <MarkdownRenderer content={visibleModelText(seg.text, showThinking)} variant="compact" />
               </div>
             ) : null
           ) : seg.kind === "trace" ? (
@@ -445,17 +458,19 @@ function AssistantThreadMessage({
           // follow-up chat does not mount the mastery tools.
           null,
         )
-      ) : smoothedContent ? (
+      ) : !pickerOnly && smoothedContent ? (
         <div className="text-[13px] leading-[1.6] text-[var(--foreground)]">
           <MarkdownRenderer content={smoothedContent} variant="compact" />
         </div>
       ) : null}
       {/* Status row pinned to the bottom of the assistant output. */}
-      <StreamingStatus
-        events={message.events ?? []}
-        isStreaming={isStreaming}
-        content={message.content}
-      />
+      {!pickerOnly && (
+        <StreamingStatus
+          events={events ?? []}
+          isStreaming={isStreaming}
+          content={visible}
+        />
+      )}
     </div>
   );
-}
+});

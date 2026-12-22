@@ -91,6 +91,21 @@ beforeEach(() => {
     return response({})
   })
 })
+it('stages model thinking separately from text size and applies it per account', async () => {
+  await mount()
+  const toggle = screen.getByRole('switch', { name: 'thinkingDisplay.title' })
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  fireEvent.click(toggle)
+  await act(async () => { await settings.resetLearningText() })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(uiWrites()).toHaveLength(0)
+  await act(async () => { await settings.applyCatalog() })
+  expect(live.show_model_thinking).toBe(true)
+  fireEvent.click(toggle)
+  await act(async () => { await settings.applyCatalog() })
+  expect(live.show_model_thinking).toBe(false)
+})
+
 it('previews locally and preserves Save Draft, Discard, Apply and reset', async () => {
   const applied = vi.fn()
   window.addEventListener(LEARNING_DISPLAY_APPLIED, applied)

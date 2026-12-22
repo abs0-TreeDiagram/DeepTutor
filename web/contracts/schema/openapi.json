@@ -4325,7 +4325,7 @@
         "type": "object"
       },
       "DisplaySettings": {
-        "description": "Account-scoped learning text preferences; no interface chrome settings.",
+        "description": "Account-scoped learning display preferences.",
         "properties": {
           "content_font_scale": {
             "default": 100,
@@ -4348,6 +4348,11 @@
             ],
             "title": "Content Line Spacing",
             "type": "string"
+          },
+          "show_model_thinking": {
+            "default": false,
+            "title": "Show Model Thinking",
+            "type": "boolean"
           }
         },
         "title": "DisplaySettings",
@@ -14432,6 +14437,11 @@
               }
             ],
             "title": "Response Language"
+          },
+          "show_model_thinking": {
+            "default": false,
+            "title": "Show Model Thinking",
+            "type": "boolean"
           },
           "sidebar_description": {
             "anyOf": [
@@ -58052,7 +58062,7 @@
     },
     "/api/settings/display": {
       "get": {
-        "description": "Read learning typography through the authenticated, request-scoped router.",
+        "description": "Read learning display preferences through the authenticated, request-scoped router.",
         "operationId": "get_display_settings_api_settings_display_get",
         "parameters": [
           {

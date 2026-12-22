@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { memo } from "react";
 import { hasMarkdownMath } from "@/lib/latex";
 import SimpleMarkdownRenderer from "./SimpleMarkdownRenderer";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
@@ -29,7 +30,7 @@ function detectHtmlContent(content: string): boolean {
   return /<\/?[A-Za-z][\w:-]*(\s|>)/.test(content);
 }
 
-export default function MarkdownRenderer({
+function MarkdownRenderer({
   content,
   learningTextSize,
   className = "",
@@ -89,3 +90,7 @@ export default function MarkdownRenderer({
     />
   );
 }
+
+// The activity header and assessment actions can change throughout the next
+// turn. Keep already typeset paragraphs intact when their inputs are equal.
+export default memo(MarkdownRenderer);

@@ -59,7 +59,7 @@ export function useNotebook(session = '', courseId = ALL, pointId = ALL) {
     const version = ++request.current
     try {
       const data = await notesApi<StudyLibrary>(
-        open ? '' : '?session=' + encodeURIComponent(session)
+        open ? '' : '?' + new URLSearchParams({ session }).toString()
       )
       if (version !== request.current) return
       setEntries(data.entries)

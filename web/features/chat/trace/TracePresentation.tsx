@@ -1315,6 +1315,7 @@ function detectStreamingMode(
     const event = events[idx];
     const meta = (event.metadata ?? {}) as Record<string, unknown>;
     const callKind = String(meta.call_kind ?? "");
+    if (meta.trace_kind === "thinking_status") return "reasoning";
 
     if (event.type === "tool_call") {
       // Tool calls inherit the active stage so the top-level status stays

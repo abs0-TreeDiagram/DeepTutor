@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
+import { filterThinkingEvents, useThinkingDisplay } from "@/lib/thinking-display";
 import { ReadRail } from "./ReadRail";
 import { useReadRanges } from "./useReadRanges";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -196,6 +197,8 @@ const VideoLessonViewer = dynamic(
 );
 
 
+const EMPTY_ATTACHMENTS: MessageAttachment[] = [];
+
 interface ChatMessageItem {
   id?: MessageId;
   role: "user" | "assistant" | "system";
@@ -212,6 +215,31 @@ interface ChatMessageItem {
   failedSubmissionNoLlmAccess?: boolean;
   failedSubmissionNeedsReview?: boolean;
   orphanedFailedTurn?: OrphanedFailedTurn;
+}
+
+// Rows are immutable. A new token changes only the live reply, so reuse the
+// Markdown and event checks for all older rows without keeping them alive.
+function inspectReply(msg: ChatMessageItem) {
+  const events = msg.events ?? [];
+  const visible = hasVisibleMarkdownContent(msg.content);
+  const terminalError = events.findLast(
+    event => event.type === "error" && Boolean(event.metadata?.turn_terminal),
+  ) ?? (!visible ? events.findLast(event => event.type === "error") : undefined);
+  const stopped = terminalError?.metadata?.status === "cancelled" ||
+    events.some(event => event.type === "done" && event.metadata?.status === "cancelled");
+  const emptyResponse = !visible && !msg.attachments?.length &&
+    !events.some(event => ["result", "tool_call", "tool_result", "wait_for_input"].includes(event.type));
+  return { visible, terminalError, stopped, emptyResponse };
+}
+
+const replyChecks = new WeakMap<ChatMessageItem, ReturnType<typeof inspectReply>>();
+function replyStatus(msg: ChatMessageItem) {
+  let result = replyChecks.get(msg);
+  if (!result) {
+    result = inspectReply(msg);
+    replyChecks.set(msg, result);
+  }
+  return result;
 }
 
 interface NotebookReferenceGroup {
@@ -680,7 +708,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   onChallengeMasteryQuestion?: (questionId: string) => void | boolean | Promise<void | boolean>;
 }) {
   const { t } = useTranslation();
-  const events = useMemo(() => msg.events ?? [], [msg.events]);
+  const showThinking = useThinkingDisplay();
+  const events = useMemo(
+    () => showThinking ? msg.events ?? [] : filterThinkingEvents(msg.events ?? []),
+    [msg.events, showThinking],
+  );
   const readingMaterialId = researchRequestSnapshot?.readingMaterialId;
   const readingMaterialRevision =
     researchRequestSnapshot?.readingMaterialRevision;
@@ -870,11 +902,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   const messageSegments = useMemo(
     () =>
       useInlineSegments
-        ? extractMessageSegments(msg.events, msg.content, {
+        ? extractMessageSegments(events, msg.content, {
             streaming: isStreaming,
           })
         : [],
-    [useInlineSegments, msg.events, msg.content, isStreaming],
+    [useInlineSegments, events, msg.content, isStreaming],
   );
   // Pages already drawn at the tool call that presented them; the fallback
   // below only stacks the ones this layout had no place for.
@@ -1023,7 +1055,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         // called no tools is the whole trace. Say that the server still holds
         // it, so the header stays openable and the click can fetch it.
         hasStoredTrace={Boolean(
-          msg.trace?.turn_id &&
+          msg.trace?.turn_id && showThinking &&
             (msg.trace?.truncated ||
               (msg.trace?.total ?? 0) > (msg.events?.length ?? 0)),
         )}
@@ -2262,18 +2294,8 @@ export const ChatMessageList = memo(function ChatMessageList({
         const isActiveAssistant =
           isStreaming && i === lastRenderedAssistantIndex;
         const msgDone = !isActiveAssistant;
-        const showActions = msgDone && hasVisibleMarkdownContent(msg.content);
-        const events = msg.events ?? [];
-        const terminalError = [...events].reverse().find(
-          (event) => event.type === "error" && Boolean(event.metadata?.turn_terminal),
-        ) ?? (!hasVisibleMarkdownContent(msg.content)
-          ? [...events].reverse().find((event) => event.type === "error")
-          : undefined);
-        const stopped = terminalError?.metadata?.status === "cancelled" ||
-          events.some((event) => event.type === "done" && event.metadata?.status === "cancelled");
-        const emptyResponse = !hasVisibleMarkdownContent(msg.content) &&
-          !msg.attachments?.length &&
-          !events.some((event) => ["result", "tool_call", "tool_result", "wait_for_input"].includes(event.type));
+        const { visible, terminalError, stopped, emptyResponse } = replyStatus(msg);
+        const showActions = msgDone && visible;
         const terminalErrorRetryable = Boolean(
           (terminalError?.metadata as { retryable?: boolean } | undefined)
             ?.retryable,
@@ -2337,7 +2359,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               />
             )}
             <InlineFileCardProvider
-              attachments={msg.attachments ?? []}
+              attachments={msg.attachments ?? EMPTY_ATTACHMENTS}
               events={msg.events}
               onOpen={onPreviewAttachment}
             >
@@ -2366,7 +2388,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
             )}
             <GeneratedFileCards
-              attachments={msg.attachments ?? []}
+              attachments={msg.attachments ?? EMPTY_ATTACHMENTS}
               events={msg.events}
               content={msg.content}
               onOpen={onPreviewAttachment}

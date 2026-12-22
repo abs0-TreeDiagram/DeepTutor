@@ -864,11 +864,10 @@ function SessionViewerPanelInner(
       // one on screen first); opening one bare reuses only a blank one.
       const target = text
         ? (sideChats.find((tab) => tab.id === activeTabId) ?? sideChats.at(-1))
-        : sideChats.find(
-            (tab) =>
-              !tab.context.followupSessionId &&
-              (followups?.getThread(tab.context.questionKey).messages.length ?? 0) === 0,
-          );
+        : sideChats.find((tab) => {
+            const thread = followups?.getThread(tab.context.questionKey);
+            return !tab.context.followupSessionId && !thread?.sessionId && !thread?.messages.length;
+          });
       if (target) {
         const existingSource = target.context.sideChat?.sourceMessageId ?? null;
         // A new selection is an explicit move: the thread follows the passage
@@ -1488,12 +1487,14 @@ function SessionViewerPanelInner(
         ) : activeTab?.kind === "quiz-followup" ? (
           <QuizFollowupTabBody
             key={activeTab.context.questionKey}
+            open={open}
             context={activeTab.context}
             resourceCatalog={resourceCatalog}
           />
         ) : activeTab?.kind === "side-chat" ? (
           <QuizFollowupTabBody
             key={activeTab.context.questionKey}
+            open={open}
             // An open tab can outlive a branch switch or a new reply. Refresh
             // the reading boundary without changing the quoted passage.
             context={

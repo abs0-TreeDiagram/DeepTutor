@@ -657,6 +657,7 @@ def display_settings_http(monkeypatch, mu_isolated_root, as_user):
                 {
                     "content_font_scale": scale,
                     "content_line_spacing": spacing,
+                    "show_model_thinking": name == "alice",
                     "sidebar_description": f"private-{name}",
                     "theme": "dark",
                 }
@@ -664,7 +665,11 @@ def display_settings_http(monkeypatch, mu_isolated_root, as_user):
         headers[name] = {
             "Authorization": "Bearer " + auth_service.create_token(name, "user", record["id"])
         }
-        expected[name] = {"content_font_scale": scale, "content_line_spacing": spacing}
+        expected[name] = {
+            "content_font_scale": scale,
+            "content_line_spacing": spacing,
+            "show_model_thinking": name == "alice",
+        }
 
     app = FastAPI()
     app.include_router(

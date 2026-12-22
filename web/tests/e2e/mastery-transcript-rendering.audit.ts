@@ -42,6 +42,17 @@ async function openSession(page: Page, sessionMessages = messages) {
       return route.fulfill({ json: { ranges } });
     }
     const fixtures: Record<string, unknown> = {
+      "/api/task-board": { cards: [], columns: [] },
+      [`/api/sessions/${sessionId}/threads`]: {
+        threads: [{
+          id: "side", session_id: "side", title: "Test transcript", created_at: 10,
+          updated_at: 100, message_count: sessionMessages.length, last_message: "",
+          preferences: {
+            parent_session_id: sessionId, session_kind: "selection_tutor", answer_by: "dito",
+          },
+        }],
+      },
+      "/api/sessions/side": { session_id: "side", messages: sessionMessages },
       "/api/mastery-paths/notes": { entries: [], catalog: [] },
       [`/api/sessions/${sessionId}/read-ranges`]: { messages: readingMarks },
       "/api/auth/status": { enabled: false, authenticated: true, role: "admin", is_admin: true },
@@ -168,6 +179,34 @@ test("the two tracks share a reply and preserve questions until explicitly overw
   await page.mouse.move(resolve.x, resolve.y + 4, { steps: 4 });
   await page.mouse.up();
   await expect.poll(marks).toEqual([["understood", "First. Second $x^2$. Third. Fourth."]]);
+});
+
+test("closing the viewer frees equations and preserves the draft and reading position", async ({ page }) => {
+  test.setTimeout(90_000);
+  await openSession(page, messages.slice(0, 24));
+  await expect(page.locator(".katex")).toHaveCount(481, { timeout: 15000 });
+  const activity = page.locator('button[aria-label="Activity"][aria-pressed]');
+  await activity.click();
+  await page.locator('button[aria-label="New tab"]').click();
+  await page.getByText("Test transcript", { exact: true }).first().click();
+  const panel = page.locator(".dt-viewer-panel");
+  const formulas = panel.locator(".katex");
+  await expect(formulas).toHaveCount(481, { timeout: 15000 });
+  const input = panel.locator("textarea:visible").first();
+  await input.fill("Keep this draft");
+  const scroll = panel.locator("[data-chat-scroll-root]");
+  await scroll.evaluate(el => { el.scrollTop = 2500; });
+  const position = () => scroll.evaluate(el => el.scrollTop);
+  await expect.poll(position).toBe(2500);
+  await panel.locator('button[aria-label="Close viewer"]').click();
+  await expect(formulas).toHaveCount(0);
+  await expect(page.locator(".katex")).toHaveCount(481);
+  await activity.click();
+  await expect(formulas).toHaveCount(481, { timeout: 15000 });
+  await expect(input).toHaveValue("Keep this draft");
+  await expect.poll(position).toBe(2500);
+  await scroll.evaluate(el => { el.scrollTop = 1400; });
+  await expect.poll(position).toBe(1400);
 });
 
 test("a long learning transcript defers offscreen formulas without losing history or draft text", async ({ page }) => {
