@@ -819,7 +819,7 @@ export function MasteryStudy({
             >
               <div
                 data-chat-column="true"
-                className="mx-auto w-full max-w-[900px] px-4 pb-8 pt-7 sm:px-7"
+                className="mx-auto w-full max-w-[900px] pl-[36px] pr-4 pb-8 pt-7 sm:pr-7"
               >
                 {/* What this sitting is not. It stays visible for the whole
                     conversation rather than only on the empty state: the

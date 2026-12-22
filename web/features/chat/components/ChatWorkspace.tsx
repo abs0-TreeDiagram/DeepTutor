@@ -2924,7 +2924,7 @@ export default function ChatWorkspace() {
                   >
                     <div
                       data-chat-column="true"
-                      className="mx-auto w-full max-w-[960px] space-y-9 px-6"
+                      className="mx-auto w-full max-w-[960px] space-y-9 pl-[36px] pr-6"
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList

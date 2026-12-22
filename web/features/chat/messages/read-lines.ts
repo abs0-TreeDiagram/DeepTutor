@@ -1,7 +1,8 @@
 import { projection } from '@/lib/study-marks'
-import type { ReadRange } from '@/lib/read-range-api'
+import type { ReadRange, ReadState } from '@/lib/read-range-api'
 
 type Span = { start: number; end: number }
+type Passage = Span & { state: ReadState }
 export type Line = Span & { top: number; bottom: number }
 export type Layout = { text: string; lines: Line[] }
 
@@ -76,10 +77,11 @@ export function nearestLine(lines: Line[], y: number) {
   return lines.reduce((best, line) => (distance(line) < distance(best) ? line : best))
 }
 
-function anchor(text: string, { start, end }: Span): ReadRange {
+function anchor(text: string, { start, end, state }: Passage): ReadRange {
   while (start < end && /\s/.test(text[start])) start++
   while (end > start && /\s/.test(text[end - 1])) end--
   return {
+    state,
     start,
     end,
     quote: text.slice(start, end),
@@ -88,19 +90,70 @@ function anchor(text: string, { start, end }: Span): ReadRange {
   }
 }
 
-// Keep offsets in UTF-16, not line numbers or pixels. Adjacent selections
-// separated solely by Markdown whitespace form one continuous passage.
-export function mergeRanges(text: string, spans: Span[]): ReadRange[] {
-  const merged: Span[] = []
-  for (const { start, end } of [...spans].sort((a, b) => a.start - b.start)) {
-    const previous = merged.at(-1)
-    if (previous && !text.slice(previous.end, start).trim()) {
-      previous.end = Math.max(previous.end, end)
+// Only a click on the understood track fills gaps. A deliberate selection
+// replaces both kinds of marks within the span, preserving both tails.
+function paint(text: string, ranges: Passage[], mark: Passage, fill = false) {
+  const pieces: Passage[] = []
+  let start = mark.start
+  for (const old of ranges) {
+    if (old.end <= mark.start || old.start >= mark.end) {
+      pieces.push(old)
+    } else if (fill) {
+      if (start < old.start) pieces.push({ ...mark, start, end: old.start })
+      pieces.push(old)
+      start = old.end
     } else {
-      merged.push({ start, end })
+      if (old.start < mark.start) pieces.push({ ...old, end: mark.start })
+      if (old.end > mark.end) pieces.push({ ...old, start: mark.end })
+    }
+  }
+  if (start < mark.end) pieces.push({ ...mark, start })
+
+  // Rebuild UTF-16 anchors after splitting. Merge matching passages across
+  // Markdown whitespace only, even when adjacent lines changed state.
+  const merged: Passage[] = []
+  for (const piece of pieces.sort((a, b) => a.start - b.start)) {
+    const last = merged.at(-1)
+    if (last && last.state === piece.state && !text.slice(last.end, piece.start).trim()) {
+      last.end = piece.end
+    } else {
+      merged.push({ ...piece })
     }
   }
   return merged.map(span => anchor(text, span)).filter(mark => mark.quote)
+}
+
+export function selectLines(
+  text: string,
+  ranges: Passage[],
+  state: ReadState,
+  from: Span,
+  to?: Span
+) {
+  const fill = !to && state === 'understood'
+  const start = fill ? 0 : Math.min(from.start, to?.start ?? from.start)
+  const end = Math.max(from.end, to?.end ?? from.end)
+  return paint(text, ranges, { state, start, end }, fill)
+}
+
+export type Edit = { index: number; edge: 'start' | 'end' }
+
+export function resizeRange(view: Layout, ranges: ReadRange[], { index, edge }: Edit, line: Line) {
+  const old = ranges[index]
+  if (!old) return ranges
+  const span = { ...old }
+  if (edge === 'start') {
+    const last = view.lines.findLast(row => row.start < old.end)
+    span.start = Math.min(line.start, last?.start ?? old.start)
+  } else {
+    const first = view.lines.find(row => row.end > old.start)
+    span.end = Math.max(line.end, first?.end ?? old.end)
+  }
+  return paint(
+    view.text,
+    ranges.filter(item => item !== old),
+    span
+  )
 }
 
 export function locateRanges(text: string, ranges: ReadRange[]) {
@@ -119,8 +172,9 @@ export function locateRanges(text: string, ranges: ReadRange[]) {
     // a change in rendering. Let the user clear obsolete anchors instead.
     const start = text.indexOf(mark.quote)
     if (!mark.quote || start < 0 || text.indexOf(mark.quote, start + 1) !== -1) return null
-    result.push(anchor(text, { start, end: start + mark.quote.length }))
+    result.push(anchor(text, { state: mark.state, start, end: start + mark.quote.length }))
   }
+  if (result.some((mark, index) => index > 0 && result[index - 1].end > mark.start)) return null
   return result
 }
 

@@ -20,7 +20,9 @@ import pytest
 from deeptutor.api.routers.sessions import _attach_orphaned_failed_turns
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.models import CurrentUser, UserScope
+from deeptutor.services.session._turn_runtime_shared import _resolve_side_chat_context
 from deeptutor.services.session.pocketbase_store import PocketBaseSessionStore
+from deeptutor.services.session.read_ranges import read_excerpts
 
 pytestmark = pytest.mark.asyncio
 
@@ -149,7 +151,7 @@ async def test_create_session_stamps_current_user(fake_pb) -> None:
 
 async def test_read_ranges_are_bound_to_the_owner_and_reply(fake_pb) -> None:
     store = PocketBaseSessionStore()
-    marks = [{"start": 0, "end": 1, "quote": "A"}]
+    marks = [{"start": 0, "end": 1, "quote": "A", "state": "confused"}]
     with as_user("alice"):
         await store.create_session(session_id="one")
         user = await store.add_message("one", "user", "Question")
@@ -171,6 +173,45 @@ async def test_read_ranges_are_bound_to_the_owner_and_reply(fake_pb) -> None:
             replace_assistant_message_id=reply,
         )
         assert await store.get_read_ranges("one") == {}
+
+
+async def test_read_range_upgrade_cleans_only_the_opened_owned_session(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    old = {"start": 0, "end": 1, "quote": "A"}
+    current = {"start": 1, "end": 2, "quote": "B", "state": "understood"}
+    messages = fake_pb.collection("messages")
+    with as_user("alice"):
+        await store.create_session(session_id="one")
+        reply = await store.add_message(
+            "one", "assistant", "A", metadata={"read_ranges": [old], "x": 42}
+        )
+        other = await store.add_message(
+            "one", "assistant", "AB", metadata={"read_ranges": [old, current]}
+        )
+    with as_user("bob"):
+        assert await store.get_read_ranges("one") is None
+        assert messages.get_one(reply).metadata_json["read_ranges"] == [old]
+    with as_user("alice"):
+        assert await store.get_read_ranges("one") == {str(other): [current]}
+        assert messages.get_one(reply).metadata_json == {"x": 42}
+        assert messages.get_one(other).metadata_json["read_ranges"] == [current]
+
+
+async def test_side_chat_omits_ambiguous_pocketbase_branch_marks(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        await store.create_session(session_id="one")
+        user = await store.add_message("one", "user", "Question")
+        first = await store.add_message("one", "assistant", "A", parent_message_id=user)
+        mark = {"start": 0, "end": 1, "quote": "A", "state": "confused"}
+        assert await store.set_read_ranges("one", first, [mark])
+        ctx = {"parent_session_id": "one"}
+        assert '"confused": ["A"]' in (await _resolve_side_chat_context(store, ctx))["read_excerpts"]
+        other = await store.add_message("one", "assistant", "B", parent_message_id=user)
+        assert "read_excerpts" not in await _resolve_side_chat_context(store, ctx)
+        assert not read_excerpts(await store.get_messages_for_context("one", other))
+        assert '"confused": ["A"]' in read_excerpts(await store.get_messages_for_context("one", first))
+        assert await store.get_read_ranges("one") == {first: [mark]}
 
 
 async def test_context_builder_accepts_pocketbase_message_ids(fake_pb) -> None:

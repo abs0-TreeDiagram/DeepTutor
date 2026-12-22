@@ -17382,6 +17382,11 @@ export interface components {
       /** Start */
       readonly start: number;
       /**
+       * State
+       * @enum {string}
+       */
+      readonly state: "understood" | "confused";
+      /**
        * Suffix
        * @default
        */

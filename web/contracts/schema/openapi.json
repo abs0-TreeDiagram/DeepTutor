@@ -10611,6 +10611,14 @@
             "title": "Start",
             "type": "integer"
           },
+          "state": {
+            "enum": [
+              "understood",
+              "confused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
           "suffix": {
             "default": "",
             "maxLength": 128,
@@ -10619,6 +10627,7 @@
           }
         },
         "required": [
+          "state",
           "start",
           "end",
           "quote"

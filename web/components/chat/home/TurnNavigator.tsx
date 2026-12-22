@@ -40,12 +40,10 @@ import type { ChatOutlineEntry } from "@/lib/chat-outline";
  */
 
 /**
- * Room left of the *text* (not the column box) before the rail is worth
- * showing: the widest hovered tick plus the edge pad. Measuring the box
- * instead ignored the column's own padding and hid the rail at ordinary
- * laptop widths, where the prose still had ~48 px of empty margin.
+ * Keep the navigation ticks and their hover targets outside the column.
+ * Its left padding now holds both reading tracks.
  */
-const MIN_GUTTER_PX = 44;
+const MIN_GUTTER_PX = 58;
 /** Resting distance from the scrollport's left edge. */
 const EDGE_PAD_PX = 14;
 /**
@@ -57,7 +55,7 @@ const EDGE_PAD_PX = 14;
  */
 const EDGE_MAX_PX = 40;
 /** Clearance kept between the rail and the transcript column. */
-const RAIL_INSET_PX = 30;
+const RAIL_INSET_PX = 44; // widest tick (28px) + hover padding (16px)
 /** Extra px the rail hides itself by while idle, and reveals on hover. */
 const IDLE_RETREAT_PX = 7;
 /** A bubble is "current" once its top passes this line in the scrollport. */
@@ -138,9 +136,7 @@ export function TurnNavigator({
       const gutter =
         column.getBoundingClientRect().left -
         wrapper.getBoundingClientRect().left;
-      const textGutter =
-        gutter + (parseFloat(getComputedStyle(column).paddingLeft) || 0);
-      if (textGutter < MIN_GUTTER_PX) {
+      if (gutter < MIN_GUTTER_PX) {
         setLeft(null);
         return;
       }

@@ -98,7 +98,7 @@ it("waits for the parent reading mark before sending a side question", async () 
   const pending = Promise.withResolvers<Response>();
   const request = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(pending.promise);
   const save = putReadRanges("parent-1", "7", [
-    { start: 0, end: 4, quote: "Read", prefix: "", suffix: "" },
+    { state: "understood", start: 0, end: 4, quote: "Read", prefix: "", suffix: "" },
   ]);
   let controller: QuizFollowupController | null = null;
   render(

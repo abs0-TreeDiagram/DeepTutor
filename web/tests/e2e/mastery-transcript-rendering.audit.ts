@@ -31,7 +31,7 @@ const messages = Array.from({ length: 52 }, (_, index) => {
 });
 
 async function openSession(page: Page, sessionMessages = messages) {
-  const readingMarks: Record<string, { quote: string }[]> = {};
+  const readingMarks: Record<string, { quote: string; state: string }[]> = {};
   await page.routeWebSocket("**/ws/**", () => {});
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -94,7 +94,7 @@ test("the reading cursor follows the marked prose through resizing, reload and r
     m.id === 2 ? { ...m, content: text } : { ...m, content: "More." },
   ));
   const reply = page.locator('[data-chat-message-id="2"]');
-  const track = reply.locator("[data-read-track]");
+  const track = reply.locator('[data-read-track="understood"]');
   const marks = reply.locator("[data-read-mark]");
   const quotes = () => (reading["2"] ?? []).map(r => r.quote.replace(/\s+/g, " "));
   await expect(reply.locator(".katex-mathml")).toHaveCount(1);
@@ -130,6 +130,44 @@ test("the reading cursor follows the marked prose through resizing, reload and r
   await marks.first().locator("[data-read-remove]").click();
   await expect.poll(quotes).toEqual([]);
   await expect(marks).toHaveCount(0);
+});
+
+test("the two tracks share a reply and preserve questions until explicitly overwritten", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const text = ["First.", "Second $x^2$.", "Third.", "Fourth."].join("\n\n");
+  const reading = await openSession(page, messages.slice(0, 4).map(m =>
+    m.id === 2 ? { ...m, content: text } : { ...m, content: "More." },
+  ));
+  const reply = page.locator('[data-chat-message-id="2"]');
+  const track = (state: string) => reply.locator('[data-read-track="' + state + '"]');
+  await expect(reply.locator(".katex-mathml")).toHaveCount(1);
+  const point = async (state: string, line: number) => {
+    const box = (await track(state).boundingBox())!;
+    const row = (await reply.locator(".dt-markable-reply p").nth(line).boundingBox())!;
+    return { x: box.x + box.width / 2, y: row.y + row.height / 2 };
+  };
+  const marks = () => reading["2"]?.map(({ state, quote }) => [state, quote.replace(/\s+/g, " ")]);
+  const confusion = await point("confused", 1);
+  await page.mouse.click(confusion.x, confusion.y);
+  await expect.poll(marks).toEqual([["confused", "Second $x^2$."]]);
+  const end = await point("understood", 3);
+  expect(end.x).toBeGreaterThan(0);
+  expect(confusion.x - end.x).toBeGreaterThan(14);
+  await page.mouse.click(end.x, end.y);
+  await expect.poll(marks).toEqual([
+    ["understood", "First."],
+    ["confused", "Second $x^2$."],
+    ["understood", "Third. Fourth."],
+  ]);
+  await page.reload();
+  await expect(reply.locator('[data-read-mark="confused"]')).toHaveCount(1);
+  await expect(reply.locator('[data-read-mark="understood"]')).toHaveCount(2);
+  const resolve = await point("understood", 1);
+  await page.mouse.move(resolve.x, resolve.y - 4);
+  await page.mouse.down();
+  await page.mouse.move(resolve.x, resolve.y + 4, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(marks).toEqual([["understood", "First. Second $x^2$. Third. Fourth."]]);
 });
 
 test("a long learning transcript defers offscreen formulas without losing history or draft text", async ({ page }) => {

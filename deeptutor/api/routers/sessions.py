@@ -98,6 +98,7 @@ class BranchSelectionRequest(BaseModel):
 class ReadRange(BaseModel):
     """Half-open UTF-16 offsets in the rendered reply, with text anchors for reflow."""
 
+    state: Literal["understood", "confused"]
     start: int = Field(ge=0, le=10_000_000, strict=True)
     end: int = Field(gt=0, le=10_000_000, strict=True)
     quote: str = Field(min_length=1, max_length=120_000)

@@ -22,8 +22,15 @@ from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
 
-def _range(text, start=0):
-    return {"start": start, "end": start + len(text), "quote": text, "prefix": "", "suffix": ""}
+def _range(text, start=0, state="understood"):
+    return {
+        "state": state,
+        "start": start,
+        "end": start + len(text),
+        "quote": text,
+        "prefix": "",
+        "suffix": "",
+    }
 
 
 @pytest.mark.asyncio
@@ -38,7 +45,7 @@ async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(
     user = await store.add_message("one", "user", "What is E?")
     reply = await store.add_message("one", "assistant", "First\n\nSecond", metadata={"x": 42})
     before = await store.get_session("one")
-    ranges = [_range("First"), _range("Second", 7)]
+    ranges = [_range("First"), _range("Second", 7, "confused")]
     url = f"/one/messages/{reply}/read-ranges"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test/api/sessions/"
@@ -48,8 +55,10 @@ async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(
         for target in [f"/one/messages/{user}/read-ranges", f"/other/messages/{reply}/read-ranges"]:
             assert (await api.put(target, json={"ranges": ranges})).status_code == 404
         for invalid in [
+            [{"start": 0, "end": 1, "quote": "F"}],
+            [_range("First", state="read")],
             [_range(" ")],
-            [_range("xyz"), _range("y", 1)],
+            [_range("xyz"), _range("y", 1, "confused")],
             [_range("x", -1)],
             [_range("A" * 120_001)],
             [_range("x", i) for i in range(65)],
@@ -67,6 +76,36 @@ async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(
         row = (await store.get_messages_for_context("one"))[-1]
         assert row["metadata"] == {"x": 42}
         assert row["content"] == "First\n\nSecond"
+
+
+@pytest.mark.asyncio
+async def test_upgrade_removes_only_old_receipts_and_ignores_later_legacy_imports(tmp_path):
+    path = tmp_path / "history.db"
+    store = SQLiteSessionStore(path)
+    await store.create_session(session_id="one")
+    old = {"start": 0, "end": 5, "quote": "First"}
+    current = _range("Second", 7, "confused")
+    first = await store.add_message(
+        "one", "assistant", "First", metadata={"read_ranges": [old], "x": 42}
+    )
+    second = await store.add_message(
+        "one", "assistant", "First, Second", metadata={"read_ranges": [old, current]}
+    )
+    before = await store.get_session("one")
+    with store._connect() as conn:
+        # Simulate the previous release and a partially updated row.
+        conn.execute("DROP TABLE session_data_migrations")
+    store = SQLiteSessionStore(path)
+    assert await store.get_session("one") == before
+    assert await store.get_read_ranges("one") == {str(second): [current]}
+    rows = await store.get_messages_for_context("one")
+    assert rows[0]["id"] == first
+    assert rows[0]["metadata"] == {"x": 42}
+    assert rows[1]["metadata"]["read_ranges"] == [current]
+    await store.add_message("one", "assistant", "Legacy", metadata={"read_ranges": [old]})
+    assert await store.get_read_ranges("one") == {str(second): [current]}
+    assert not read_excerpts((await store.get_messages_for_context("one"))[-1:])
+    assert await SQLiteSessionStore(path).get_read_ranges("one") == {str(second): [current]}
 
 
 @pytest.mark.asyncio
@@ -88,14 +127,19 @@ async def test_read_ranges_respect_ancestry_and_survive_context_compaction(tmp_p
         )
 
     assert not (await build(first)).reading_context
-    ranges = [_range("First"), _range("last.", 15)]
+    ranges = [_range("First"), _range("last.", 15, "confused")]
     assert await store.set_read_ranges("one", str(first), ranges)
     assert not (await build(sibling)).reading_context
     assert not (await build(user)).reading_context
     result = await build(first)
     assert result.conversation_history[-1]["content"] == "First, second, last."
-    assert json.loads(result.reading_context.splitlines()[-1])["read"] == ["First", "last."]
+    assert json.loads(result.reading_context.splitlines()[-1]) == {
+        "opening": "First, second, last.",
+        "understood": ["First"],
+        "confused": ["last."],
+    }
     assert "阅读情况未知" in result.reading_context
+    assert "仅在与当前问题相关时" in result.reading_context
     assert "不据此评分" in result.reading_context
     await store.update_summary("one", "Stored summary", first)
     assert (await build(first)).reading_context == result.reading_context
@@ -111,16 +155,17 @@ async def test_side_chat_refreshes_marks_beyond_transcript_limit(tmp_path):
     user = await store.add_message("one", "user", "Original")
     first = await store.add_message("one", "assistant", "A" * 8_000 + "尾段")
     sibling = await store.add_message("one", "assistant", "Revised", parent_message_id=user)
-    await store.set_read_ranges("one", str(first), [_range("尾段", 8000)])
+    await store.set_read_ranges("one", str(first), [_range("尾段", 8000, "confused")])
     ctx = {"parent_session_id": "one", "source_message_id": first}
     side = await _resolve_side_chat_context(store, ctx)
     assert "尾段" not in side["conversation_messages"][-1]["content"]
-    assert "尾段" in _format_side_chat_context(side, language="zh")
+    assert '"confused": ["尾段"]' in _format_side_chat_context(side, language="zh")
     assert "never affect grades" in _format_side_chat_context(side, language="en")
     other = await _resolve_side_chat_context(store, {**ctx, "source_message_id": sibling})
     assert "尾段" not in _format_side_chat_context(other)
     await store.set_read_ranges("one", str(first), [])
     assert "尾段" not in _format_side_chat_context(await _resolve_side_chat_context(store, ctx))
+    assert "read_excerpts" not in await _resolve_side_chat_context(store, side)
     assert len(await store.get_messages("one")) == 3
 
 
@@ -162,6 +207,24 @@ def test_snapshot_is_bounded_and_preserves_both_ends_of_long_selections():
     assert "开始" in excerpt and "读到这里" in excerpt
 
 
+def test_snapshot_preserves_questions_ahead_of_recent_understood_text():
+    rows = [
+        {
+            "role": "assistant",
+            "content": f"Answer {i}",
+            "metadata": {"read_ranges": [_range("\\" * 12_000)]},
+        }
+        for i in range(20)
+    ]
+    rows[0]["metadata"]["read_ranges"] = [_range("Why here?", state="confused")]
+    excerpt = read_excerpts(rows)
+    assert len(excerpt) <= 4_800
+    entries = [json.loads(line) for line in excerpt.splitlines()]
+    assert entries[0] == {"opening": "Answer 0", "confused": ["Why here?"]}
+    assert entries[-1]["opening"] == "Answer 19"
+    assert entries[-1]["understood"]
+
+
 @pytest.mark.asyncio
 async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
     tmp_path, monkeypatch
@@ -192,7 +255,9 @@ async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
     await store.create_session(session_id="main")
     await store.add_message("main", "user", "Question")
     reply = await store.add_message("main", "assistant", "Intro. Derivation.")
-    await store.set_read_ranges("main", str(reply), [_range("Intro.")])
+    await store.set_read_ranges(
+        "main", str(reply), [_range("Intro."), _range("Derivation.", 7, "confused")]
+    )
     for sid, options in [
         ("main", {"parent_message_id": reply}),
         (
@@ -216,8 +281,9 @@ async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
         async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
             pass
     assert len(seen) == 2
-    assert '"read": ["Intro."]' in seen[0].metadata["reading_context"]
-    assert '"read": ["Intro."]' in seen[1].sidebar_context
+    for context in [seen[0].metadata["reading_context"], seen[1].sidebar_context]:
+        assert '"understood": ["Intro."]' in context
+        assert '"confused": ["Derivation."]' in context
     assert seen[1].metadata["reading_context"] == ""
     assert [row["content"] for row in await store.get_messages("main")] == [
         "Question",

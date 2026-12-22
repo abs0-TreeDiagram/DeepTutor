@@ -1217,6 +1217,8 @@ def _attach_side_chat_transcript(resolved: dict[str, Any], path: list[dict[str, 
     excerpts = read_excerpts(path)
     if excerpts:
         resolved["read_excerpts"] = excerpts
+    else:
+        resolved.pop("read_excerpts", None)
     resolved["conversation_messages"] = _side_chat_transcript(path, reserved=len(excerpts))
 
 

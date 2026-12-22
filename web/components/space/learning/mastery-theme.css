@@ -31,8 +31,8 @@
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"]:has(~ [data-chat-message-role="assistant"]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 500px;
-  /* The reading cursor lives inside the transcript's left padding. */
-  overflow-clip-margin: 24px;
+  /* Leave room for both 18px tracks and their focus outlines. */
+  overflow-clip-margin: 40px;
 }
 
 /* Keep wide equations scrollable inside the reply's paint boundary. A

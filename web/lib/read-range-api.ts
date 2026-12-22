@@ -2,7 +2,9 @@ import { apiFetch } from '@/shared/api/client'
 import { recoveryPrincipal } from './recovery-principal'
 import { scopedUrl } from './workspace-scope'
 
+export type ReadState = 'understood' | 'confused'
 export type ReadRange = {
+  state: ReadState
   start: number
   end: number
   quote: string

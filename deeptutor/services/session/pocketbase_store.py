@@ -39,6 +39,7 @@ from deeptutor.services.workspace.context import current_workspace_id
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
 from .provider_response_state import redact_private_message_metadata
+from .read_ranges import current_read_ranges
 from .recovery_events import worker_loss_events
 from .scope import StoreScope
 from .search import bounded_search_excerpt, normalize_search_query
@@ -1326,22 +1327,41 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def get_read_ranges(self, session_id: str) -> dict[str, list[dict[str, Any]]] | None:
-        if not _VALID_ID.fullmatch(session_id) or await self.get_session(session_id) is None:
+        if not _VALID_ID.fullmatch(session_id):
             return None
+        uid = _current_user_id()
 
         def read():
-            records = _pb().collection("messages").get_full_list(
-                query_params={
-                    "filter": f'session_id="{session_id}" && role="assistant"',
-                    "fields": "id,metadata_json",
-                }
-            )
-            result = {}
-            for record in records:
-                metadata = _json_loads(getattr(record, "metadata_json", None), {})
-                if isinstance(metadata, dict) and metadata.get("read_ranges"):
-                    result[str(record.id)] = metadata["read_ranges"]
-            return result
+            # Only migrate the owning user's open session. Share the writer's
+            # lock so a fresh mark cannot be overwritten by an old snapshot.
+            with self._prefs_lock(session_id, uid):
+                pb = _pb()
+                if _find_session_record(pb, session_id, uid, recycled=False) is None:
+                    return None
+                messages = pb.collection("messages")
+                records = messages.get_full_list(
+                    query_params={
+                        "filter": f'session_id="{session_id}" && role="assistant"',
+                        "fields": "id,metadata_json",
+                    }
+                )
+                result = {}
+                for record in records:
+                    metadata = _json_loads(getattr(record, "metadata_json", None), {})
+                    old = metadata.get("read_ranges") if isinstance(metadata, dict) else None
+                    if not isinstance(old, list) or not old:
+                        continue
+                    ranges = current_read_ranges(old)
+                    if len(ranges) != len(old):
+                        updated = dict(metadata)
+                        if ranges:
+                            updated["read_ranges"] = ranges
+                        else:
+                            updated.pop("read_ranges", None)
+                        messages.update(record.id, {"metadata_json": updated})
+                    if ranges:
+                        result[str(record.id)] = ranges
+                return result
 
         return await asyncio.to_thread(read)
 
@@ -1731,6 +1751,17 @@ class PocketBaseSessionStore:
                         break
                 else:
                     return []
+        elif any(row.get("parent_message_id") is not None for row in messages):
+            # A sidebar can omit the branch tip for opaque PocketBase IDs. If
+            # the records do not form one chain, no comprehension mark can be
+            # attributed to the selected branch with certainty. Keep the
+            # transcript intact and omit marks from this context only.
+            if any(
+                str(messages[i].get("parent_message_id")) != str(messages[i - 1]["id"])
+                for i in range(1, len(messages))
+            ):
+                for row in messages:
+                    row["metadata"].pop("read_ranges", None)
         return [
             {
                 "id": m["id"],

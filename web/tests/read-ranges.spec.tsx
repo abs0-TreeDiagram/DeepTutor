@@ -4,10 +4,12 @@ import { ChatMessageList } from '@/features/chat/messages/ChatMessageList'
 import {
   boundsFor,
   locateRanges,
-  mergeRanges,
   nearestLine,
   readLayout,
+  resizeRange,
+  selectLines,
 } from '@/features/chat/messages/read-lines'
+import { ReadRail } from '@/features/chat/messages/ReadRail'
 import { useReadRanges } from '@/features/chat/messages/useReadRanges'
 import { pendingReadSave } from '@/lib/read-range-api'
 import { initI18n } from '@/i18n/init'
@@ -15,8 +17,21 @@ import { initI18n } from '@/i18n/init'
 initI18n('en')
 afterEach(() => vi.restoreAllMocks())
 
-const first = { start: 0, end: 5, quote: 'First', prefix: '', suffix: '' }
-const both = { start: 0, end: 11, quote: 'First\nThird', prefix: '', suffix: '' }
+const first = {
+  state: 'understood' as const,
+  start: 0,
+  end: 5,
+  quote: 'First',
+  prefix: '',
+  suffix: '',
+}
+const both = { ...first, end: 11, quote: 'First\nThird' }
+const text = 'First\nSecond\nThird'
+const lines = [first, { start: 6, end: 12 }, { start: 13, end: 18 }].map((span, i) => ({
+  ...span,
+  top: 20 * i,
+  bottom: 20 * i + 15,
+}))
 const loaded = () => Response.json({ messages: { b: [first] } })
 
 it('measures line breaks only in the answer, with one unsplit TeX string per formula', () => {
@@ -43,14 +58,82 @@ it('measures line breaks only in the answer, with one unsplit TeX string per for
 })
 
 it('merges contiguous and overlapping passages and does not move ambiguous quotes', () => {
-  const text = 'First\nSecond\nThird'
-  const spans = mergeRanges(text, [{ start: 13, end: 18 }, first, { start: 2, end: 5 }])
+  const spans = selectLines(text, [first], 'understood', lines[2], lines[2])
   expect(spans.map(mark => mark.quote)).toEqual(['First', 'Third'])
-  expect(mergeRanges(text, [...spans, { start: 6, end: 12 }])).toEqual([
-    { start: 0, end: 18, quote: text, prefix: '', suffix: '' },
+  expect(selectLines(text, spans, 'understood', lines[1])).toEqual([
+    { ...first, end: 18, quote: text },
   ])
   expect(locateRanges('A ' + text, spans)?.map(mark => mark.start)).toEqual([2, 15])
   expect(locateRanges('A First, First', [first])).toBeNull()
+  expect(locateRanges('Third\nFirst', spans)).toBeNull()
+})
+
+it('keeps questions on a prefix click and overwrites only the selected passage on a drag', () => {
+  const full = selectLines(text, [], 'understood', lines[2])
+  const split = selectLines(text, full, 'confused', lines[1])
+  expect(split.map(({ state, quote }) => [state, quote])).toEqual([
+    ['understood', 'First'],
+    ['confused', 'Second'],
+    ['understood', 'Third'],
+  ])
+  const question = selectLines(text, [], 'confused', lines[1])
+  expect(selectLines(text, question, 'understood', lines[2])).toEqual(split)
+  expect(selectLines(text, split, 'understood', lines[2])).toEqual(split)
+  expect(selectLines(text, split, 'understood', lines[1], lines[1])).toEqual(full)
+  const reverse = selectLines(text, split, 'confused', lines[1], lines[0])
+  expect(reverse.map(({ state, quote }) => [state, quote])).toEqual([
+    ['confused', 'First\nSecond'],
+    ['understood', 'Third'],
+  ])
+  expect(locateRanges('A ' + text, split)?.map(m => m.state)).toEqual(split.map(m => m.state))
+})
+
+it('adjusts passage edges across the other track and rebuilds quotes on both sides', () => {
+  const view = { text, lines }
+  const question = selectLines(text, [], 'confused', lines[1])
+  const all = selectLines(text, question, 'understood', lines[2])
+  const adjusted = resizeRange(view, all, { index: 1, edge: 'end' }, lines[2])
+  expect(adjusted.map(m => m.quote)).toEqual(['First', 'Second\nThird'])
+  expect(resizeRange(view, adjusted, { index: 1, edge: 'start' }, lines[0])).toEqual([
+    { ...first, state: 'confused', end: 18, quote: text },
+  ])
+  expect(all.map(m => m.quote)).toEqual(['First', 'Second', 'Third'])
+})
+
+it('offers both tracks on the keyboard and skips measurement until needed', () => {
+  const range = document.createRange()
+  range.getClientRects = () =>
+    [
+      new DOMRect(0, range.startContainer.textContent === 'First' ? 0 : 20, 100, 15),
+    ] as unknown as DOMRectList
+  const measure = vi.spyOn(document, 'createRange').mockReturnValue(range)
+  const commit = vi.fn()
+  const view = (readOnly: boolean) => (
+    <div>
+      <ReadRail id="b" commit={commit} readOnly={readOnly} />
+      <div className="dt-markable-reply">
+        <p>First</p>
+        <p>Second</p>
+      </div>
+    </div>
+  )
+  const { container, rerender } = render(view(false))
+  expect(measure).not.toHaveBeenCalled()
+  const question = container.querySelector('[data-read-track="confused"]')!
+  fireEvent.keyDown(question, { key: 'ArrowDown' })
+  fireEvent.keyDown(question, { key: 'Enter' })
+  expect(commit).toHaveBeenLastCalledWith('b', [
+    expect.objectContaining({ state: 'confused', quote: 'Second' }),
+  ])
+  const understood = container.querySelector('[data-read-track="understood"]')!
+  fireEvent.blur(question)
+  fireEvent.keyDown(understood, { key: 'ArrowDown' })
+  fireEvent.keyDown(understood, { key: 'Enter' })
+  expect(commit).toHaveBeenLastCalledWith('b', [
+    expect.objectContaining({ state: 'understood', quote: 'First\nSecond' }),
+  ])
+  rerender(view(true))
+  expect(container.querySelector('[data-read-rail]')).toBeNull()
 })
 
 it('keeps each branch on its own reply and restores only the active session', async () => {

@@ -43,6 +43,7 @@ from .ask_user_trace import select_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
 from .migration_lock import exclusive_lock
 from .provider_response_state import redact_private_message_metadata
+from .read_ranges import current_read_ranges
 from .reading_quiz_help import update_help
 from .search import bounded_search_excerpt, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
@@ -532,6 +533,7 @@ class SQLiteSessionStore:
                 "CREATE INDEX IF NOT EXISTS idx_messages_parent "
                 "ON messages(session_id, parent_message_id)"
             )
+            self._migrate_read_ranges(conn)
             self._migrate_notebook_entries_add_turn_id(conn)
             self._migrate_notebook_entries_add_user_answer_images(conn)
             self._migrate_notebook_entries_add_ai_judgment(conn)
@@ -547,6 +549,37 @@ class SQLiteSessionStore:
 
             initialize_practice(conn)
             conn.commit()
+
+    @staticmethod
+    def _migrate_read_ranges(conn: sqlite3.Connection) -> None:
+        """Remove legacy read receipts once per database, under the migration lock."""
+        conn.execute("CREATE TABLE IF NOT EXISTS session_data_migrations (name TEXT PRIMARY KEY)")
+        # The marker and cleanup share a transaction. Do not scan message metadata
+        # again on every launch, or touch the much larger turn_events table.
+        if not conn.execute(
+            "INSERT OR IGNORE INTO session_data_migrations(name) VALUES ('read_range_states')"
+        ).rowcount:
+            return
+        rows = conn.execute(
+            """
+            SELECT id, json_extract(metadata_json, '$.read_ranges') AS ranges
+            FROM messages WHERE role = 'assistant'
+              AND instr(metadata_json, '"read_ranges"') > 0 AND json_valid(metadata_json)
+              AND json_type(metadata_json, '$.read_ranges') = 'array'
+            """
+        )
+        # Finish the scan before mutating the same table. Only keep the patch
+        # (usually just {"read_ranges": null}), never the old quoted text.
+        updates = []
+        for row in rows:
+            old = _json_loads(row["ranges"], [])
+            ranges = current_read_ranges(old)
+            if len(ranges) != len(old):
+                updates.append((_json_dumps({"read_ranges": ranges or None}), row["id"]))
+        conn.executemany(
+            "UPDATE messages SET metadata_json = json_patch(metadata_json, ?) WHERE id = ?",
+            updates,
+        )
 
     @staticmethod
     def _migrate_workspace_preferences(conn: sqlite3.Connection) -> int:
@@ -2989,10 +3022,11 @@ class SQLiteSessionStore:
                     """,
                     (session_id,),
                 )
+                # Older exports may be imported after the initial upgrade.
                 return {
-                    str(row["id"]): _json_loads(row["ranges"], [])
+                    str(row["id"]): ranges
                     for row in rows
-                    if row["ranges"]
+                    if (ranges := current_read_ranges(_json_loads(row["ranges"], [])))
                 }
 
         return await self._run(read)
