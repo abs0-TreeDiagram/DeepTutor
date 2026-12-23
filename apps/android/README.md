@@ -4,7 +4,11 @@
 
 ## 安装与升级
 
-将本机签名安装包 `apps/android/dist/DeepTutor-Lite-0.4.1.apk` 复制到平板，用文件管理器打开。**从旧版升级时直接覆盖安装，请勿卸载。** 卸载会清除平板上的教材、记忆、课程、笔记和对话。
+**[下载 DeepTutor Lite 0.4.1 安装包](https://github.com/abs0-TreeDiagram/DeepTutor/raw/refs/heads/android-downloads/DeepTutor-Lite-0.4.1.apk)** · [查看安装包目录](https://github.com/abs0-TreeDiagram/DeepTutor/tree/android-downloads) · [SHA-256 校验文件](https://github.com/abs0-TreeDiagram/DeepTutor/raw/refs/heads/android-downloads/DeepTutor-Lite-0.4.1.apk.sha256)
+
+在 Android 9 或更高版本的平板上下载 APK，用文件管理器打开并按提示安装。安装包单独存放在本仓库的 `android-downloads` 分支，使用平板版无需在电脑上安装 DeepTutor。
+
+**从旧版升级时请使用相同签名的新版 APK 直接覆盖安装。** 自行构建的调试版与这里提供的安装包签名不同，无法直接互相覆盖。若系统提示签名冲突，请保留原应用。卸载会清除平板上的教材、记忆、课程、笔记和对话。
 
 0.4.1 修复了 0.4.0 中长回复频闪、标题和公式停留在原始文本的问题。升级后重新打开原对话即可查看排版，无需重新生成回复。
 
@@ -18,12 +22,12 @@
 
 ## 把电脑上的资料带到平板
 
-在电脑上双击 [资料交换工具](transfer/launch.cmd)。它使用仓库里的 Python 环境，无需启动电脑版服务。以下路径按本机现有安装举例，使用其他工作区时请选择对应的目录。
+按[电脑版安装说明](../../README.md#安装电脑版)配置好 Windows 上的 Python 环境后，双击 [资料交换工具](transfer/launch.cmd)，无需启动电脑版服务。以下路径以默认安装为例。若设置了 `DEEPTUTOR_HOME`，请选择该目录下的 `data`。
 
 | 资料 | Windows 端 | 平板端 |
 | --- | --- | --- |
-| 教材 | 在「教材」页选择 `D:\DeepTutor\data`，再选已解析的 PDF 或一个知识库，保存为 `.dtkb`。 | 在「教材」页点「导入教材包」。用「查书」搜索一个术语，点页码核对原文。 |
-| 长期记忆 | 在「长期记忆」页选择 `D:\DeepTutor\data\memory`，点「导出记忆包」，保存为 `.dtmem`。 | 在「记忆」页点「导入」，核对变更并处理冲突，再确认合并。 |
+| 教材 | 在「教材」页选择仓库下的 `data`，再选已解析的 PDF 或一个知识库，保存为 `.dtkb`。 | 在「教材」页点「导入教材包」。用「查书」搜索一个术语，点页码核对原文。 |
+| 长期记忆 | 在「长期记忆」页选择 `data\memory`，点「导出记忆包」，保存为 `.dtmem`。 | 在「记忆」页点「导入」，核对变更并处理冲突，再确认合并。 |
 
 `.dtkb` 保留原书、公式、插图和 PDF 页序。导入平板时会建立本机索引，无需再次上传给 MinerU。新书可在「设置」填写 MinerU Token 后，从「教材 → 解析 PDF」上传。语义检索需要单独建立索引，这一步会将教材正文发给配置的向量模型。
 
@@ -51,19 +55,23 @@
 
 ## 构建、测试与签名
 
-建议使用 JDK 21、Android 平台 36、Build Tools 35.0.0、Gradle 8.11.1 和 Node.js 22。确保能在命令行调用 `node`，设置好 `JAVA_HOME` 和 `ANDROID_HOME`。新检出仓库若缺少依赖，先在 `web` 下执行 `npm ci --legacy-peer-deps`，再在 `apps/android` 下执行以下命令。
+如需自行构建，请下载 [`abs0-dev` 分支](https://github.com/abs0-TreeDiagram/DeepTutor/tree/abs0-dev)的完整源码。建议使用 JDK 21、Android SDK Platform 36、Build Tools 35.0.0 和 Node.js 22。设置好 `JAVA_HOME` 和 `ANDROID_HOME`，确保命令行能运行 `node`。仓库自带的构建脚本会下载 Gradle 8.11.1。
+
+在仓库根目录打开 PowerShell，执行以下命令。若已安装电脑版的网页依赖，可以跳过第一行。
 
 ```powershell
-.\gradlew.bat -PuiTests :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+npm.cmd --prefix web ci --legacy-peer-deps
+.\apps\android\gradlew.bat -p apps/android :app:assembleDebug
 ```
+
+在 macOS 或 Linux 上，依次执行 `npm --prefix web ci --legacy-peer-deps` 和 `./apps/android/gradlew -p apps/android :app:assembleDebug`。完成后，将 `apps/android/app/build/outputs/apk/debug/app-debug.apk` 复制到平板安装。
 
 Gradle 在编译前调用 [提取脚本](app/mastery-prompts.cjs)，借助 `web/node_modules/js-yaml` 从电脑版的[中文教学规则](../../deeptutor/capabilities/mastery/prompts/zh/mastery_loop.yaml)和[公式规范](../../deeptutor/services/prompt/fragments/zh.yaml)提取大纲、学习、复习和判分所需的提示词。平板另行提供本机支持的操作和每轮任务。源文件变动后重新构建即可更新提示词。安装包还包含 Marked、KaTeX 和公式字体，平板无需安装 Node.js。
 
-本机已将工具和缓存放到仓库的 `.cache\android-lite`。在仓库根目录打开 PowerShell，可复用已有环境，避免重复下载 Gradle。
+如需构建未签名的发布版并运行测试，可在仓库根目录执行以下命令。资料交换测试另需电脑版的 Python 环境。
 
 ```powershell
-. .\.cache\android-lite\env.ps1
-gradle.bat -p apps/android -PuiTests :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
+.\apps\android\gradlew.bat -p apps/android -PuiTests :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug
 .\.venv\Scripts\python.exe -B -m unittest apps.android.transfer.test_desktop apps.android.transfer.test_knowledge apps.android.transfer.test_memory
 .\.venv\Scripts\python.exe -B apps/android/transfer/knowledge_interop.py
 .\.venv\Scripts\python.exe -B apps/android/transfer/memory_interop.py
@@ -72,6 +80,6 @@ node --test apps/android/tests/mastery-prompts.test.cjs apps/android/tests/rende
 
 如已安装 Microsoft Edge，可在仓库根目录执行 `node apps/android/tests/reader.browser.cjs`，检查不同屏宽和主题下的排版。界面测试和浏览器检查的预览图保存在 `apps/android/app/build/reports/previews`。
 
-Windows 上的 `sign-local.ps1` 为发布版签名并校验安装包。只在全新安装且从未创建过密钥时使用 `-InitializeKey`。本机已经生成更新密钥，后续在仓库根目录载入上述环境、提高 `versionCode` 并完成发布构建后，执行 `.\apps\android\sign-local.ps1` 即可。安装包和 SHA-256 校验值写入 `apps\android\dist`。
+Windows 上的 [sign-local.ps1](sign-local.ps1) 为发布版签名并校验安装包。仅在首次创建自己的签名密钥时执行 `.\apps\android\sign-local.ps1 -InitializeKey`。后续更新请提高 `versionCode`，完成发布构建后执行 `.\apps\android\sign-local.ps1`。安装包和 SHA-256 校验文件写入 `apps\android\dist`。
 
-**请保留本机 `apps\android\.local-signing` 目录和当前 Windows 账户。** 签名密码由当前 Windows 账户加密保存，换机前需单独安排密钥迁移。签名材料、安装包和构建缓存均不进入 Git。更新应使用同一签名覆盖安装，卸载会清除保存在平板上的学习数据。
+**请保留本机 `apps\android\.local-signing` 目录和当前 Windows 账户。** 签名密码由当前 Windows 账户加密保存，换机前需单独安排密钥迁移。签名密钥、密码和构建缓存均不进入 Git。

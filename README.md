@@ -1,12 +1,83 @@
-本仓库由HKUDS DeepTutor项目改造，并定期与原项目比对融合。
+# DeepTutor 改造版
 
-主要改造事项：引擎逻辑，人机交互，Android独立App开发
+**[下载 Android 安装包（DeepTutor Lite 0.4.1）](https://github.com/abs0-TreeDiagram/DeepTutor/raw/refs/heads/android-downloads/DeepTutor-Lite-0.4.1.apk)** · [安装电脑版](#安装电脑版) · [安装平板版](#安装平板版) · [查看改动记录](MODIFICATIONS.md)
 
-改造详细事项的追踪文件见 `MODIFICATION_PLAN.md`与 `MODIFICATIONS.md`。
+本仓库基于 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor) 持续改造，默认分支为 `abs0-dev`。电脑版调整了精通之路的教学流程和对话交互，平板版可以独立运行。两端都需要自行配置模型服务。
 
-以下为原项目README.
+在精通之路中，你可以和导师商议大纲，逐个知识点决定先听讲还是先做题。答错后由你决定是否听取讲解，已经掌握的知识点可以直接确认通过，之后照常复习。电脑版还可以用 Codex 将多份资料编成一份教程，并在导师的回复中分别标出已理解和没看懂的段落。
+
+## 安装电脑版
+
+电脑版在本机运行，通过浏览器使用。**请从本仓库的 `abs0-dev` 分支安装。** 文末上游提供的桌面安装包、PyPI 包和 Docker 镜像不包含本仓库的改动。
+
+请先安装 Git、Python 3.12 和 Node.js 22，再打开终端，在准备存放项目的目录中下载源码。
+
+```sh
+git clone --single-branch --branch abs0-dev https://github.com/abs0-TreeDiagram/DeepTutor.git DeepTutor-abs0
+```
+
+进入刚下载的 `DeepTutor-abs0` 文件夹，根据系统选择一组命令。
+
+> 若要沿用已有的学习数据，请先停止旧服务并备份 `data` 文件夹。假设原数据位于 `D:\DeepTutor\data`，则应在初始化和每次启动时将环境变量 `DEEPTUTOR_HOME` 设为 `D:\DeepTutor`。
+
+### Windows
+
+在该文件夹中打开 PowerShell，确认 `python --version` 显示所选的 Python 版本，再执行以下命令。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements/full.txt
+.\.venv\Scripts\python.exe -m pip install -e . --no-deps
+npm.cmd --prefix web ci --legacy-peer-deps
+.\.venv\Scripts\deeptutor.exe init --non-interactive
+.\start_deeptutor.bat
+```
+
+以后双击仓库根目录下的 [start_deeptutor.bat](start_deeptutor.bat) 即可启动。
+
+### macOS 和 Linux
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements/full.txt
+python -m pip install -e . --no-deps
+npm --prefix web ci --legacy-peer-deps
+deeptutor init --non-interactive
+deeptutor start
+```
+
+以后在仓库根目录执行 `./.venv/bin/deeptutor start` 即可启动。
+
+### 首次使用与更新
+
+首次启动需要编译网页。浏览器通常会自动打开 [本机学习页面](http://127.0.0.1:3782)，若端口不同，以终端显示的地址为准。在「设置 → 快速接入」中选择服务商，填写 API 密钥并选定对话模型。新建一段对话，确认能收到回复。
+
+若要按语义检索教材，请在设置中配置嵌入模型。选择 MinerU 在线解析 PDF 时还需填写 MinerU Token。若要用 Codex 编写完全教程，请在电脑上安装并登录 Codex CLI，并确保终端能运行 `xelatex`。
+
+使用时请保留启动窗口，按 `Ctrl+C` 可以停止服务。默认情况下，学习数据和设置保存在仓库的 `data/` 中。更新前请停服并备份数据，在仓库根目录执行 `git pull --ff-only`。若依赖有变化，重新执行上面的 `pip install` 和 `npm ci` 步骤后再启动。
+
+## 安装平板版
+
+[下载 DeepTutor Lite 0.4.1 试用版（APK，约 34 MB）](https://github.com/abs0-TreeDiagram/DeepTutor/raw/refs/heads/android-downloads/DeepTutor-Lite-0.4.1.apk) · [查看安装包目录](https://github.com/abs0-TreeDiagram/DeepTutor/tree/android-downloads) · [SHA-256 校验文件](https://github.com/abs0-TreeDiagram/DeepTutor/raw/refs/heads/android-downloads/DeepTutor-Lite-0.4.1.apk.sha256)
+
+1. 在 Android 9 或更高版本的平板上下载 APK，用文件管理器打开。若系统询问是否允许此来源安装应用，请核对来源后允许安装。
+2. 打开 DeepTutor Lite，点「设置模型」，填写兼容 OpenAI Chat Completions 的 HTTPS 接口地址、模型名称和 API 密钥。地址填到接口根路径，例如 `https://api.openai.com/v1`。
+3. 点「保存设置」，再点「测试连接」。连接成功后即可对话或新建精通之路，无需启动电脑。新 PDF 可用 MinerU 在线解析，已解析的教材也可以从电脑导入。
+
+**升级时请用同一签名的新版 APK 直接覆盖安装。** 卸载会清除平板上的教材、课程、笔记、记忆和对话。若提示签名冲突，请保留原应用并核对安装包来源。
+
+在 Windows 上安装电脑版后，双击 [资料交换工具](apps/android/transfer/launch.cmd) 即可手动交换教材包（`.dtkb`）和长期记忆包（`.dtmem`）。这两种文件未经加密，请通过可信渠道传输。两端各自保存对话和学习进度，交换资料时不会同步这两项。
+
+更多操作见 [Android 使用与构建指南](apps/android/README.md)。电脑版的改造计划和 Android 开发进度分别见 [MODIFICATION_PLAN.md](MODIFICATION_PLAN.md) 和 [ANDROID_PLAN.md](ANDROID_PLAN.md)。
 
 ---
+
+## 上游项目原始 README
+
+以下完整保留 [HKUDS/DeepTutor v1.7.7 的 README](https://github.com/HKUDS/DeepTutor/blob/v1.7.7/README.md)，供查阅原项目的功能、文档和致谢。下文中的版本、下载链接与安装命令均面向上游项目。安装本改造版请参阅上方的[电脑版](#安装电脑版)或[平板版](#安装平板版)说明。
 
 <div align="center">
 
