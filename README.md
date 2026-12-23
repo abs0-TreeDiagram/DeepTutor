@@ -1,4 +1,8 @@
-本仓库Fork自HKUDS DeepTutor项目并经改造，并定期与原项目比对融合。改造事项的追踪文件见 `MODIFICATION_PLAN.md`与 `MODIFICATIONS.md`。
+本仓库由HKUDS DeepTutor项目改造，并定期与原项目比对融合。
+
+主要改造事项：引擎逻辑，人机交互，Android独立App开发
+
+改造详细事项的追踪文件见 `MODIFICATION_PLAN.md`与 `MODIFICATIONS.md`。
 
 以下为原项目README.
 
