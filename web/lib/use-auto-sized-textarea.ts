@@ -1,12 +1,12 @@
 /**
- * Auto-grow a controlled textarea so it fits its content from a single
+ * Auto-grow a textarea so it fits its content from a single
  * line up to a fixed maximum, after which it scrolls. Sharing one hook
  * across composers keeps their sizing behavior identical — divergent
  * imperative implementations have previously caused subtle keystroke
  * bugs (e.g. height not shrinking after Backspace on a Shift+Enter
  * line).
  *
- * Measure an out-of-flow textarea instead of resetting the live field.
+ * When native sizing is unavailable, measure an out-of-flow textarea.
  * Even a temporary shrink can clamp a sibling chat's scrollTop; restoring
  * the field's height does not restore that position, so the next streamed
  * update pulls the messages back down and makes them jitter while typing.
@@ -67,24 +67,39 @@ export interface AutoSizedTextareaOptions {
   min?: number;
   /** Maximum height in pixels; beyond this the textarea scrolls. */
   max?: number;
+  /** Let the browser wrap and grow the field without measuring each edit. */
+  preferNative?: boolean;
 }
 
 export function useAutoSizedTextarea(
   ref: RefObject<HTMLTextAreaElement | null>,
   value: string,
-  { min = 0, max = Number.POSITIVE_INFINITY }: AutoSizedTextareaOptions = {},
+  { min = 0, max = Number.POSITIVE_INFINITY, preferNative = false }: AutoSizedTextareaOptions = {},
 ): void {
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
+  const native = preferNative && min > 0 && typeof CSS !== "undefined"
+    && CSS.supports?.("field-sizing", "content");
+  // Native sizing includes the placeholder. Clamp an empty field so a long
+  // prompt cannot expand it. All other edits are handled by the browser.
+  const sizeKey = native ? Boolean(value) : value;
   const resize = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    if (native) {
+      el.style.setProperty("field-sizing", "content");
+      el.style.minHeight = `${min}px`;
+      el.style.maxHeight = Number.isFinite(max) ? `${max}px` : "none";
+      el.style.height = el.value ? "auto" : `${min}px`;
+      el.style.overflowY = el.value ? "auto" : "hidden";
+      return;
+    }
     const natural = measureContentHeight(el, mirrorRef);
     const bounded = Math.min(Math.max(natural, min), max);
     el.style.height = `${bounded}px`;
     el.style.overflowY = natural > max ? "auto" : "hidden";
-  }, [ref, min, max]);
+  }, [ref, min, max, native]);
 
-  useLayoutEffect(resize, [resize, value]);
+  useLayoutEffect(resize, [resize, sizeKey]);
 
   useLayoutEffect(() => () => {
     mirrorRef.current?.remove();
@@ -93,7 +108,15 @@ export function useAutoSizedTextarea(
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el) return;
+    if (native) {
+      return () => {
+        el.style.removeProperty("field-sizing");
+        el.style.minHeight = "";
+        el.style.maxHeight = "";
+      };
+    }
+    if (typeof ResizeObserver === "undefined") return;
     let previousWidth: number | undefined;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -106,5 +129,5 @@ export function useAutoSizedTextarea(
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, resize]);
+  }, [ref, resize, native]);
 }

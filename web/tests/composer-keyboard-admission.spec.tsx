@@ -64,6 +64,40 @@ it("sends an answer with Enter while the streaming turn awaits the user", async 
   expect(input).toHaveValue("");
 });
 
+it("preserves a composition through candidate confirmation and sends only the committed draft", async () => {
+  const { input, onSend } = composer();
+  const field = input as HTMLTextAreaElement;
+  fireEvent.compositionStart(field);
+  fireEvent.input(field, { target: { value: "jixian" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  fireEvent.input(field, { target: { value: "极限" } });
+  fireEvent.compositionEnd(field);
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  expect(field).toHaveValue("极限");
+  expect(field.defaultValue).toBe("");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("极限");
+  expect(field).toHaveValue("");
+});
+
+it("keeps programmatic prefill and Tab completion in sync with the sent text", async () => {
+  const prefillInputRef = createRef<((text: string) => void) | null>();
+  const { input, onSend } = composer({ prefillInputRef, inputPlaceholderCompletion: "Explain limits" });
+  act(() => prefillInputRef.current?.("New question"));
+  expect(input).toHaveValue("New question");
+  expect((input as HTMLTextAreaElement).defaultValue).toBe("");
+  act(() => prefillInputRef.current?.(""));
+  expect(input).toHaveValue("");
+  fireEvent.keyDown(input, { key: "Tab" });
+  expect(input).toHaveValue("Explain limits");
+  await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
 it("does not admit a message while the session is loading", () => {
   const { input, onSend } = composer({ inputDisabled: true });
   fireEvent.keyDown(input, { key: "Enter" });

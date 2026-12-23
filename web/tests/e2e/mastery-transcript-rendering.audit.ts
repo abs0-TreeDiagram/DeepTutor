@@ -239,6 +239,73 @@ test("a long learning transcript defers offscreen formulas without losing histor
   await expect(composer).toHaveValue("Could you expand this?");
 });
 
+test("typing and composing in a long lesson resize the draft without rewriting textarea children", async ({ page, browserName }) => {
+  await openSession(page, messages.slice(0, 24));
+  await expect(page.locator(".katex")).toHaveCount(481, { timeout: 15_000 });
+  const composer = page.locator("textarea:visible");
+  await expect(composer).toBeEditable();
+  await composer.focus();
+
+  // Mirroring each keystroke into defaultValue rewrites the textarea's text
+  // node, which can trigger style recalculation throughout a long transcript.
+  const inspect = await composer.evaluateHandle((element) => {
+    const input = element as HTMLTextAreaElement;
+    const initial = input.defaultValue;
+    let mutations = 0;
+    const observer = new MutationObserver(records => { mutations += records.length; });
+    observer.observe(input, { childList: true, characterData: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      return { connected: input.isConnected, unchanged: input.defaultValue === initial, mutations };
+    };
+  });
+
+  const prefix = "Please check this: ";
+  await composer.pressSequentially(prefix);
+  await expect(composer).toHaveValue(prefix);
+  if (await page.evaluate(() => CSS.supports("field-sizing", "content"))) {
+    await expect(composer).toHaveCSS("field-sizing", "content");
+  }
+  const height = () => composer.evaluate(element => element.clientHeight);
+  const singleLine = await height();
+  const phrase = "我想确认这个结论是否总是成立。";
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const pinyin = "woxiangquerenzhegejielunshifouzongshichengli";
+      for (let i = 1; i <= pinyin.length; i++) {
+        await cdp.send("Input.imeSetComposition", {
+          text: pinyin.slice(0, i), selectionStart: i, selectionEnd: i,
+        });
+      }
+      await expect(composer).toHaveValue(prefix + pinyin);
+      await cdp.send("Input.insertText", { text: phrase });
+    } finally {
+      await cdp.detach();
+    }
+  } else {
+    await page.keyboard.insertText(phrase);
+  }
+
+  const draft = prefix + phrase;
+  await expect(composer).toHaveValue(draft);
+  await expect.poll(height).toBe(singleLine);
+  await composer.press("Shift+Enter");
+  await expect(composer).toHaveValue(draft + "\n");
+  await expect.poll(height).toBeGreaterThan(singleLine);
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue(draft);
+  await expect.poll(height).toBe(singleLine);
+  expect(await inspect.evaluate(read => read())).toEqual({ connected: true, unchanged: true, mutations: 0 });
+  await inspect.dispose();
+
+  await composer.fill("A long question that wraps in the composer. ".repeat(90));
+  await expect.poll(height).toBe(200);
+  expect(await composer.evaluate(element => element.scrollHeight)).toBeGreaterThan(200);
+  await composer.fill("");
+  await expect.poll(height).toBe(singleLine);
+});
+
 test("a wide display formula in a historical reply scrolls to its last term on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSession(page, messages.slice(0, 4));

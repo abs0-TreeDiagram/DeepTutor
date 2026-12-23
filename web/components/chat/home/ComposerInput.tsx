@@ -245,24 +245,26 @@ export const ComposerInput = memo(
     const inputRef = useRef("");
     const { isComposingRef, onCompositionStart, onCompositionEnd } =
       useImeComposing();
-    // Helper that always updates state and ref together so they can't drift.
-    const setInputBoth = useCallback((value: string) => {
+    // A controlled textarea makes React copy every edit into defaultValue.
+    // Replacing that text node can invalidate styles across the transcript.
+    // Leave live edits (including IME selection) alone and only write to the
+    // field when restoring a draft, accepting a completion or clearing it.
+    const updateDraft = useCallback((value: string) => {
+      const el = textareaRef.current;
+      if (el && el.value !== value) el.value = value;
       inputRef.current = value;
       setInput(value);
-    }, []);
+      onInputChange(value);
+    }, [textareaRef, onInputChange]);
 
     useImperativeHandle(
       ref,
       () => ({
-        clear: () => {
-          setInputBoth("");
-          onInputChange("");
-        },
+        clear: () => updateDraft(""),
         getValue: () => inputRef.current,
         setValue: (value: string) => {
           const text = value ?? "";
-          setInputBoth(text);
-          onInputChange(text);
+          updateDraft(text);
           // Focus + move caret to the end so the user can immediately
           // edit or press Enter to send.
           const el = textareaRef.current;
@@ -274,10 +276,10 @@ export const ComposerInput = memo(
           }
         },
       }),
-      [setInputBoth, onInputChange, textareaRef],
+      [updateDraft, textareaRef],
     );
 
-    useAutoSizedTextarea(textareaRef, input, { min: minHeight, max: 200 });
+    useAutoSizedTextarea(textareaRef, input, { min: minHeight, max: 200, preferNative: true });
 
     const updateSlashPopup = useCallback((value: string, cursorPos: number) => {
       const matches = matchingSlashCommands(value, cursorPos, availableSlashCommands);
@@ -292,14 +294,13 @@ export const ComposerInput = memo(
         const value = e.target.value;
         const cursorPos = e.target.selectionStart ?? value.length;
         setArmed(false);
-        setInputBoth(value);
-        onInputChange(value);
+        updateDraft(value);
         const atOpen = shouldOpenAtPopup(value, cursorPos);
         setShowAtPopup(atOpen);
         setAtQuery(atOpen ? atMentionQuery(value, cursorPos) : "");
         updateSlashPopup(value, cursorPos);
       },
-      [setInputBoth, onInputChange, updateSlashPopup],
+      [updateDraft, updateSlashPopup],
     );
 
     const handleTextareaClick = useCallback(
@@ -316,8 +317,7 @@ export const ComposerInput = memo(
 
     const handleSelectSlashCommand = useCallback((command: SlashCommand) => {
       // Command text is never part of the message sent to the model.
-      setInputBoth("");
-      onInputChange("");
+      updateDraft("");
       setShowSlashPopup(false);
       setSlashCommands([]);
       if (command === "persona") {
@@ -330,7 +330,7 @@ export const ComposerInput = memo(
       setActiveLanguageIndex(Math.max(0, selectedIndex));
       setShowLanguagePopup(true);
       textareaRef.current?.focus();
-    }, [setInputBoth, onInputChange, onOpenPersonaSelector, languageChoices, replyLanguageOverride, textareaRef]);
+    }, [updateDraft, onOpenPersonaSelector, languageChoices, replyLanguageOverride, textareaRef]);
 
     const handleSelectReplyLanguage = useCallback((value: string) => {
       setShowLanguagePopup(false);
@@ -354,9 +354,8 @@ export const ComposerInput = memo(
 
     const clearTrailingMention = useCallback(() => {
       const next = stripTrailingAtMention(inputRef.current);
-      setInputBoth(next);
-      onInputChange(next);
-    }, [setInputBoth, onInputChange]);
+      updateDraft(next);
+    }, [updateDraft]);
 
     const handleSelectAgentMention = useCallback(
       (name: string) => {
@@ -445,8 +444,7 @@ export const ComposerInput = memo(
           !inputRef.current.trim()
         ) {
           e.preventDefault();
-          setInputBoth(placeholderCompletion);
-          onInputChange(placeholderCompletion);
+          updateDraft(placeholderCompletion);
           return;
         }
         if (shouldSubmitOnEnter(e, isComposingRef.current)) {
@@ -475,9 +473,8 @@ export const ComposerInput = memo(
         filteredAgents,
         handleSelectAgentMention,
         isComposingRef,
-        onInputChange,
         placeholderCompletion,
-        setInputBoth,
+        updateDraft,
         lead,
         armed,
       ],
@@ -749,7 +746,6 @@ export const ComposerInput = memo(
             // Each message takes the direction of what is typed, so Arabic and
             // Hebrew lines start on the right without a setting.
             dir="auto"
-            value={input}
             readOnly={disabled}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
@@ -788,7 +784,7 @@ export const ComposerInput = memo(
             className="w-full resize-none overflow-hidden bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
             style={{
               textIndent: indent || undefined,
-              transition: "height 0.15s ease-out, text-indent 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
+              transition: "text-indent 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
             }}
           />
           {showHintOverlay ? (
