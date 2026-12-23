@@ -45,6 +45,7 @@ from deeptutor.capabilities.mastery.mode import (
     tool_is_allowed,
     wrong_mode_message,
 )
+from deeptutor.capabilities.mastery.quiz_retry import QuizRetry
 from deeptutor.capabilities.mastery.record_tool import MasteryRecordTool
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
 
@@ -1503,6 +1504,7 @@ class MasteryQuizTool(_StudyTool):
                     sensitive=True,
                     description=(
                         "Two to four independently answered single-question contracts. "
+                        "For retry_group_id send only the requested replacements in order. "
                         "Each item takes the single-question fields above with the same "
                         "meanings and rules. Do not concatenate answer keys."
                     ),
@@ -1512,6 +1514,12 @@ class MasteryQuizTool(_StudyTool):
                         "required": ["knowledge_point_id", "question", "expected_answer"],
                         "additionalProperties": False,
                     },
+                ),
+                ToolParameter(
+                    name="retry_group_id",
+                    type="string",
+                    required=False,
+                    description="Only for a partially verified group in this turn. Use the ID returned by the failed call.",
                 ),
                 ToolParameter(
                     name="pending_action",
@@ -1572,6 +1580,16 @@ class MasteryQuizTool(_StudyTool):
             return _no_built_path_result("mastery_quiz")
         pending_action = kwargs.get("pending_action", "retain")
         resume_id = kwargs.get("resume_question_id")
+        retry_id = str(kwargs.get("retry_group_id") or "").strip()
+        draft = kwargs.get("_quiz_retry")
+        if not isinstance(draft, QuizRetry) or draft.scope != (
+            path_id,
+            _resolve_session_id(kwargs),
+            _resolve_turn_id(kwargs),
+        ):
+            draft = None
+        if retry_id and (draft is None or pending_action == "resume"):
+            return ToolResult(content="No matching group retry in this turn.", success=False)
         # Model adapters may include blank optional strings in tool arguments.
         # A blank ID is absent; a real ID still requires the resume action.
         if isinstance(resume_id, str) and not resume_id.strip():
@@ -1622,6 +1640,12 @@ class MasteryQuizTool(_StudyTool):
                         success=False,
                     )
         raw_questions = kwargs.get("questions")
+        verified_ids = set()
+        if retry_id:
+            try:
+                raw_questions = draft.complete(retry_id, raw_questions)
+            except ValueError as exc:
+                return ToolResult(content=str(exc), success=False)
         # An empty optional group carries no contracts; use the single question.
         if isinstance(raw_questions, list) and not raw_questions:
             raw_questions = None
@@ -1688,6 +1712,9 @@ class MasteryQuizTool(_StudyTool):
                 if isinstance(built, ToolResult):
                     return built
                 question, echoed, kp = built
+                if draft is not None and (previous := draft.match(raw, question)) is not None:
+                    question = previous
+                    verified_ids.add(question.question_id)
                 leaves.append(question)
                 echoed_options = echoed_options or echoed
             try:
@@ -1695,7 +1722,7 @@ class MasteryQuizTool(_StudyTool):
                     question_id=uuid.uuid4().hex,
                     knowledge_point_id=leaves[0].knowledge_point_id,
                     module_id=leaves[0].module_id,
-                    prompt=str(kwargs.get("question") or ""),
+                    prompt=draft.title if retry_id else str(kwargs.get("question") or ""),
                     question_type="group",
                     questions=leaves,
                 )
@@ -1712,11 +1739,19 @@ class MasteryQuizTool(_StudyTool):
             )
 
             try:
-                await bind_questions(service.store, progress, pending.questions or [pending])
+                await bind_questions(
+                    service.store,
+                    progress,
+                    pending.questions or [pending],
+                    verified_ids=verified_ids,
+                )
             except SourceQuoteMismatch:
                 return ToolResult(content=_SOURCE_QUOTE_MISMATCH_GUIDANCE, success=False)
             except (AssessmentUnavailable, LessonUnavailable) as exc:
-                return ToolResult(content=str(exc), success=False)
+                guidance = str(exc)
+                if draft is not None and pending.questions:
+                    guidance += draft.remember(pending, raw_questions)
+                return ToolResult(content=guidance, success=False)
         try:
             progress, interaction, created = service.register_question(
                 path_id,
@@ -1729,6 +1764,8 @@ class MasteryQuizTool(_StudyTool):
             )
         except MasteryInteractionError as exc:
             return ToolResult(content=str(exc), success=False)
+        if draft is not None:
+            draft.clear()
         pending = interaction.question
         kp, _, _ = find_knowledge_point(progress, pending.knowledge_point_id)
         public_question = public_pending_question(pending)

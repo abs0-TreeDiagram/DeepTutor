@@ -2010,6 +2010,100 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
 
 
 @pytest.mark.asyncio
+async def test_mastery_quiz_replaces_one_unsupported_leaf_before_posting(monkeypatch):
+    import re
+
+    from deeptutor.learning import lesson_evidence, semantic_assessment
+
+    store = LearningStore()
+    store.save(
+        LearningProgress(
+            book_id="p1",
+            modules=[
+                LearningModule(
+                    id="m",
+                    name="Letters",
+                    order=0,
+                    knowledge_points=[
+                        KnowledgePoint(id="kp", name="Alphabet", type="memory", module_id="m")
+                    ],
+                )
+            ],
+            lesson_evidence={"kp": {"sources": [{"ref": {}, "text": "Alpha then beta."}]}},
+        )
+    )
+    monkeypatch.setattr(lesson_evidence, "validate_evidence", lambda *a, **kw: None)
+    checked = []
+
+    async def verify(config, instruction, payload, **kwargs):
+        items = payload.get("questions", [payload])
+        decisions = []
+        for item in items:
+            checked.append(item["question"]["prompt"])
+            decisions.append(
+                {
+                    "question_id": item["question"]["question_id"],
+                    "supported": checked[-1] != "Unsupported?",
+                    "citations": [{"passage_id": item["sources"][0]["passages"][0]["id"]}],
+                }
+            )
+        return {"contracts": decisions} if len(items) > 1 else decisions[0]
+
+    monkeypatch.setattr(semantic_assessment, "_request", verify)
+
+    def call(call_id, **kwargs):
+        return [
+            _llm_chunk(
+                tool_calls=[
+                    {"id": call_id, "name": "mastery_quiz", "arguments": json.dumps(kwargs)}
+                ],
+                finish_reason="tool_calls",
+            )
+        ]
+
+    first = {"knowledge_point_id": "kp", "question": "First?", "expected_answer": "alpha"}
+    second = {"knowledge_point_id": "kp", "question": "Unsupported?", "expected_answer": "beta"}
+    client = _ScriptedChatClient([call("initial", questions=[first, second])])
+
+    class Registry(_Registry):
+        def build_openai_schemas(self, _enabled):
+            return [MasteryQuizTool().get_definition().to_openai_schema()]
+
+        async def execute(self, name, **kwargs):
+            result = await MasteryQuizTool().execute(**kwargs)
+            if client.call_count == 1:
+                assert not result.success and not store.list_interactions("p1")
+                token = re.search("retry_group_id='([a-f0-9]+)'", result.content)[1]
+                client._script.append(
+                    call(
+                        "repair",
+                        retry_group_id=token,
+                        questions=[{**second, "question": "Second?"}],
+                    )
+                )
+            return result
+
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline.registry = Registry()
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda ctx: ["mastery_quiz"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    events = await _run(
+        pipeline,
+        UnifiedContext(
+            session_id="s1",
+            user_message="Practice both.",
+            allowed_builtin_tools=["mastery_quiz"],
+            metadata={"mastery_mode": True, "mastery_path_id": "p1", "turn_id": "retry"},
+        ),
+    )
+    assert _result(events).metadata["completed"] is True
+    assert checked == ["First?", "Unsupported?", "Second?"]
+    assert "retry_group_id" in str(client.calls[1]["messages"])
+    assert sum("mastery_question" in e.metadata.get("tool_metadata", {}) for e in events) == 1
+    assert [q.prompt for q in store.load("p1").pending_question.questions] == ["First?", "Second?"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("recovery", ["success", "unsupported", "rogue", "failed_prepare", "stale"])
 async def test_mastery_preparation_at_settlement_boundary_gets_one_delivery_round(
     recovery: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2044,7 +2138,7 @@ async def test_mastery_preparation_at_settlement_boundary_gets_one_delivery_roun
     )
     prepared = False
 
-    async def verify(_store, _progress, _questions, config=None):
+    async def verify(_store, _progress, _questions, config=None, *, verified_ids=()):
         if not prepared or recovery == "unsupported":
             raise semantic_assessment.AssessmentUnavailable(
                 "Synthetic unsupported source contract."
@@ -2188,7 +2282,7 @@ async def test_settlement_recovery_survives_benign_writes_during_settlement(
     LearningStore().save(progress)
     repaired = False
 
-    async def verify(_store, _progress, _questions, config=None):
+    async def verify(_store, _progress, _questions, config=None, *, verified_ids=()):
         if not repaired:
             raise semantic_assessment.AssessmentUnavailable("First attempt has no evidence yet.")
 

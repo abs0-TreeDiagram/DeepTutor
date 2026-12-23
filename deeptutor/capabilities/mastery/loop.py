@@ -220,6 +220,14 @@ class MasteryLoopCapability:
             updated["_mastery_session_mode"] = context.metadata.get("mastery_session_mode")
             updated["_session_id"] = str(context.session_id or "").strip()
             updated["_turn_id"] = str(context.metadata.get("turn_id") or "").strip()
+            if tool_name == "mastery_quiz":
+                from deeptutor.capabilities.mastery.quiz_retry import QuizRetry
+
+                scope = (path_id, updated["_session_id"], updated["_turn_id"])
+                draft = state.get("quiz_retry")
+                if draft is None or draft.scope != scope:
+                    draft = state["quiz_retry"] = QuizRetry(scope)
+                updated["_quiz_retry"] = draft
             if tool_name == "mastery_profile":
                 updated["_learner_message"] = context.user_message or ""
                 selection = int(state.get("profile_selection", 0)) + 1

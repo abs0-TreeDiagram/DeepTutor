@@ -39,6 +39,10 @@ class LessonUnavailable(CapabilityPrerequisiteError):
     """Stop source-grounded tutoring, rather than silently fall back to guesses."""
 
 
+class LessonImageBudgetExceeded(LessonUnavailable):
+    """A set of authorized page images is too large for one request."""
+
+
 COVERED_SOURCES = "covered_sources"
 
 
@@ -759,7 +763,7 @@ def image_message(sources: list[dict[str, Any]]) -> dict[str, Any]:
         pixels = render_source_page(ref)
         total_bytes += len(pixels)
         if total_bytes > 12 * 1024 * 1024:
-            raise LessonUnavailable(
+            raise LessonImageBudgetExceeded(
                 "The original-page images exceed the lesson's safe request budget. Narrow the objective."
             )
         detail = f", detail crop {ref.crop}" if ref.crop is not None else ""

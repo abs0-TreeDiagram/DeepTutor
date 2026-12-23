@@ -553,7 +553,7 @@ async def test_same_answer_key_with_a_different_stem_is_not_refused(service, mon
         ),
     ],
 )
-async def test_faithful_citation_tolerates_formatting_only_differences(
+async def test_legacy_citation_tolerates_layout_but_preserves_original_source(
     service, monkeypatch, source_text, quote
 ):
     from deeptutor.learning import lesson_evidence
@@ -574,7 +574,7 @@ async def test_faithful_citation_tolerates_formatting_only_differences(
     question = leaf()
     await semantic.bind_question(service.store, progress, question)
     assert question.source_evidence["assessment_contract"]["citations"] == [
-        {"index": 0, "quote": quote}
+        {"index": 0, "quote": source_text}
     ]
 
 
@@ -704,32 +704,28 @@ async def test_group_visual_assessment_budgets_unique_pixels_and_retains_source_
             if isinstance(message["content"], list)
             for part in message["content"]
         ]
-        assert sum(part["type"] == "image_url" for part in parts) == 2
-        for i in range(4):
-            assert any(f"Question q{i}, source page" in part.get("text", "") for part in parts)
+        ids = [q["question_id"] for q in json.loads(kwargs["messages"][1]["content"])]
+        assert sum(part["type"] == "image_url" for part in parts) == (2 if shared else 4)
+        for qid in ids:
+            assert any(f"Question {qid}, source page" in part.get("text", "") for part in parts)
         assert kwargs["allow_image_fallback"] is False
         return json.dumps(
             {
                 "verdicts": [
                     {
-                        "question_id": f"q{i}",
+                        "question_id": qid,
                         "result": "correct",
                         "confidence": 0.99,
                         "feedback": "The relationship matches.",
                     }
-                    for i in range(4)
+                    for qid in ids
                 ]
             }
         )
 
     monkeypatch.setattr(factory, "complete_with_config", complete)
-    if shared:
-        verdicts = await semantic.judge_answers(object(), items)
-        assert len(verdicts) == 4 and len(requests) == 1
-    else:
-        with pytest.raises(semantic.AssessmentUnavailable, match="split the group"):
-            await semantic.judge_answers(object(), items)
-        assert not requests
+    verdicts = await semantic.judge_answers(object(), items)
+    assert len(verdicts) == 4 and len(requests) == (1 if shared else 2)
     assert items == before
 
 
