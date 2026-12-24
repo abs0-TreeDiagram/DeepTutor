@@ -3,7 +3,7 @@
 import { masterySessionRoute as existingMasterySessionRoute } from "@/lib/learning-routes";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -20,9 +20,8 @@ import {
 import {
   isMasteryDraftSessionReady,
   isMasteryDraftSendReady,
-  type MasteryDraftRouteGuard,
 } from "@/lib/mastery-study-route";
-import type { MasteryMode } from "@/lib/mastery-mode";
+import { normalizeMasteryMode, type MasteryMode } from "@/lib/mastery-mode";
 import { consumePendingLLMSelection } from "@/lib/pending-llm-selection";
 import { MASTERY_WORKSPACE_MODE } from "@/lib/workspace-mode";
 
@@ -56,11 +55,16 @@ export function useMasteryStudySession(
     showCachedSession,
   } = useChatStateAdapter();
 
-  const [loadedTopic, setTopic] = useState<MasteryTopic | null>(null);
-  const topic = loadedTopic?.path_id === pathId ? loadedTopic : null;
+  const currentRouteKey = `${pathId}:${routeSessionId || `new:${requestedMode}`}`;
+  const [loadedTopic, setTopic] = useState<{
+    routeKey: string;
+    sessionId?: string;
+    mode?: MasteryMode;
+    topic: MasteryTopic;
+  } | null>(null);
+  const topic = loadedTopic?.routeKey === currentRouteKey ? loadedTopic.topic : null;
   const archived = topic?.metadata?.status === "archived";
   const [topicError, setTopicError] = useState<string | null>(null);
-  const currentRouteKey = `${pathId}:${routeSessionId || "new"}`;
   const [sessionResolution, setSessionResolution] = useState<{
     routeKey: string;
     error: string | null;
@@ -85,8 +89,31 @@ export function useMasteryStudySession(
     }
   }, [currentRouteKey]);
   const sessionLoadRef = useRef<AbortController | null>(null);
-  const draftRouteGuardRef = useRef<MasteryDraftRouteGuard | null>(null);
   const activity = useMasteryPathActivity(pathId || null);
+  const [settledTurns, refreshStep] = useReducer((count: number) => count + 1, 0);
+
+  // A draft can change mode before its first message. Never borrow the chat
+  // adapter's previous selection while opening a draft or another session.
+  const draftBound = isMasteryDraftSessionReady({
+    guard: draftBinding,
+    routeKey: currentRouteKey,
+    sessionId: state.sessionId,
+    masteryPathId: state.masteryPathId,
+    pathId,
+  });
+  const sessionId = routeSessionId || (draftBound ? state.sessionId ?? undefined : undefined);
+  const selected = sessionId
+    ? state.sessionId === sessionId && state.masteryPathId === pathId
+    : draftBinding?.routeKey === currentRouteKey && draftBinding.draftKey === state.sessionKey;
+  const mode = selected
+    ? normalizeMasteryMode(state.masterySessionMode)
+    : routeSessionId ? undefined : requestedMode;
+  const sessionMode = mode ?? "study";
+  // Keep the transcript mounted while refetching, without attributing notes
+  // or highlights to the previous mode's objective.
+  const currentStep = loadedTopic?.mode === mode && loadedTopic?.sessionId === sessionId
+    ? topic?.next
+    : undefined;
 
   useEffect(() => {
     window.addEventListener("mastery-topics-changed", activity.refresh);
@@ -94,25 +121,26 @@ export function useMasteryStudySession(
   }, [activity.refresh]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the route-owned request state before fetching.
     setTopicError(null);
-    void fetchMasteryTopic(pathId, { cache: "no-store" })
+    void fetchMasteryTopic(pathId, {
+      cache: "no-store", signal: controller.signal, sessionId, masteryMode: mode,
+    })
       .then((result) => {
-        if (active) setTopic(result);
+        if (!controller.signal.aborted && result.path_id === pathId)
+          setTopic({ routeKey: currentRouteKey, sessionId, mode, topic: result });
       })
       .catch((reason: unknown) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setTopicError(
           reason instanceof Error
             ? reason.message
             : t("The learning map could not be loaded"),
         );
       });
-    return () => {
-      active = false;
-    };
-  }, [activity.revision, pathId, t]);
+    return () => controller.abort();
+  }, [activity.revision, currentRouteKey, mode, pathId, sessionId, settledTurns, t]);
 
   // A turn that just ended is the moment the map is most likely to have moved:
   // grading an answer and recording an assessment both happen inside one. The
@@ -125,7 +153,11 @@ export function useMasteryStudySession(
   const refreshActivity = activity.refresh;
   useEffect(() => {
     const streaming = state.isStreaming;
-    if (wasStreamingRef.current && !streaming) refreshActivity();
+    if (wasStreamingRef.current && !streaming) {
+      refreshActivity();
+      // The conversation's target can move without a course revision.
+      refreshStep();
+    }
     wasStreamingRef.current = streaming;
   }, [refreshActivity, state.isStreaming]);
 
@@ -175,10 +207,6 @@ export function useMasteryStudySession(
     initializedRouteRef.current = routeKey;
 
     if (!routeSessionId) {
-      draftRouteGuardRef.current = {
-        routeKey,
-        previousSessionId: state.sessionId,
-      };
       let configuration = sessionConfiguration;
       if (requestedMode === "outline") {
         if (
@@ -205,7 +233,6 @@ export function useMasteryStudySession(
       return;
     }
 
-    draftRouteGuardRef.current = null;
     const controller = new AbortController();
     sessionLoadRef.current = controller;
 
@@ -271,19 +298,7 @@ export function useMasteryStudySession(
 
   useEffect(() => {
     const newSessionId = state.sessionId;
-    if (
-      archived ||
-      routeSessionId ||
-      !newSessionId ||
-      !isMasteryDraftSessionReady({
-        guard: draftRouteGuardRef.current,
-        routeKey: currentRouteKey,
-        sessionId: newSessionId,
-        masteryPathId: state.masteryPathId,
-        pathId,
-      })
-    )
-      return;
+    if (archived || routeSessionId || !newSessionId || !draftBound) return;
     const destination = new URL(existingMasterySessionRoute(pathId, newSessionId), window.location.origin);
     router.replace(
       `${destination.pathname}${destination.search}`,
@@ -291,11 +306,10 @@ export function useMasteryStudySession(
     );
   }, [
     archived,
-    currentRouteKey,
+    draftBound,
     pathId,
     routeSessionId,
     router,
-    state.masteryPathId,
     state.sessionId,
   ]);
 
@@ -320,25 +334,14 @@ export function useMasteryStudySession(
           masteryPathId: state.masteryPathId,
           pathId,
           masterySessionMode: state.masterySessionMode,
-          requestedMode,
+          requestedMode: sessionMode,
         }) ||
-        isMasteryDraftSessionReady({
-          guard: draftBinding,
-          routeKey: currentRouteKey,
-          sessionId: state.sessionId,
-          masteryPathId: state.masteryPathId,
-          pathId,
-        })
+        draftBound
       );
-
-  // The kind actually in force: what the server remembers for an existing
-  // conversation, and what this route asked for while a new one is still
-  // being created.
-  const sessionMode: MasteryMode =
-    (state.masterySessionMode as MasteryMode | null) || requestedMode;
 
   return {
     topic,
+    currentStep,
     archived,
     topicError,
     knowledgeBases,

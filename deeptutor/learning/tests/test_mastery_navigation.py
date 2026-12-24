@@ -21,8 +21,11 @@ from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
     LearningModule,
+    PendingQuestion,
+    RepetitionState,
     TopicMetadata,
 )
+from deeptutor.learning.scheduler import SpacedRepetitionScheduler
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningStore
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
@@ -245,6 +248,107 @@ def test_the_gate_opens_once_a_topic_exists(store, monkeypatch):
     assert navigation.learner_has_topics() is True
 
 
+@pytest.fixture
+def study_client(store, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from deeptutor.api.routers import mastery_path
+    from deeptutor.services import mastery_hints
+
+    _create_topic()
+    progress = store.load("stats_101")
+    progress.mastery_levels["kp1"] = 1.0
+    progress.repetition_states["kp1"] = RepetitionState(next_review_at=time.time() - 60)
+    progress.review_queue = SpacedRepetitionScheduler().build_review_queue(progress)
+    store.save(progress)
+
+    async def generate(material):
+        return mastery_hints.AskHint(
+            hint=f"How is {material.waypoint} defined?",
+            knowledge_point_id=material.anchor.split(":", 1)[0],
+            generated_at=time.time(),
+        )
+
+    monkeypatch.setattr(mastery_hints, "_generate", generate)
+    monkeypatch.setattr(mastery_hints._hint_cache, "values", {})
+    app = FastAPI()
+    app.include_router(mastery_path.router)
+    return TestClient(app)
+
+
+@pytest.mark.asyncio
+async def test_topic_and_ask_hint_follow_the_same_mode_without_writing_on_read(
+    store, study_client, session_store
+):
+    sid = (await session_store.create_session())["id"]
+    await session_store.update_session_preferences(sid, {"mastery_session_mode": "study"})
+    # Another conversation is working ahead of the first unmastered point.
+    ahead = (await session_store.create_session())["id"]
+    await session_store.update_session_preferences(
+        ahead,
+        {
+            "mastery_session_mode": "study",
+            "mastery_session_flow": {"path_id": "stats_101", "mode": "study", "study_id": "kp3"},
+        },
+    )
+    before = await session_store.get_session(sid)
+    saved = store.load("stats_101")
+    url = "/topics/stats_101"
+    for params, kp in [
+        ({}, "kp1"),
+        ({"mode": "study"}, "kp2"),
+        ({"session_id": sid}, "kp2"),
+        ({"session_id": ahead}, "kp3"),
+        ({"session_id": sid, "mode": "review"}, "kp1"),
+    ]:
+        topic = study_client.get(url, params=params).json()
+        hint = study_client.get(f"{url}/ask-hint", params=params).json()
+        assert topic["next"]["knowledge_point_id"] == hint["knowledge_point_id"] == kp
+        assert topic["map"]["due_reviews"] == 1
+    assert (await session_store.get_session(sid))["preferences"] == before["preferences"]
+    assert store.load("stats_101") == saved
+
+
+@pytest.mark.asyncio
+async def test_switch_starts_a_fixed_review_round_and_preserves_an_open_card(
+    store, study_client, session_store
+):
+    sid = (await session_store.create_session())["id"]
+    await session_store.update_session_preferences(sid, {"mastery_session_mode": "study"})
+    url = "/topics/stats_101"
+    params = {"session_id": sid}
+    question = PendingQuestion(
+        question_id="q",
+        knowledge_point_id="kp2",
+        prompt="Compute the variance.",
+        expected_answer="4",
+    )
+    service = LearningService(store)
+    service.register_question("stats_101", question, session_id=sid)
+    response = study_client.put(f"{url}/sessions/{sid}/mode", json={"mode": "review"})
+    assert response.status_code == 200
+    pending = study_client.get(url, params=params).json()["next"]
+    assert pending["action"] == "answer_pending"
+    assert pending["session_id"] == sid
+    assert pending["knowledge_point_id"] == "kp2"
+    service.abandon_active_question("stats_101")
+    assert study_client.get(url, params=params).json()["next"]["knowledge_point_id"] == "kp1"
+
+    # The first review finished while a different point became due.
+    progress = store.load("stats_101")
+    progress.repetition_states["kp1"].next_review_at = time.time() + 3600
+    progress.qualitative_mastery["kp2"] = True
+    progress.repetition_states["kp2"] = RepetitionState(next_review_at=time.time() - 60)
+    progress.review_queue = SpacedRepetitionScheduler().build_review_queue(progress)
+    store.save(progress)
+    assert study_client.get(url, params=params).json()["next"]["action"] == "complete"
+    assert study_client.get(f"{url}/ask-hint", params=params).json()["hint"] == ""
+    assert study_client.get(url).json()["next"]["knowledge_point_id"] == "kp2"
+    assert study_client.put(f"{url}/sessions/{sid}/mode", json={"mode": "study"}).is_success
+    assert study_client.get(url, params=params).json()["next"]["knowledge_point_id"] == "kp3"
+
+
 # ── the tools ────────────────────────────────────────────────────────────────
 
 
@@ -284,7 +388,8 @@ async def test_archived_topics_never_reuse_a_cached_question_hint(store, monkeyp
 
     _create_topic()
 
-    async def generate(path_id, session_id, key_hint):
+    async def generate(material):
+        assert material.waypoint == "Mean"
         return mastery_hints.AskHint(
             hint="How is the mean computed?", knowledge_point_id="kp1", generated_at=time.time()
         )

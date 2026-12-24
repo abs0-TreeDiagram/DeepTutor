@@ -195,6 +195,7 @@ class LearningTurnAdapter:
         # Grading is one deterministic engine operation and this tool is its
         # only entry point; calling it here keeps that logic in one place
         # rather than growing a second copy on the runtime side.
+        from deeptutor.capabilities.mastery.flow import load_flow
         from deeptutor.capabilities.mastery.tools import MasteryGradeTool
         from deeptutor.learning.pending import supersedes_ungraded_reply
         from deeptutor.learning.storage import LearningStore
@@ -208,6 +209,7 @@ class LearningTurnAdapter:
                 return None
             result = await MasteryGradeTool().execute(
                 _mastery_path_id=path_id,
+                _mastery_flow=await load_flow(path_id, execution.session_id),
                 _session_id=execution.session_id,
                 _turn_id=execution.turn_id,
                 question_id=question_id,
@@ -353,6 +355,7 @@ class LearningTurnAdapter:
         question_id = str((skip or {}).get("question_id") or "").strip()
         if not path_id or not question_id:
             return None
+        from deeptutor.capabilities.mastery.flow import load_flow
         from deeptutor.capabilities.mastery.tools import MasterySkipQuestionTool
         from deeptutor.learning.service import LearningService
 
@@ -366,6 +369,7 @@ class LearningTurnAdapter:
                 return None
             result = await MasterySkipQuestionTool().execute(
                 _mastery_path_id=path_id,
+                _mastery_flow=await load_flow(path_id, execution.session_id),
                 _session_id=execution.session_id,
                 _turn_id=execution.turn_id,
             )

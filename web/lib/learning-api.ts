@@ -1,4 +1,5 @@
 import type { LearningOrigin } from "@/lib/learning-library";
+import type { MasteryMode } from "@/lib/mastery-mode";
 import { apiUrl, apiFetch } from "./api";
 
 export interface ModuleInit {
@@ -671,13 +672,20 @@ export async function fetchMasteryTopicIndex(
   return Array.isArray(result.topics) ? result.topics : [];
 }
 
+function masterySessionQuery(sessionId?: string, mode?: MasteryMode): string {
+  const params = new URLSearchParams();
+  if (sessionId) params.set("session_id", sessionId);
+  if (mode) params.set("mode", mode);
+  return params.size ? `?${params}` : "";
+}
+
 /** One question the learner could ask here — "" when there is none to offer. */
 export async function fetchMasteryAskHint(
   pathId: string,
   sessionId: string,
-  init?: RequestInit,
+  { masteryMode, ...init }: RequestInit & { masteryMode?: MasteryMode } = {},
 ): Promise<string> {
-  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+  const query = masterySessionQuery(sessionId, masteryMode);
   const result = await masteryJson<{ hint?: string }>(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/ask-hint${query}`,
     init,
@@ -688,10 +696,14 @@ export async function fetchMasteryAskHint(
 
 export function fetchMasteryTopic(
   pathId: string,
-  init?: RequestInit,
+  { sessionId, masteryMode, ...init }: RequestInit & {
+    sessionId?: string;
+    masteryMode?: MasteryMode;
+  } = {},
 ): Promise<MasteryTopic> {
+  const query = masterySessionQuery(sessionId, masteryMode);
   return masteryJson(
-    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}`,
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}${query}`,
     init,
     "load topic",
   );

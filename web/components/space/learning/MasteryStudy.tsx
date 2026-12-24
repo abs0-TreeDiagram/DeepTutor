@@ -47,7 +47,6 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import {
   fetchMasteryAskHint,
   setMasterySessionMode as setMasterySessionMode_api,
-  type MasteryTopic,
 } from "@/lib/learning-api";
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
@@ -66,7 +65,7 @@ import { ActivityHeader } from "@/components/activity";
 import { ModeSwitch } from "./ModeSwitch";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
-import { topicDisplayName, type Translate } from "./format";
+import { topicDisplayName } from "./format";
 
 
 import { ProgressRing } from "./ProgressRing";
@@ -156,30 +155,6 @@ const STARTERS: Record<
   ],
 };
 
-/**
- * Where the tutor is. The id matters as much as the name: the outline
- * highlights by id, so two knowledge points that happen to share a name
- * can no longer both light up.
- */
-function currentWaypoint(topic: MasteryTopic, fallback: string, t: Translate) {
-  if (topic.next.knowledge_point_name) {
-    return {
-      id: topic.next.knowledge_point_id,
-      name: topic.next.knowledge_point_name,
-    };
-  }
-  for (const region of topic.map.modules) {
-    const point = region.knowledge_points.find(
-      (item) => item.status !== "mastered",
-    );
-    if (point) return { id: point.id, name: point.name };
-  }
-  return {
-    id: "",
-    name: topic.map.complete ? t("All complete") : fallback,
-  };
-}
-
 export function MasteryStudy({
   pathId,
   routeSessionId,
@@ -204,11 +179,12 @@ export function MasteryStudy({
     switchBranch,
     loadMessageTrace,
     releaseMessageTrace,
-    setMasterySessionMode,
+    configureSession,
   } = useChatStateAdapter();
   const confirmResearchOutline = useResearchOutlineContinuation();
   const {
     topic,
+    currentStep,
     archived,
     topicError,
     knowledgeBases,
@@ -224,7 +200,10 @@ export function MasteryStudy({
   const hasMessages = state.messages.length > 0;
   const noteRouter = useRouter();
   const session = state.sessionId ?? "";
-  const notePoint = topic && sessionMode !== "outline" ? currentWaypoint(topic, "", t).id || "" : "";
+  const [modeBusy, setModeBusy] = useState(false);
+  const [manualModeSession, setManualModeSession] = useState("");
+  const point = sessionMode !== "outline" && currentStep?.action !== "complete" ? currentStep : null;
+  const notePoint = point?.knowledge_point_id || "";
   const book = useNotebook(session, pathId, notePoint);
   const [jump, setJump] = useState("");
   const [noteQuote, setNoteQuote] = useState<{
@@ -438,25 +417,28 @@ export function MasteryStudy({
   // on what the tutor just finished saying. The composer is fully usable
   // meanwhile — this only ever replaces a placeholder, so a slow or failed
   // call costs nothing but the offer.
-  const [askHint, setAskHint] = useState("");
+  const hintScope = currentStep && JSON.stringify([pathId, state.sessionKey, sessionMode, notePoint]);
+  const [askHint, setAskHint] = useState<{ scope: string; text: string } | null>(null);
   useEffect(() => {
-    if (!canStudy || state.isStreaming || sessionLoading || sessionError) return;
-    let cancelled = false;
-    void fetchMasteryAskHint(pathId, state.sessionId ?? "")
+    if (!canStudy || !hintScope || state.isStreaming || sessionLoading || sessionError) return;
+    const controller = new AbortController();
+    void fetchMasteryAskHint(pathId, state.sessionId ?? "", {
+      masteryMode: sessionMode, signal: controller.signal,
+    })
       .then((hint) => {
-        if (!cancelled) setAskHint(hint);
+        if (!controller.signal.aborted) setAskHint({ scope: hintScope, text: hint });
       })
       .catch(() => {
         // Keep whatever is showing; the static placeholder is a fine floor.
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [
     canStudy,
+    hintScope,
     pathId,
     sessionError,
     sessionLoading,
+    sessionMode,
     state.isStreaming,
     state.messages.length,
     state.sessionId,
@@ -582,7 +564,7 @@ export function MasteryStudy({
 
   useMasteryOpening({
     pathId,
-    topicReady: canStudy,
+    topicReady: canStudy && manualModeSession !== state.sessionKey,
     hasMessages,
     sessionLoading,
     sessionError,
@@ -594,19 +576,23 @@ export function MasteryStudy({
   // The learner pressing one of the three modes above the transcript. The same
   // move the tutor makes with ``mastery_mode``, through the same admission
   // rule — so a refusal reads the same whoever asked for it.
-  const [modeBusy, setModeBusy] = useState(false);
   const changeMode = useCallback(
     (next: MasteryMode) => {
       const sessionId = state.sessionId;
+      const key = state.sessionKey;
+      const apply = () => {
+        setManualModeSession(key);
+        configureSession({ masterySessionMode: next }, key);
+      };
       if (!sessionId) {
         // Nothing has been said yet, so there is no conversation to record it
         // on. Keeping it locally is enough: the first turn carries it.
-        setMasterySessionMode(next);
+        apply();
         return;
       }
       setModeBusy(true);
       void setMasterySessionMode_api(pathId, sessionId, next)
-        .then(() => setMasterySessionMode(next))
+        .then(apply)
         .catch((reason: unknown) => {
           notify(
             reason instanceof Error
@@ -617,7 +603,7 @@ export function MasteryStudy({
         })
         .finally(() => setModeBusy(false));
     },
-    [pathId, setMasterySessionMode, state.sessionId, t],
+    [configureSession, pathId, state.sessionId, state.sessionKey, t],
   );
 
   const copyAssistantMessage = useCallback(
@@ -671,7 +657,10 @@ export function MasteryStudy({
       </div>
     );
   }
-  const waypoint = currentWaypoint(topic, displayName, t);
+  const waypoint = {
+    id: notePoint,
+    name: point?.knowledge_point_name || (topic.map.complete ? t("All complete") : displayName),
+  };
   const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
 
@@ -689,7 +678,7 @@ export function MasteryStudy({
         {locationInBar ? (
           <PageBarSlot name="instance">
             <MasteryPathCrumb id={pathId} label={displayName} bare />
-            {sessionMode === "study" ? (
+            {waypoint.id ? (
               <>
                 <span aria-hidden className="dt-crumb-sep hidden lg:inline">
                   /
@@ -714,16 +703,18 @@ export function MasteryStudy({
               <h1 className="min-w-0 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--foreground)]">
                 {displayName}
               </h1>
-              <span
-                aria-hidden="true"
-                className="hidden shrink-0 text-[var(--muted-foreground)]/40 lg:inline"
-              >
-                /
-              </span>
-              {sessionMode === "study" ? (
-                <span className="hidden min-w-0 truncate text-[12.5px] text-[var(--muted-foreground)] lg:inline">
-                  {waypoint.name}
-                </span>
+              {waypoint.id ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="hidden shrink-0 text-[var(--muted-foreground)]/40 lg:inline"
+                  >
+                    /
+                  </span>
+                  <span className="hidden min-w-0 truncate text-[12.5px] text-[var(--muted-foreground)] lg:inline">
+                    {waypoint.name}
+                  </span>
+                </>
               ) : null}
             </div>
           </>
@@ -884,7 +875,7 @@ export function MasteryStudy({
                             key={starter.key}
                             type="button"
                             onClick={() => startFromPrompt(label)}
-                            disabled={state.isStreaming || sessionLoading}
+                            disabled={state.isStreaming || sessionLoading || modeBusy}
                             className="group rounded-[14px] bg-[rgb(var(--dt-ink,55_53_47)/0.03)] p-4 text-left transition hover:-translate-y-0.5 hover:bg-[rgb(var(--dt-ink,55_53_47)/0.055)] disabled:opacity-50"
                           >
                             <Icon className="h-4 w-4 text-[var(--primary)]" />
@@ -997,8 +988,8 @@ export function MasteryStudy({
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,
                 })}
-                askHint={askHint}
-                disabled={sessionLoading}
+                askHint={askHint && askHint.scope === hintScope ? askHint.text : ""}
+                disabled={sessionLoading || modeBusy}
                 prefillInputRef={prefillInputRef}
               />
             </div>

@@ -39,10 +39,13 @@ from dataclasses import dataclass
 import logging
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deeptutor.services.prompt.language import is_chinese as _is_zh
 from deeptutor.services.singleflight_cache import AsyncSingleFlightTTLCache
+
+if TYPE_CHECKING:
+    from deeptutor.capabilities.mastery.flow import SessionFlow
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +116,9 @@ class _Material:
         return bool(self.waypoint)
 
 
-def _load_position(path_id: str) -> tuple[str, str, str, str, str, str, str]:
+def _load_position(
+    path_id: str, flow: SessionFlow | None, mode: str | None
+) -> tuple[str, str, str, str, str, str, str]:
     """``(path_name, goal, module, waypoint, kp_type, status, kp_id)``.
 
     Reads the same policy the tutor and the outline read, so the hint is about
@@ -130,7 +135,11 @@ def _load_position(path_id: str) -> tuple[str, str, str, str, str, str, str]:
     topic = store.get_topic(path_id, progress=progress)
     if topic is not None and topic.metadata.status == "archived":
         return ("", "", "", "", "", "", "")
-    step = learning_policy.next_objective(progress)
+    if flow is not None and (mode or flow.mode):
+        flow.sync(progress, mode or flow.mode)
+        step = flow.next_step(progress)
+    else:
+        step = learning_policy.next_objective(progress)
     kp, _module_id, module_name = learning_policy.find_knowledge_point(
         progress, step.knowledge_point_id
     )
@@ -182,8 +191,11 @@ async def _load_transcript(session_id: str) -> tuple[list[tuple[str, str]], str]
     return (tail, f"{len(messages)}")
 
 
-async def _collect(path_id: str, session_id: str) -> _Material:
-    position = await asyncio.to_thread(_load_position, path_id)
+async def _collect(path_id: str, session_id: str, mode: str | None) -> _Material:
+    from deeptutor.capabilities.mastery.flow import load_flow
+
+    flow = await load_flow(path_id, session_id) if session_id or mode else None
+    position = await asyncio.to_thread(_load_position, path_id, flow, mode)
     path_name, goal, module_name, waypoint, kp_type, status, kp_id = position
     transcript, anchor = await _load_transcript(session_id) if waypoint else ([], "")
     return _Material(
@@ -317,11 +329,9 @@ def _sanitize(raw: str, language: str) -> str:
     return text
 
 
-async def _generate(path_id: str, session_id: str, key_hint: str) -> AskHint:
-    material = await _collect(path_id, session_id)
-    empty = AskHint(hint="", knowledge_point_id=key_hint, generated_at=time.time())
-    if not material:
-        return empty
+async def _generate(material: _Material) -> AskHint:
+    kp_id = material.anchor.split(":", 1)[0]
+    empty = AskHint(hint="", knowledge_point_id=kp_id, generated_at=time.time())
 
     from deeptutor.services.settings.interface_settings import get_response_language
 
@@ -358,7 +368,7 @@ async def _generate(path_id: str, session_id: str, key_hint: str) -> AskHint:
 
     return AskHint(
         hint=_sanitize(raw, language),
-        knowledge_point_id=material.anchor.split(":", 1)[0],
+        knowledge_point_id=kp_id,
         generated_at=time.time(),
     )
 
@@ -366,13 +376,15 @@ async def _generate(path_id: str, session_id: str, key_hint: str) -> AskHint:
 # ── Public API ───────────────────────────────────────────────────────────
 
 
-async def get_ask_hint(path_id: str, session_id: str = "") -> dict[str, Any]:
+async def get_ask_hint(
+    path_id: str, session_id: str = "", *, mode: str | None = None
+) -> dict[str, Any]:
     """The question to offer under the composer. ``hint`` is "" when there is none.
 
     An empty hint is a real answer, not an error: the composer keeps its static
     placeholder, which is what it showed before this existed.
     """
-    material = await _collect(path_id, session_id)
+    material = await _collect(path_id, session_id, mode)
     if not material:
         return AskHint(hint="", knowledge_point_id="", generated_at=time.time()).to_dict()
 
@@ -380,7 +392,7 @@ async def get_ask_hint(path_id: str, session_id: str = "") -> dict[str, Any]:
     try:
         value = await _hint_cache.get_or_create(
             key,
-            lambda: _generate(path_id, session_id, material.anchor),
+            lambda: _generate(material),
             cache_when=lambda item: bool(item.hint),
         )
     except Exception:

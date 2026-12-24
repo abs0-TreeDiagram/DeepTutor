@@ -36,6 +36,7 @@ from deeptutor.capabilities.mastery.choices import (
     resolve_choice_submission,
     strip_echoed_options,
 )
+from deeptutor.capabilities.mastery.flow import SessionFlow
 from deeptutor.capabilities.mastery.mode import (
     MODES,
     REVIEW,
@@ -596,7 +597,7 @@ INTAKE_INSTRUCTION = (
 )
 WORKING_BRIEF_INSTRUCTION = (
     "This is the current working brief, not the full outline. Counts describe the whole path; "
-    "only the current/focused objective, pending group, prerequisites and first three due "
+    "only the current objective, pending group, prerequisites and up to three relevant "
     "reviews are expanded. Call mastery_status for the full map before selecting an omitted "
     "lesson or editing the outline. "
     "Current learner requests and fresh corrections override historical summaries."
@@ -663,6 +664,19 @@ def _load_path(service: LearningService, path_id: str) -> LearningProgress | Non
     each time (#909).
     """
     return service.store.load(path_id)
+
+
+def _session_flow(progress: LearningProgress, kwargs: dict[str, Any]) -> SessionFlow:
+    flow = kwargs.get("_mastery_flow")
+    if not isinstance(flow, SessionFlow) or flow.path_id != progress.book_id:
+        flow = SessionFlow(path_id=progress.book_id)
+    flow.sync(progress, normalize_mode(kwargs.get("_mastery_session_mode") or flow.mode))
+    return flow
+
+
+def _routing(progress: LearningProgress, kwargs: dict[str, Any]) -> dict:
+    flow = _session_flow(progress, kwargs)
+    return {"next": flow.next_step(progress).to_dict(), "session_flow": flow.summary(progress)}
 
 
 def _profile_status(
@@ -913,8 +927,14 @@ class MasteryStatusTool(_StudyTool):
         from deeptutor.learning.policy import due_reviews
 
         selected = {payload["next"]["knowledge_point_id"], focus_id} - {""}
-        reviews = due_reviews(progress)
-        selected.update(task.knowledge_point_id for task in reviews[:3])
+        review_ids = payload.get("due_review_ids")
+        if review_ids is None:
+            review_ids = (
+                [task.knowledge_point_id for task in due_reviews(progress)[:3]]
+                if payload["session_flow"]["offer_review"]
+                else []
+            )
+        selected.update(review_ids)
         if progress.pending_question is not None:
             selected.add(progress.pending_question.knowledge_point_id)
             selected.update(
@@ -945,7 +965,7 @@ class MasteryStatusTool(_StudyTool):
         }
         for key in ("learning_stages", "visual_requirements"):
             payload[key] = {kp: value for kp, value in payload[key].items() if kp in selected}
-        payload["due_review_ids"] = [task.knowledge_point_id for task in reviews[:3]]
+        payload["due_review_ids"] = review_ids
         payload["state_scope"] = "working_brief"
         payload["inspection_instruction"] = WORKING_BRIEF_INSTRUCTION
         return payload
@@ -954,8 +974,7 @@ class MasteryStatusTool(_StudyTool):
         return ToolDefinition(
             name="mastery_status",
             description=(
-                "Read the learner's mastery path: the next objective to work on "
-                "(decided by a hard mastery gate), any question awaiting an "
+                "Read the current conversation's next objective, any question awaiting an "
                 "answer, due reviews, and a map of every objective's status "
                 "(new / learning / mastered). Use the current-turn runtime snapshot "
                 "when supplied; otherwise call this FIRST. Refresh after changing "
@@ -1017,19 +1036,19 @@ class MasteryStatusTool(_StudyTool):
                 },
                 meta_key="mastery_status",
             )
+        flow = _session_flow(progress, kwargs)
+        step = flow.next_step(progress)
         payload = {
             "status": "active",
             "path_revision": progress.version,
             **identity,
-            # What this conversation is for. Reported so the tutor reasons from
-            # the same fact its tool surface was narrowed by, rather than
-            # inferring the sitting's purpose from what happens to be mounted.
-            # What this conversation is doing right now. Reported so the tutor
-            # reasons from the same fact its tool calls are checked against.
-            "mode": normalize_mode(kwargs.get("_mastery_session_mode")),
-            "next": next_objective(progress).to_dict(),
+            "mode": flow.mode,
+            "next": step.to_dict(),
+            "session_flow": flow.summary(progress),
             "map": map_summary(progress),
-            **_profile_status(progress, include_teaching_history=include_history),
+            **_profile_status(
+                progress, step.knowledge_point_id, include_teaching_history=include_history
+            ),
             "learning_stages": {
                 kp.id: learning_stage(progress, kp.id)
                 for module in progress.modules
@@ -1048,6 +1067,8 @@ class MasteryStatusTool(_StudyTool):
             if progress
             else {},
         }
+        if flow.mode == REVIEW:
+            payload["due_review_ids"] = [key for key, _ in (flow.reviews or [])[:3]]
         interaction = service.store.get_active_interaction(path_id)
         if interaction is not None:
             pending_interaction: dict[str, Any] = {
@@ -1241,9 +1262,10 @@ class MasteryNoteExplainedTool(_StudyTool):
             )
 
         try:
-            await asyncio.to_thread(service.store.mutate, path_id, note)
+            progress, _ = await asyncio.to_thread(service.store.mutate, path_id, note)
         except (ValueError, FileNotFoundError) as exc:
             return ToolResult(content=str(exc), success=False)
+        _session_flow(progress, kwargs).focus(progress, kp_id)
         return _json_result(
             {
                 "knowledge_point_id": kp_id,
@@ -1797,6 +1819,7 @@ class MasteryQuizTool(_StudyTool):
             "question_id": pending.question_id,
             "pending_question": public_question.to_dict(),
         }
+        _session_flow(progress, kwargs).focus(progress, pending.knowledge_point_id)
         end_turn = kwargs.get("_end_turn_on_card")
         if callable(end_turn):
             # Posing the question ends the turn (see
@@ -2246,7 +2269,7 @@ class MasteryGradeTool(_StudyTool):
             "knowledge_point_id": pending.knowledge_point_id,
             "question_id": pending.question_id,
             **objective,
-            "next": next_objective(progress).to_dict(),
+            **_routing(progress, kwargs),
             # The answer key, released to the learner's card now that the gate
             # has ruled — see ``build_grade_result``.
             "result": build_grade_result(
@@ -2367,7 +2390,7 @@ class MasteryGradeTool(_StudyTool):
                 "replayed": replayed,
                 "path_revision": progress.version,
                 "result": group_result,
-                "next": next_objective(progress).to_dict(),
+                **_routing(progress, kwargs),
                 "instruction": (
                     "Apply learner_style only to new_question_ids. Each result belongs to "
                     "its own objective. The group grants no extra mastery. "
@@ -2591,7 +2614,7 @@ class MasteryAssessTool(_StudyTool):
             "passed": passed,
             **receipt,
             **_graded_objective(progress, kp),
-            "next": next_objective(progress).to_dict(),
+            **_routing(progress, kwargs),
             "instruction": "Apply learner_style to this verdict. The missing field is advisory.",
         }
         return _json_result(payload, meta_key="mastery_assess")
@@ -2607,7 +2630,8 @@ class MasterySkipQuestionTool(_StudyTool):
                 "Abandon the currently open mastery question without grading "
                 "it. This keeps every attempt and mastery level already earned, "
                 "but gives no credit for the abandoned question. Use it only "
-                "when the learner explicitly asks to skip this question or the "
+                "when the learner explicitly asks to skip this question, leave "
+                "it to work on a different objective, or the "
                 "question is unrecoverably stuck; if mastery_status reports an "
                 "answered interaction, retry mastery_grade first."
             ),
@@ -2631,11 +2655,11 @@ class MasterySkipQuestionTool(_StudyTool):
             "skipped": skipped,
             "path_revision": progress.version,
             "question_id": interaction.interaction_id if interaction is not None else "",
-            "next": next_objective(progress).to_dict(),
+            **_routing(progress, kwargs),
             "instruction": (
                 "The question was abandoned without an attempt or mastery credit. "
-                "Continue the objective from mastery_status.next and register a "
-                "different question with mastery_quiz."
+                "Follow the learner's chosen activity. If they only skipped this "
+                "question, continue the objective with a different question."
                 if skipped
                 else "No question was open; follow mastery_status.next."
             ),
@@ -2748,7 +2772,7 @@ class MasteryRepairQuestionTool(_StudyTool):
             "is_correct": details["is_correct"],
             "mastery": round(display_mastery(progress, kp), 3) if kp is not None else 0.0,
             "mastered": is_mastered(progress, kp) if kp is not None else False,
-            "next": next_objective(progress).to_dict(),
+            **_routing(progress, kwargs),
             "instruction": (
                 "The invalid question no longer counts as learner error. "
                 "Continue from mastery_status.next."
@@ -2866,7 +2890,7 @@ class MasteryOverrideTool(_StudyTool):
                 **details,
                 "results": results,
                 "path_revision": progress.version,
-                "next": next_objective(progress).to_dict(),
+                **_routing(progress, kwargs),
             },
             meta_key="mastery_override",
         )
@@ -2909,12 +2933,18 @@ class MasteryDeferObjectiveTool(_StudyTool):
             return refusal
         from deeptutor.learning.service import MasteryInteractionError
 
-        if _load_path(service, path_id) is None:
+        progress = _load_path(service, path_id)
+        if progress is None:
             return _no_built_path_result("mastery_defer_objective")
+        target = str(kwargs.get("knowledge_point_id") or "").strip()
+        if not target:
+            target = _session_flow(progress, kwargs).next_step(progress).knowledge_point_id
+            if not target:
+                return ToolResult(content="There is no active objective to defer.", success=False)
         try:
             progress, details = service.defer_objective(
                 path_id,
-                str(kwargs.get("knowledge_point_id") or "").strip(),
+                target,
                 note=str(kwargs.get("reason") or ""),
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
@@ -2928,7 +2958,7 @@ class MasteryDeferObjectiveTool(_StudyTool):
             "path_revision": progress.version,
             "mastered": is_mastered(progress, kp) if kp is not None else False,
             "abandoned_question": details["abandoned_question"],
-            "next": next_objective(progress).to_dict(),
+            **_routing(progress, kwargs),
             "map": map_summary(progress),
             "instruction": (
                 "The objective is deferred, not mastered. Continue with "
@@ -3163,6 +3193,10 @@ class MasteryModeTool(_StudyTool):
         if refusal:
             return ToolResult(content=refusal, success=False)
 
+        flow = None
+        if progress is not None:
+            flow = _session_flow(progress, kwargs)
+            flow.sync(progress, requested, explicit=True)
         bind = kwargs.get("_bind_active_mode")
         if callable(bind):
             bind(requested)
@@ -3171,12 +3205,17 @@ class MasteryModeTool(_StudyTool):
         # a reload) resumes in it.
         from deeptutor.capabilities.mastery.binding import remember_mode_on_session
 
-        await remember_mode_on_session(_resolve_session_id(kwargs), requested)
+        await remember_mode_on_session(_resolve_session_id(kwargs), requested, flow=flow)
         return _json_result(
             {
                 "status": "unchanged" if requested == current else "switched",
                 "previous_mode": current,
                 "mode": requested,
+                **(
+                    {"next": flow.next_step(progress).to_dict(), "session_flow": flow.summary(progress)}
+                    if flow is not None
+                    else {}
+                ),
                 # The framing for the mode just entered: the system prompt
                 # still describes the one this turn opened in.
                 "instructions": _mode_instructions(requested),
@@ -3403,7 +3442,9 @@ class MasteryProfileTool(_StudyTool):
                 # What actually changed, not what was passed: re-sending an
                 # unchanged answer must not read back as new information.
                 "updated_fields": changed,
-                **_profile_status(progress),
+                **_profile_status(
+                    progress, _session_flow(progress, kwargs).next_step(progress).knowledge_point_id
+                ),
             },
             meta_key="mastery_profile",
         )

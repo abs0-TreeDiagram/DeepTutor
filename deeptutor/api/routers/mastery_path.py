@@ -8,7 +8,7 @@ import html
 import json
 import re
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -51,6 +51,11 @@ from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
+
+if TYPE_CHECKING:
+    from deeptutor.capabilities.mastery.flow import SessionFlow
+
+SessionMode = Literal["study", "review", "outline"]
 
 router = APIRouter()
 mastery_tutorials.register(router)
@@ -484,10 +489,21 @@ def _topic_payload_from_snapshot(
     topic: MasteryTopic,
     session_count: int,
     active_interaction: MasteryInteraction | None,
+    *,
+    flow: SessionFlow | None = None,
+    mode: str | None = None,
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
     projected = _read_projection(progress, now=moment, archived=topic.metadata.status == "archived")
+    pending_session = active_interaction.session_id if active_interaction else ""
+    if flow is not None and (mode or flow.mode) and topic.metadata.status != "archived":
+        flow.sync(projected, mode or flow.mode)
+        step = flow.next_step(projected, pending_session_id=pending_session)
+    else:
+        step = learning_policy.next_objective(
+            projected, now=moment, pending_session_id=pending_session
+        )
     # A stored source says what the learner chose, not that its knowledge base
     # still exists. Override the flag for this response only; the snapshot is
     # never rewritten.
@@ -505,11 +521,7 @@ def _topic_payload_from_snapshot(
         "metadata": topic.metadata.model_dump(mode="json"),
         "sources": sources,
         "path_revision": progress.version,
-        "next": learning_policy.next_objective(
-            projected,
-            now=moment,
-            pending_session_id=active_interaction.session_id if active_interaction else "",
-        ).to_dict(),
+        "next": step.to_dict(),
         "map": learning_policy.map_summary(projected, now=moment),
         "reviews": _review_queue(projected, now=moment),
         "review_settings": _review_settings_payload(progress),
@@ -525,7 +537,13 @@ def _topic_payload_from_snapshot(
     }
 
 
-def _topic_payload(store: LearningStore, path_id: str) -> dict:
+def _topic_payload(
+    store: LearningStore,
+    path_id: str,
+    *,
+    flow: SessionFlow | None = None,
+    mode: str | None = None,
+) -> dict:
     progress = store.load(path_id)
     if progress is None:
         raise HTTPException(status_code=404, detail="Mastery topic not found")
@@ -540,6 +558,8 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
+        flow=flow,
+        mode=mode,
     )
 
 
@@ -745,9 +765,12 @@ async def create_topic(body: ConfirmTopicRequest):
 
 
 @router.get("/topics/{path_id}")
-async def get_topic(path_id: str):
+async def get_topic(path_id: str, session_id: str = "", mode: SessionMode | None = None):
     _validate_book_id(path_id)
-    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+    from deeptutor.capabilities.mastery.flow import load_flow
+
+    flow = await load_flow(path_id, session_id) if session_id or mode else None
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id, flow=flow, mode=mode)
 
 
 @router.put("/topics/{path_id}/status")
@@ -1190,6 +1213,7 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     with the sentence the tutor would have said, rather than silently putting
     the conversation somewhere its tools will then refuse to work.
     """
+    from deeptutor.capabilities.mastery.flow import FLOW_KEY, SessionFlow
     from deeptutor.capabilities.mastery.mode import MODES, admission_error, normalize_mode
 
     _validate_book_id(path_id)
@@ -1214,14 +1238,21 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     from deeptutor.services.session import get_session_store
 
     session_store = get_session_store()
-    if await session_store.get_session(session_id) is None:
+    session = await session_store.get_session(session_id)
+    if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    await session_store.update_session_preferences(session_id, {"mastery_session_mode": requested})
+    flow = SessionFlow.from_preferences(path_id, session.get("preferences") or {})
+    if progress is not None:
+        flow.sync(progress, requested, explicit=True)
+    await session_store.update_session_preferences(
+        session_id,
+        {"mastery_session_mode": requested, FLOW_KEY: flow.dump()},
+    )
     return {"session_id": session_id, "mode": normalize_mode(requested)}
 
 
 @router.get("/topics/{path_id}/ask-hint")
-async def get_topic_ask_hint(path_id: str, session_id: str = ""):
+async def get_topic_ask_hint(path_id: str, session_id: str = "", mode: SessionMode | None = None):
     """One question the learner could ask here, for the composer placeholder.
 
     Written by the task model, never blocking: an empty ``hint`` means the
@@ -1230,7 +1261,7 @@ async def get_topic_ask_hint(path_id: str, session_id: str = ""):
     _validate_book_id(path_id)
     from deeptutor.services.mastery_hints import get_ask_hint
 
-    return await get_ask_hint(path_id, session_id)
+    return await get_ask_hint(path_id, session_id, mode=mode)
 
 
 @ws_router.websocket("/mastery-paths")

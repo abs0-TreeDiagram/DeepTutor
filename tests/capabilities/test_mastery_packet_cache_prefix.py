@@ -19,7 +19,8 @@ import pytest
 from deeptutor.capabilities.mastery.history import project_mastery_replay
 from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
 from deeptutor.core.context import UnifiedContext
-from deeptutor.learning import lesson_evidence, policy, storage
+from deeptutor.learning import lesson_evidence, storage
+from deeptutor.learning.models import KnowledgePoint, LearningModule, LearningProgress
 from tests.agents.chat.test_agent_loop import _isolated_runtime as _isolated_runtime
 from tests.agents.chat.test_agent_loop import _llm_chunk, _Registry, _run, _ScriptedChatClient
 
@@ -56,15 +57,16 @@ def _pages(_sources) -> dict:
 
 @pytest.fixture
 def lesson(monkeypatch):
-    progress = SimpleNamespace(book_id="path", modules=[object()], lesson_evidence={})
+    point = KnowledgePoint(id="kp", name="Learning curve", type="memory", module_id="m")
+    progress = LearningProgress(
+        book_id="path",
+        modules=[LearningModule(id="m", name="Lesson", order=0, knowledge_points=[point])],
+    )
     store = SimpleNamespace(
         load=Mock(return_value=progress),
         get_topic=Mock(return_value=SimpleNamespace(sources=[])),
     )
     monkeypatch.setattr(storage, "LearningStore", lambda: store)
-    monkeypatch.setattr(
-        policy, "next_objective", lambda _: SimpleNamespace(knowledge_point_id="kp")
-    )
     monkeypatch.setattr(lesson_evidence, "selected_scope", Mock(return_value={"selected": ["b"]}))
     cache = Mock(return_value=_evidence())
     monkeypatch.setattr(lesson_evidence, "cached_lesson", cache)

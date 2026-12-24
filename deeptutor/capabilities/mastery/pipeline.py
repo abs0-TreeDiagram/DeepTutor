@@ -27,6 +27,7 @@ from typing import Any
 
 from deeptutor.agents.loop.pipeline import AgenticLoopPipeline
 from deeptutor.agents.loop.prompt_blocks import LoopPromptAssembler, PromptBlock
+from deeptutor.capabilities.mastery.flow import prepare_flow, save_flow, turn_step
 from deeptutor.capabilities.mastery.history import STATE_REFERENCE_NOTICE, share_mastery_history
 from deeptutor.capabilities.mastery.loop import NATIVE_LOOP_FLAG, OUTLINE_TOOL_LOADER
 from deeptutor.capabilities.mastery.memory import MEMORY_NOTICE
@@ -158,7 +159,6 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             lesson_context,
             selected_scope,
         )
-        from deeptutor.learning.policy import next_objective
         from deeptutor.learning.storage import LearningStore
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
@@ -170,7 +170,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         if progress is None or not progress.modules:
             self._lesson_pixels = None
             return None, []
-        step = next_objective(progress)
+        step = turn_step(context, progress)
         requested = context.metadata.get("mastery_lesson_objective")
         kp_id = (
             requested.get("kp_id")
@@ -285,7 +285,6 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         import asyncio
 
         from deeptutor.learning.lesson_evidence import selected_scope
-        from deeptutor.learning.policy import next_objective
         from deeptutor.learning.storage import LearningStore
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
@@ -293,7 +292,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             store = LearningStore()
             progress = await asyncio.to_thread(store.load, path_id)
             if progress is not None and progress.modules:
-                kp_id = next_objective(progress).knowledge_point_id
+                kp_id = turn_step(context, progress).knowledge_point_id
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
                 if kp_id and not selected_scope(topic, progress, kp_id):
                     return await super()._retrieve_kb_seed_block(context, stream)
@@ -460,7 +459,12 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         )
         context.knowledge_bases = refs
         with learning_source_access(refs):
-            return await super().run(context, stream)
+            if path_id:
+                await prepare_flow(context)
+            try:
+                return await super().run(context, stream)
+            finally:
+                await save_flow(context)
 
 
 __all__ = ["MasteryLoopPipeline", "MasteryPromptAssembler"]

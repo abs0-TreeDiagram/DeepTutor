@@ -1,5 +1,5 @@
 import { StrictMode, useCallback } from "react";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatStateAdapterProvider,
@@ -38,7 +38,10 @@ vi.mock("@/lib/learning-api", () => ({
 }));
 vi.mock("@/components/chat/home/ChatViewerBridges", () => ({ ChatViewerBridges: () => null }));
 vi.mock("@/components/layout/instance-crumbs", () => ({ MasteryPathCrumb: () => null }));
-vi.mock("@/components/space/learning/MasteryComposer", () => ({ MasteryComposer: () => <textarea /> }));
+vi.mock("@/components/space/learning/MasteryComposer", () => ({
+  MasteryComposer: ({ placeholder, disabled }: { placeholder: string; disabled: boolean }) =>
+    <textarea placeholder={placeholder} disabled={disabled} />,
+}));
 vi.mock("@/lib/session-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session-api")>()),
   getSession: mocks.getSession,
@@ -197,6 +200,67 @@ describe("archived mastery sessions", () => {
     expect(screen.queryByRole("link", { name: "Start a new session" })).toBeNull();
     expect(mocks.hint).not.toHaveBeenCalled();
     expect(starts()).toHaveLength(0);
+  });
+});
+
+describe("mastery session objectives", () => {
+  it("lets a draft change mode without sending, freezing or falling back to a new point", async () => {
+    const draft = {
+      ...topic("geometry"),
+      name: "Geometry",
+      metadata: { status: "active" },
+      map: {
+        ...topic("geometry").map,
+        modules: [{ id: "m", name: "Surfaces", knowledge_points: [
+          { id: "new", name: "Geodesics", status: "new" },
+        ] }],
+      },
+    };
+    mocks.topic.mockImplementation(async (_, { masteryMode }) => ({
+      ...draft, next: masteryMode === "study"
+        ? { action: "probe", knowledge_point_id: "new", knowledge_point_name: "Geodesics" }
+        : { action: "complete" },
+    }));
+    render(<ChatStateAdapterProvider>
+      <MasteryStudy pathId="geometry" />
+    </ChatStateAdapterProvider>);
+    expect(await screen.findByPlaceholderText(/Geodesics/)).toBeEnabled();
+    const modes = screen.getByRole("group", { name: "Conversation mode" }).querySelectorAll("button");
+    fireEvent.click(modes[2]);
+    await waitFor(() => expect(mocks.hint).toHaveBeenCalledWith(
+      "geometry", "", expect.objectContaining({ masteryMode: "review" }),
+    ));
+    expect(screen.getByPlaceholderText(/Geometry/)).toBeEnabled();
+    expect(starts()).toHaveLength(0);
+    fireEvent.click(modes[1]);
+    expect(await screen.findByPlaceholderText(/Geodesics/)).toBeEnabled();
+    expect(starts()).toHaveLength(0);
+  });
+
+  it("refetches the step when a session resumes study and discards late review data", async () => {
+    const pending = deferred<ReturnType<typeof topic>>();
+    mocks.topic.mockImplementation(async (_, { masteryMode }) =>
+      masteryMode === "review" ? pending.promise : {
+        ...topic("geometry"), next: { knowledge_point_id: "new" },
+      },
+    );
+    mocks.sessions.mockResolvedValue([{ session_id: "lesson" }]);
+    mocks.getSession.mockResolvedValue({
+      session_id: "lesson", messages: [],
+      preferences: { workspace_mode: "mastery_path", mastery_path_id: "geometry", mastery_session_mode: "review" },
+    });
+    const { result } = renderHook(() => ({
+      ...useMasteryStudySession("geometry", "lesson"),
+      setMode: useChatStateAdapter().setMasterySessionMode,
+    }), { wrapper: ChatStateAdapterProvider });
+    await waitFor(() => expect(mocks.topic).toHaveBeenCalledWith(
+      "geometry", expect.objectContaining({ sessionId: "lesson", masteryMode: "review" }),
+    ));
+    act(() => result.current.setMode("study"));
+    await waitFor(() => expect(result.current.currentStep?.knowledge_point_id).toBe("new"));
+    await act(async () => pending.resolve(topic("geometry")));
+    expect(result.current.currentStep?.knowledge_point_id).toBe("new");
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
   });
 });
 

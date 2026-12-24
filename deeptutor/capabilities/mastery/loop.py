@@ -20,6 +20,7 @@ import json
 import logging
 from typing import Any
 
+from deeptutor.capabilities.mastery.flow import turn_flow, turn_step
 from deeptutor.capabilities.mastery.tools import MASTERY_TOOL_NAMES
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import UnifiedContext
@@ -218,6 +219,7 @@ class MasteryLoopCapability:
             # (and every CLI / SDK turn, which pass none) would be enforced as
             # a study session and lose tools it has always been able to call.
             updated["_mastery_session_mode"] = context.metadata.get("mastery_session_mode")
+            updated["_mastery_flow"] = turn_flow(context)
             updated["_session_id"] = str(context.session_id or "").strip()
             updated["_turn_id"] = str(context.metadata.get("turn_id") or "").strip()
             if tool_name == "mastery_quiz":
@@ -333,7 +335,6 @@ class MasteryLoopCapability:
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
                 updated["_defer_for_ask_user"] = state.get("defer_lesson", False)
-                from deeptutor.learning.policy import next_objective
                 from deeptutor.learning.storage import LearningStore
 
                 def bind_lesson(kp_id):
@@ -341,7 +342,7 @@ class MasteryLoopCapability:
                     context.metadata["mastery_lesson_objective"] = {
                         "path_id": path_id,
                         "kp_id": kp_id,
-                        "policy_id": next_objective(progress).knowledge_point_id
+                        "policy_id": turn_step(context, progress).knowledge_point_id
                         if progress
                         else "",
                     }
@@ -416,7 +417,6 @@ class MasteryLoopCapability:
             or state.get("quiz_recovery_used")
         ):
             return None
-        from deeptutor.learning.policy import next_objective
         from deeptutor.learning.storage import LearningStore
 
         path_id = context.metadata.get("mastery_path_id")
@@ -436,7 +436,7 @@ class MasteryLoopCapability:
             )
             return None
         progress = LearningStore().load(path_id)
-        if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+        if progress is None or turn_step(context, progress).knowledge_point_id != receipt["policy_id"]:
             logger.warning(
                 "Settlement recovery receipt rejected: the path is gone or the "
                 "current objective advanced past %s.",
@@ -844,6 +844,7 @@ def _path_binder(context: UnifiedContext) -> Callable[[str], None]:
             context.knowledge_bases = []
             context.runtime.kb_document_scope = {}
             context.metadata["mastery_topic_source_index"] = {}
+            context.metadata.pop("mastery_lesson_objective", None)
         context.metadata["mastery_path_id"] = path_id
 
     return bind
@@ -860,6 +861,7 @@ def _mode_binder(context: UnifiedContext) -> Callable[[str], None]:
     def bind(mode: str) -> None:
         from deeptutor.capabilities.mastery.mode import OUTLINE, normalize_mode
 
+        context.metadata.pop("mastery_lesson_objective", None)
         context.metadata["mastery_session_mode"] = mode
         # Read back by the turn runtime after the turn, so the conversation
         # resumes in the mode it ended in rather than the one it began in.

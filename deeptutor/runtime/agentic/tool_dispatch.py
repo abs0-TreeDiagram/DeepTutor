@@ -602,6 +602,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_kb_document_scope",
         "_language",
         "_learner_message",
+        "_mastery_flow",
         "_mastery_path_id",
         "_mastery_session_mode",
         "_mastery_source_context",

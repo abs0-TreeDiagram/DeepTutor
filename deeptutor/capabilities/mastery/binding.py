@@ -26,6 +26,7 @@ from collections.abc import Callable
 import contextlib
 import logging
 
+from deeptutor.capabilities.mastery.flow import FLOW_KEY, SessionFlow
 from deeptutor.learning.identity import sanitize_mastery_path_id
 
 logger = logging.getLogger(__name__)
@@ -153,7 +154,9 @@ async def _remember_on_session(session_id: str, path_id: str) -> None:
         )
 
 
-async def remember_mode_on_session(session_id: str, mode: str) -> None:
+async def remember_mode_on_session(
+    session_id: str, mode: str, *, flow: SessionFlow | None = None
+) -> None:
     """Persist the conversation's mode so the next turn resumes in it.
 
     The same shape as :func:`_remember_on_session` above, and best-effort for
@@ -166,9 +169,8 @@ async def remember_mode_on_session(session_id: str, mode: str) -> None:
     try:
         from deeptutor.services.session import get_session_store
 
-        await get_session_store().update_session_preferences(
-            session_id, {"mastery_session_mode": mode}
-        )
+        updates = {"mastery_session_mode": mode, **({FLOW_KEY: flow.dump()} if flow else {})}
+        await get_session_store().update_session_preferences(session_id, updates)
     except Exception:
         logger.warning(
             "Failed to persist mastery mode %r on session %s", mode, session_id, exc_info=True

@@ -130,6 +130,43 @@ def test_teaching_choices_reach_both_loops_once(language, markers):
 
 
 @pytest.mark.parametrize(
+    ("language", "same_objective", "prompt_once", "batch_rule", "interrupt"),
+    [
+        ("zh", "沿用本节知识点出题", "只问一次", "不逐点询问是否继续", "随时可以中断"),
+        (
+            "en",
+            "quiz the same objective",
+            "ask once",
+            "without asking whether to continue after each objective",
+            "even mid-objective or mid-batch",
+        ),
+    ],
+)
+def test_study_and_review_follow_session_targets(
+    language, same_objective, prompt_once, batch_rule, interrupt
+):
+    pipeline = MasteryLoopPipeline(language=language)
+    context = _mastery_context()
+    system = pipeline._build_system_prompt([], context)
+    fallback = MasteryLoopCapability().system_block(
+        UnifiedContext(metadata={"mastery_mode": True}), language=language, prompts={}
+    )
+    for text in (system, fallback.content):
+        assert same_objective in text and interrupt in text
+        offer = next(line for line in text.splitlines() if "session_flow.offer_review" in line)
+        assert prompt_once in offer
+        end = next(line for line in text.splitlines() if "session_flow.review_finished" in line)
+        assert "session_flow.return_to_study" in end and "`mastery_mode`" in end
+
+    context.metadata["mastery_session_mode"] = "study"
+    study = pipeline._prompt_assembler.session_mode_snapshot(context)
+    context.metadata["mastery_session_mode"] = "review"
+    review = pipeline._prompt_assembler.session_mode_snapshot(context)
+    assert "session_flow.study_id" in study and "session_flow.review_remaining" not in study
+    assert "session_flow.review_remaining" in review and batch_rule in review
+
+
+@pytest.mark.parametrize(
     ("language", "markers"),
     [
         (

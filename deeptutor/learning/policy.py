@@ -282,7 +282,7 @@ class NextStep:
     * ``teach`` — teach an untouched objective before assessing it, by request.
     * ``practice`` — a quantitative objective below its gate.
     * ``assess`` — a qualitative objective awaiting a Feynman-style check.
-    * ``complete`` — every objective mastered, nothing due.
+    * ``complete`` — nothing left in the requested scope.
     """
 
     action: str
@@ -352,14 +352,20 @@ def next_objective(
     *,
     now: float | None = None,
     pending_session_id: str = "",
+    study_id: str | None = None,
+    review_ids: tuple[str, ...] | None = None,
 ) -> NextStep:
-    """Decide the next thing to work on. Order of precedence:
+    """Decide the next thing to work on. With no session scope:
 
     1. an outstanding posed question (grade it before moving on);
     2. a due spaced-repetition review (don't let mastered ground decay);
     3. the first not-yet-mastered objective in module/KP order (the gate IS
        the cursor — mastered objectives are skipped);
     4. otherwise the path is complete.
+
+    A study session supplies its preferred unmastered point ("" for the
+    first available one). A review session supplies an ordered, closed
+    batch, including the empty batch. Open cards take priority in all scopes.
     """
     pending = progress.pending_question
     if pending is not None:
@@ -383,11 +389,17 @@ def next_objective(
         )
 
     deferred_ids = set(progress.deferred_objectives)
-    due = [
-        task
-        for task in due_reviews(progress, now=now)
-        if task.knowledge_point_id not in deferred_ids
-    ]
+    if study_id is not None:
+        due = []
+    elif review_ids is not None:
+        by_id = {task.knowledge_point_id: task for task in reviewable_tasks(progress)}
+        due = [by_id[key] for key in review_ids if key in by_id and key not in deferred_ids]
+    else:
+        due = [
+            task
+            for task in due_reviews(progress, now=now)
+            if task.knowledge_point_id not in deferred_ids
+        ]
     if due:
         kp, module_id, module_name = find_knowledge_point(progress, due[0].knowledge_point_id)
         if kp is not None:
@@ -408,6 +420,10 @@ def next_objective(
                 forgetting_risk=task.forgetting_risk,
             )
 
+    if review_ids is not None:
+        return NextStep(action="complete", reason="No items remain in this review batch.")
+
+    fallback: NextStep | None = None
     deferred_fallback: NextStep | None = None
     for module in sorted(progress.modules, key=lambda m: m.order):
         for kp in module.knowledge_points:
@@ -448,11 +464,18 @@ def next_objective(
                 if deferred_fallback is None:
                     deferred_fallback = step
                 continue
-            return step
+            if not study_id or kp.id == study_id:
+                return step
+            if fallback is None:
+                fallback = step
 
+    if fallback is not None:
+        return fallback
     if deferred_fallback is not None:
         return deferred_fallback
 
+    if study_id is not None:
+        return NextStep(action="complete", reason="All study objectives are mastered.")
     return NextStep(action="complete", reason="All objectives are mastered and no reviews are due.")
 
 

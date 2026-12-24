@@ -8,18 +8,25 @@ import pytest
 
 from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
 from deeptutor.core.context import UnifiedContext
-from deeptutor.learning import lesson_evidence, policy, storage
+from deeptutor.learning import lesson_evidence, storage
+from deeptutor.learning.models import KnowledgePoint, LearningModule, LearningProgress
 from deeptutor.runtime.stream_bus import StreamBus
 
 
 @pytest.fixture
 def preparation(monkeypatch):
-    progress = SimpleNamespace(book_id="path", modules=[object()], lesson_evidence={})
+    progress = LearningProgress(
+        book_id="path",
+        modules=[LearningModule(
+            id="m", name="Lesson", order=0,
+            knowledge_points=[
+                KnowledgePoint(id=key, name=key, type="memory", module_id="m")
+                for key in ("next", "advanced")
+            ],
+        )],
+    )
     store = SimpleNamespace(load=Mock(return_value=progress), get_topic=Mock(return_value=object()))
     monkeypatch.setattr(storage, "LearningStore", lambda: store)
-    monkeypatch.setattr(
-        policy, "next_objective", lambda _: SimpleNamespace(knowledge_point_id="next")
-    )
     monkeypatch.setattr(lesson_evidence, "objective_fingerprint", lambda *args: "current")
     scope = Mock(return_value={"selected": ["lesson.pdf"]})
     cache = Mock(return_value=None)
@@ -232,7 +239,6 @@ async def test_learning_choice_opens_before_lesson_preparation(preparation, monk
     calls = [ask, prepare] if order == "ask-first" else [prepare, ask]
     if order == "switch-to-study":
         context.metadata["mastery_session_mode"] = "outline"
-        preparation.progress.modules = [SimpleNamespace(knowledge_points=["next"])]
         calls.append({"id": "mode", "name": "mastery_mode", "arguments": '{"mode":"study"}'})
     result = await dispatch(0, calls)
     assert context.metadata["mastery_session_mode"] == "study"
@@ -339,9 +345,7 @@ async def test_explicit_focus_is_runtime_bound_and_expires_when_policy_advances(
     messages = []
     await preparation.pipeline.prepare_model_request(context, preparation.stream, messages)
     assert preparation.cache.call_args.args[2] == "reviewed"
-    monkeypatch.setattr(
-        policy, "next_objective", lambda _: SimpleNamespace(knowledge_point_id="advanced")
-    )
+    preparation.progress.mastery_levels["next"] = 1.0
     await preparation.pipeline.prepare_model_request(context, preparation.stream, messages)
     assert preparation.cache.call_args.args[2] == "advanced"
     forged.assert_not_called()

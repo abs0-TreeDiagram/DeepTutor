@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import MasteryPathPage from '@/app/(workspace)/learning/mastery/page'
 import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
-import { fetchMasteryTopicIndex } from '@/lib/learning-api'
+import { fetchMasteryAskHint, fetchMasteryTopic, fetchMasteryTopicIndex } from '@/lib/learning-api'
 import { learningLibrary } from '@/lib/learning-library'
 import { readClientCache, withClientCache } from '@/lib/client-cache'
 import { initI18n } from '@/i18n/init'
@@ -78,6 +78,18 @@ beforeEach(() => {
         throw new Error('Unexpected URL ' + url)
     }
   })
+})
+
+it('scopes session steps and hints without changing the course overview', async () => {
+  request.mockImplementation(async () => Response.json(topic('active')))
+  await fetchMasteryTopic('algebra')
+  await fetchMasteryTopic('algebra', { masteryMode: 'study' })
+  await fetchMasteryTopic('algebra', { sessionId: 'lesson 1', masteryMode: 'review' })
+  await fetchMasteryAskHint('algebra', 'lesson 1', { masteryMode: 'review' })
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    topicUrl, topicUrl + '?mode=study', topicUrl + '?session_id=lesson+1&mode=review',
+    topicUrl + '/ask-hint?session_id=lesson+1&mode=review',
+  ])
 })
 
 it('keeps default dashboard and sidebar requests active-only and opts into the full index', async () => {
