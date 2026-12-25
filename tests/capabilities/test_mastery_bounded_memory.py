@@ -494,7 +494,9 @@ async def test_known_model_limit_still_caps_the_combined_summary_budget(monkeypa
         ("openai", "gpt-5", "medium", "low"),
         ("openai", "gpt-5", "minimal", None),
         ("openai", "gpt-5", "none", None),
-        ("deepseek", "deepseek-flash", "high", None),
+        ("deepseek", "deepseek-flash", "max", "low"),
+        ("deepseek", "deepseek-flash", "minimal", None),
+        ("deepseek", "deepseek-reasoner", "high", None),
         ("custom", "unknown", "high", None),
     ],
 )

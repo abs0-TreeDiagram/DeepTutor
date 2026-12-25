@@ -24,6 +24,11 @@ from deeptutor.services.llm.image_replay import deduplicate_user_images
 from deeptutor.services.llm.output_limits import cap_output_tokens
 from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
 from deeptutor.services.llm.types import StreamOutcome
+from deeptutor.services.model_selection.tasks import (
+    TaskKind,
+    task_llm_scope,
+    task_service_configured,
+)
 from deeptutor.services.prompt.language import language_label
 from deeptutor.services.session.context_builder import (
     ContextBuilder,
@@ -104,6 +109,10 @@ def _summary_effort(binding: str, model: str, effort: str) -> str | None:
     # The current UI treats M4 as a toggle. Its OpenAI endpoint accepts low
     # and defaults to max when effort is omitted.
     if binding == "minimax" and model.lower() in {"minimax-m4", "minimax-m4-highspeed"}:
+        return "low"
+    # DeepSeek Flash also accepts low on its chat endpoint, even though the
+    # shared settings control exposes only a thinking toggle.
+    if binding == "deepseek" and model.lower() == "deepseek-flash":
         return "low"
     if effort in {"medium", "high", "xhigh", "max"}:
         levels = resolve_reasoning_control(binding, model).get("levels", ())
@@ -291,7 +300,7 @@ class MasteryContextBuilder(ContextBuilder):
 
         def fits(count):
             sent = [message for part in archived[:count] for message in part]
-            material = _memory_material(self._fold_prior, sent)
+            material = _memory_material(self._summary_prior, sent)
             return count_tokens(material) + self._fold_overhead <= limit
 
         # Binary search for the longest fitting prefix; each exchange is
@@ -306,8 +315,11 @@ class MasteryContextBuilder(ContextBuilder):
         folded = sum(len(group) for group in groups[:start])
         return older[:folded], older[folded:] + recent
 
-    async def build(self, *, session_id, leaf_message_id=None, **kwargs):
-        config = kwargs["llm_config"]
+    def _allow_native_history(self) -> bool:
+        # The native planner can only use the tutor for its summary request.
+        return not task_service_configured(kind=TaskKind.MASTERY_HISTORY_SUMMARY)
+
+    def _configure_summary_model(self, session_id, config):
         model = str(getattr(config, "model", "") or "")
         binding = str(getattr(config, "binding", "") or "")
         effort = str(getattr(config, "reasoning_effort", "") or "").lower()
@@ -332,24 +344,48 @@ class MasteryContextBuilder(ContextBuilder):
             self._reasoning_effort or effort,
         )
         self._retry_key = None
-        self._fold_budget = self._history_budget(config)
-        self._snapshot_headroom = self._headroom(config)
+
+    async def _compact_history(
+        self,
+        *,
+        session_id,
+        llm_config,
+        language,
+        unsummarized,
+        stored_summary,
+        route,
+        on_event,
+        **kwargs,
+    ):
+        # Keep the replay route and the space for recent messages tied to the
+        # tutor. Only the older exchanges and prior memory go to the task model.
+        tutor_budget = self._history_budget(llm_config)
+        with task_llm_scope(TaskKind.MASTERY_HISTORY_SUMMARY) as selected:
+            config = selected or llm_config
+            self._configure_summary_model(session_id, config)
+            self._fold_budget = min(tutor_budget, self._history_budget(config))
+            self._summary_prior = stored_summary
+            self._fold_overhead = (
+                count_tokens(self._summary_instruction(language)) + _REQUEST_RESERVE
+            )
+            self._summary_rows, recent = self._select_recent_messages(
+                unsummarized, self._recent_budget(tutor_budget), route=route
+            )
+            summary, events = await self._summarize(
+                session_id=session_id,
+                language=language,
+                summary_budget=self._summary_budget(self._fold_budget, config),
+                on_event=on_event,
+            )
+            return summary, events, recent
+
+    async def build(self, *, session_id, leaf_message_id=None, **kwargs):
+        self._snapshot_headroom = self._headroom(kwargs["llm_config"])
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
         rows = without_current_message(
             await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
             kwargs.get("current_message_id"),
-        )
-        # The memory request also carries the prior memory and the instructions.
-        # Same branch guard as ContextBuilder.build(): a watermark that is not on
-        # this branch means there is no prior memory to send.
-        session = await self.store.get_session(session_id) or {}
-        mark = session.get("summary_up_to_msg_id", 0) or 0
-        on_branch = not mark or any(str(row.get("id")) == str(mark) for row in rows)
-        prior = str(session.get("compressed_summary", "") or "").strip()
-        self._fold_prior = prior if on_branch else ""
-        self._fold_overhead = (
-            count_tokens(self._summary_instruction(kwargs.get("language", "en"))) + _REQUEST_RESERVE
         )
         sources = {
             archive_id(g): archive_text(g) for g in history_groups(rows) if g and "id" in g[-1]
@@ -416,7 +452,7 @@ class MasteryContextBuilder(ContextBuilder):
             + STATE_REFERENCE_NOTICE
         )
 
-    async def _summarize(self, *, replay_request=None, source_text, summary_budget, **kwargs):
+    async def _summarize(self, *, replay_request=None, source_text=None, summary_budget, **kwargs):
         key = self._retry_key
         rows = (replay_request or {}).get("rows", getattr(self, "_summary_rows", []))
         groups = history_groups(rows)

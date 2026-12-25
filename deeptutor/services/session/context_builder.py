@@ -724,6 +724,97 @@ class ContextBuilder:
             raise ValueError("Context summary system prompt is not configured")
         return system_prompt.format(summary_language=language_label(language)).strip()
 
+    async def _compact_history(
+        self,
+        *,
+        session_id: str,
+        llm_config: LLMConfig,
+        language: str,
+        messages: list[dict[str, Any]],
+        unsummarized: list[dict[str, Any]],
+        stored_summary: str,
+        route: dict[str, str] | None,
+        previous_model_turn: dict[str, Any] | None,
+        on_event: Callable[[StreamEvent], Awaitable[None]] | None,
+    ) -> tuple[str, list[StreamEvent], list[dict[str, Any]]]:
+        """Prepare a model request only after this branch exceeds the history plan."""
+        budget = self._history_budget(llm_config)
+        summary_budget = self._summary_budget(budget, llm_config)
+        recent_budget = self._recent_budget(budget)
+        older_unsummarized, recent_messages = self._select_recent_messages(
+            unsummarized, recent_budget, route=route
+        )
+        # Everything not retained verbatim: previously summarized messages
+        # plus the older unsummarized turns.
+        prefix_messages = messages[: len(messages) - len(recent_messages)]
+        prefix_transcript = format_messages_as_transcript(prefix_messages)
+
+        # Anti-drift: while the raw prefix still fits the rebuild budget,
+        # re-summarize from the original messages instead of folding the
+        # previous summary into itself — summary-of-summary loses detail
+        # monotonically. Only beyond that budget degrade to fold-in.
+        rebuild_from_raw = bool(prefix_transcript) and count_tokens(
+            prefix_transcript
+        ) <= self._rebuild_source_budget(llm_config)
+        merge_parts: list[str] = []
+        if rebuild_from_raw:
+            merge_parts.append(f"Conversation history to summarize:\n{prefix_transcript}")
+        else:
+            if stored_summary:
+                merge_parts.append(f"Existing summary:\n{stored_summary}")
+            older_transcript = format_messages_as_transcript(older_unsummarized)
+            if older_transcript:
+                merge_parts.append(f"Older turns to fold in:\n{older_transcript}")
+        if not merge_parts and recent_messages:
+            merge_parts.append(format_messages_as_transcript(recent_messages))
+
+        replay_request = None
+        if (
+            previous_model_turn
+            and older_unsummarized
+            and isinstance(previous_model_turn.get("system"), str)
+        ):
+            # The current retained prefix is authoritative once model turns
+            # exist; legacy sessions keep their raw-transcript rebuild path.
+            replay_request = {
+                "messages": [
+                    {"role": "system", "content": previous_model_turn["system"]},
+                    *[
+                        {key: value for key, value in message.items() if key != "_context_snapshot"}
+                        for message in replay_history(older_unsummarized, stored_summary, route)
+                    ],
+                ],
+                "tools": previous_model_turn.get("tools"),
+                "rows": older_unsummarized,
+            }
+            pending_summary = summary_snapshot(stored_summary)
+            if pending_summary is not None and not any(
+                message.get("content") == pending_summary["content"]
+                for message in replay_request["messages"]
+            ):
+                replay_request["messages"].append(
+                    {
+                        key: value
+                        for key, value in pending_summary.items()
+                        if key != "_context_snapshot"
+                    }
+                )
+        summary_kwargs: dict[str, Any] = (
+            {"replay_request": replay_request} if replay_request else {}
+        )
+        new_summary, events = await self._summarize(
+            session_id=session_id,
+            language=language,
+            source_text="\n\n".join(part for part in merge_parts if part.strip()),
+            summary_budget=summary_budget,
+            on_event=on_event,
+            **summary_kwargs,
+        )
+        return new_summary, events, recent_messages
+
+    def _allow_native_history(self) -> bool:
+        return True
+
     async def build(
         self,
         *,
@@ -751,8 +842,6 @@ class ContextBuilder:
         # immediately, without summarizing again or altering the stored dialogue.
         reading = reading_context(read_excerpts(messages), language)
         budget = self._history_budget(llm_config)
-        summary_budget = self._summary_budget(budget, llm_config)
-        recent_budget = self._recent_budget(budget)
 
         stored_summary = str(session.get("compressed_summary", "") or "").strip()
         summary_up_to_msg_id = session.get("summary_up_to_msg_id", 0) or 0
@@ -779,7 +868,10 @@ class ContextBuilder:
         route = (
             {"provider": binding, "model": llm_config.model} if isinstance(binding, str) else None
         )
-        if os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
+        if (
+            os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native"
+            and self._allow_native_history()
+        ):
             from deeptutor.runtime.ts_engine.config import compatibility_reason
 
             if not compatibility_reason(llm_config):
@@ -817,82 +909,21 @@ class ContextBuilder:
                 reading_context=reading,
             )
 
-        older_unsummarized, recent_messages = self._select_recent_messages(
-            unsummarized, recent_budget, route=route
-        )
-        # Everything not retained verbatim: previously summarized messages
-        # plus the older unsummarized turns.
-        prefix_messages = messages[: len(messages) - len(recent_messages)]
-        prefix_transcript = format_messages_as_transcript(prefix_messages)
-
-        # Anti-drift: while the raw prefix still fits the rebuild budget,
-        # re-summarize from the original messages instead of folding the
-        # previous summary into itself — summary-of-summary loses detail
-        # monotonically. Only beyond that budget degrade to fold-in.
-        rebuild_from_raw = bool(prefix_transcript) and count_tokens(
-            prefix_transcript
-        ) <= self._rebuild_source_budget(llm_config)
-        merge_parts: list[str] = []
-        if rebuild_from_raw:
-            merge_parts.append(f"Conversation history to summarize:\n{prefix_transcript}")
-        else:
-            if stored_summary:
-                merge_parts.append(f"Existing summary:\n{stored_summary}")
-            older_transcript = format_messages_as_transcript(older_unsummarized)
-            if older_transcript:
-                merge_parts.append(f"Older turns to fold in:\n{older_transcript}")
-        if not merge_parts and recent_messages:
-            merge_parts.append(format_messages_as_transcript(recent_messages))
-
-        summarize_ok = True
-        replay_request = None
-        if (
-            previous_model_turn
-            and older_unsummarized
-            and isinstance(previous_model_turn.get("system"), str)
-        ):
-            # The current retained prefix is authoritative once model turns
-            # exist; legacy sessions keep their raw-transcript rebuild path.
-            replay_request = {
-                "messages": [
-                    {"role": "system", "content": previous_model_turn["system"]},
-                    *[
-                        {key: value for key, value in message.items() if key != "_context_snapshot"}
-                        for message in replay_history(older_unsummarized, stored_summary, route)
-                    ],
-                ],
-                "tools": previous_model_turn.get("tools"),
-                "rows": older_unsummarized,
-            }
-            pending_summary = summary_snapshot(stored_summary)
-            if pending_summary is not None and not any(
-                message.get("content") == pending_summary["content"]
-                for message in replay_request["messages"]
-            ):
-                replay_request["messages"].append(
-                    {
-                        key: value
-                        for key, value in pending_summary.items()
-                        if key != "_context_snapshot"
-                    }
-                )
         try:
-            self._summary_rows = older_unsummarized
-            self._summary_prior = stored_summary
-            summary_kwargs: dict[str, Any] = (
-                {"replay_request": replay_request} if replay_request else {}
-            )
-            new_summary, events = await self._summarize(
+            new_summary, events, recent_messages = await self._compact_history(
                 session_id=session_id,
+                llm_config=llm_config,
                 language=language,
-                source_text="\n\n".join(part for part in merge_parts if part.strip()),
-                summary_budget=summary_budget,
+                messages=messages,
+                unsummarized=unsummarized,
+                stored_summary=stored_summary,
+                route=route,
+                previous_model_turn=previous_model_turn,
                 on_event=on_event,
-                **summary_kwargs,
             )
         except Exception as exc:
-            summarize_ok = False
             new_summary = ""
+            recent_messages = unsummarized
             events = []
             # Keep private transcript/provider details out of diagnostics.
             logger.warning(
@@ -900,9 +931,10 @@ class ContextBuilder:
                 type(exc).__name__,
             )
 
-        if summarize_ok and new_summary:
+        if new_summary:
             # Advance the watermark only on a successful summarize — never
             # past turns that were not actually folded in.
+            prefix_messages = messages[: len(messages) - len(recent_messages)]
             up_to_msg_id = summary_up_to_msg_id
             if prefix_messages:
                 up_to_msg_id = prefix_messages[-1].get("id", 0) or 0

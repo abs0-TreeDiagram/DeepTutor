@@ -16,7 +16,8 @@ Not every one of those calls wants the same model, though. Writing a title is
 throwaway work; explaining a word a learner just looked up is not. So each call
 site names itself with a :class:`TaskKind`, and ``services.task.overrides`` may
 pin a kind to something other than the global choice. An absent override is the
-common case and means *follow the global task model*.
+common case and normally means *follow the global task model*. Mastery history
+stays with the tutor until the learner explicitly chooses another model.
 
 Leaving the whole thing empty is the default. Then the scope below is a no-op
 and every call resolves what it always did — for the title, the model the turn
@@ -65,6 +66,7 @@ class TaskKind(StrEnum):
     CHAT_ASK_HINT = "chat_ask_hint"
     MASTERY_ASK_HINT = "mastery_ask_hint"
     MASTERY_GOAL_NAME = "mastery_goal_name"
+    MASTERY_HISTORY_SUMMARY = "mastery_history_summary"
     READING_ASK_HINT = "reading_ask_hint"
     READING_QUIZ = "reading_quiz"
     READING_VOCABULARY = "reading_vocabulary"
@@ -88,6 +90,7 @@ TASK_KINDS: tuple[TaskKindSpec, ...] = (
     TaskKindSpec(TaskKind.CHAT_ASK_HINT, "chat"),
     TaskKindSpec(TaskKind.MASTERY_GOAL_NAME, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_ASK_HINT, "mastery"),
+    TaskKindSpec(TaskKind.MASTERY_HISTORY_SUMMARY, "mastery"),
     TaskKindSpec(TaskKind.READING_ASK_HINT, "reading"),
     TaskKindSpec(TaskKind.READING_VOCABULARY, "reading"),
     TaskKindSpec(TaskKind.READING_TRANSLATION, "reading"),
@@ -113,12 +116,7 @@ def _task_service(catalog: dict[str, Any]) -> dict[str, Any]:
 
 
 def task_override(catalog: dict[str, Any], kind: TaskKind | str | None) -> dict[str, Any] | None:
-    """The pin for *kind*, or ``None`` when it follows the global choice.
-
-    A malformed or half-written override reads as absent rather than as an
-    error: these calls are not worth failing over, and the global model is the
-    answer the user last agreed to.
-    """
+    """Read a stored pin. Missing or incomplete choices use the task's default."""
     if kind is None:
         return None
     overrides = _task_service(catalog).get(TASK_OVERRIDES_KEY)
@@ -148,7 +146,11 @@ def catalog_for_task(catalog: dict[str, Any], kind: TaskKind | str | None) -> di
     """
     override = task_override(catalog, kind)
     if override is None:
-        return catalog
+        if kind != TaskKind.MASTERY_HISTORY_SUMMARY:
+            return catalog
+        # A provider selected for titles/hints should not automatically
+        # receive archived learning exchanges when the app is updated.
+        override = {"mode": "inherit"}
     patched = deepcopy(catalog)
     services = patched.setdefault("services", {})
     service = services.get(TASK_SERVICE)

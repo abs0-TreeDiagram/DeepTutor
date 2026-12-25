@@ -18,15 +18,9 @@ import { SettingRow, SettingSection, selectClass } from "./shared";
  * listed here by name, each able to name its own model, with one global choice
  * above them for the (common) case where they should all agree.
  *
- * A task with no choice of its own follows the global one. That is the absence
- * of a row in `services.task.overrides`, not a fourth mode — see the backend's
- * `TaskKind` module — so the list below has exactly one default and no way for
- * two records of it to drift apart.
- *
- * Every select applies immediately rather than staging a draft. A model pointer
- * is one field with no partial state to review, and applying means the control
- * can only ever show what is actually running: a rejected save leaves the
- * catalog untouched, so the select snaps back on its own.
+ * Clearing a per-task choice removes its override from the settings draft.
+ * Study history stays with the tutor unless explicitly assigned to another
+ * model. The other tasks default to the global background model.
  */
 
 /** Follow the global task model — sent as a mode, stored as no override at all. */
@@ -60,6 +54,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
   mastery_ask_hint: {
     label: "Study composer hint",
     detail: "Offers a question to ask about the current waypoint.",
+  },
+  mastery_history_summary: {
+    label: "Study history summary",
+    detail: "Summarizes earlier messages in this study session for the tutor.",
   },
   reading_ask_hint: {
     label: "Reading composer hint",
@@ -175,11 +173,7 @@ export function TaskModelsWorkspace() {
     });
   };
 
-  /**
-   * One model select. `leading` is the option that heads the list — the global
-   * choice offers the chat model, a task offers the global model — and doubles
-   * as where an unresolvable pointer parks.
-   */
+  /** The leading option is also the fallback for unavailable models. */
   const modelSelect = (
     label: string,
     value: string,
@@ -226,7 +220,7 @@ export function TaskModelsWorkspace() {
       <SettingSection
         title={t("Global task model")}
         description={t(
-          "Every call DeepTutor makes on its own runs here unless the task below names its own model.",
+          "This model handles the tasks set to follow the global task model.",
         )}
       >
         <SettingRow
@@ -262,6 +256,10 @@ export function TaskModelsWorkspace() {
           {entry.kinds.map((kind) => {
             const text = TASK_TEXT[kind];
             const label = text ? t(text.label) : kind;
+            const defaultChoice =
+              kind === "mastery_history_summary"
+                ? { value: INHERIT, label: t("Follow the chat model") }
+                : { value: GLOBAL, label: t("Follow the global task model") };
             return (
               <SettingRow
                 key={kind}
@@ -269,9 +267,9 @@ export function TaskModelsWorkspace() {
                 description={text ? t(text.detail) : undefined}
                 control={modelSelect(
                   label,
-                  choiceValue(task.overrides?.[kind] ?? null, GLOBAL),
-                  { value: GLOBAL, label: t("Follow the global task model") },
-                  (value) => save(value, kind),
+                  choiceValue(task.overrides?.[kind] ?? null, defaultChoice.value),
+                  defaultChoice,
+                  (value) => save(value === defaultChoice.value ? GLOBAL : value, kind),
                 )}
               />
             );

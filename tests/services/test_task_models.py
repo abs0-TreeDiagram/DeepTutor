@@ -207,6 +207,37 @@ def test_a_task_can_pin_its_own_model(tmp_path: Path) -> None:
     assert catalog["services"]["task"]["active_model_id"] == "task-model"
 
 
+def test_mastery_summary_defaults_to_tutor_after_save_switch_and_reset(tmp_path: Path) -> None:
+    from deeptutor.services.model_selection.tasks import TaskKind, task_kind_payload
+    from deeptutor.services.settings.registry_edit import merge_registry_edit
+
+    kind = TaskKind.MASTERY_HISTORY_SUMMARY
+    assert task_kind_payload().count({"id": str(kind), "group": "mastery"}) == 1
+    service = ModelCatalogService(path=tmp_path / "model_catalog.json")
+    catalog = service.save(_with_task_model(service))
+    assert task_service_configured(catalog)
+    assert not task_service_configured(catalog, kind=kind)
+
+    def save(choice):
+        edit = {"kind": "task_choice", "task": {"task_kind": str(kind), **choice}}
+        service.save(merge_registry_edit(service.load(), edit))
+        return service.load()
+
+    pin = {"mode": "profiles", "active_profile_id": "task-1", "active_model_id": "task-nano"}
+    catalog = save(pin)
+    assert task_service_configured(catalog, kind=kind)
+    assert catalog["services"]["task"]["overrides"][str(kind)] == pin
+    assert catalog["services"]["task"]["active_model_id"] == "task-model"
+    # Missing, stale and half-written choices must never select the global task model.
+    for invalid in ({"mode": "profiles"}, {**pin, "active_model_id": "deleted"}):
+        catalog["services"]["task"]["overrides"][str(kind)] = invalid
+        assert not task_service_configured(catalog, kind=kind)
+    catalog = save({"mode": "global"})
+    assert "overrides" not in catalog["services"]["task"]
+    assert not task_service_configured(catalog, kind=kind)
+    assert task_service_configured(catalog, kind=TaskKind.MASTERY_ASK_HINT)
+
+
 def test_a_task_can_follow_the_chat_model_while_the_rest_do_not(tmp_path: Path) -> None:
     from deeptutor.services.model_selection.tasks import TaskKind, catalog_for_task
 

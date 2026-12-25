@@ -1,4 +1,8 @@
 {
+  "Study history summary": "학습 기록 요약",
+  "Summarizes earlier messages in this study session for the tutor.": "이번 학습 세션에서 이전에 나눈 대화를 튜터를 위해 요약합니다.",
+  "This model handles the tasks set to follow the global task model.": "전역 작업 모델을 따르도록 설정한 작업에 이 모델을 사용합니다.",
+  "Follow the chat model": "채팅 모델 따르기",
   "studyNotes.open": "노트",
   "studyNotes.all": "전체 노트",
   "studyNotes.courseNotes": "강좌 노트",

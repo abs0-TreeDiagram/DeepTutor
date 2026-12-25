@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type {
   Catalog,
@@ -86,6 +86,7 @@ function show(overrides: Record<string, unknown> = {}) {
     taskKinds: [
       { id: "session_title", group: "chat" },
       { id: "chat_starters", group: "chat" },
+      { id: "mastery_history_summary", group: "mastery" },
       { id: "reading_translation", group: "reading" },
       { id: "reading_future_task", group: "reading" },
     ],
@@ -158,6 +159,38 @@ it("stores a per-task pin against that task and clears it back to the global one
       selection: { profile_id: "chat", model_id: "big" },
   });
   expect(live.services.task.overrides).toBeUndefined();
+});
+
+it("keeps study history with the tutor unless a model is explicitly selected", () => {
+  const { rerender } = show();
+  const summary = screen.getByLabelText("Study history summary");
+  expect(summary).toHaveValue("inherit");
+  expect(within(summary).getByRole("option", { name: "Follow the chat model" })).toBeTruthy();
+  expect(within(summary).queryByRole("option", { name: "Follow the global task model" })).toBeNull();
+
+  const task = mocks.settings.draft.services.task;
+  fireEvent.change(summary, { target: { value: "task:cheap:nano" } });
+  expect(task.overrides?.mastery_history_summary).toEqual({
+    mode: "profiles",
+    active_profile_id: "cheap",
+    active_model_id: "nano",
+  });
+  rerender(<TaskModelsWorkspace />);
+  expect(summary).toHaveValue("task:cheap:nano");
+  fireEvent.change(summary, { target: { value: "llm:chat:big" } });
+  expect(task.overrides?.mastery_history_summary).toEqual({
+    mode: "reference",
+    selection: { profile_id: "chat", model_id: "big" },
+  });
+  rerender(<TaskModelsWorkspace />);
+  expect(summary).toHaveValue("llm:chat:big");
+  fireEvent.change(summary, { target: { value: "inherit" } });
+  rerender(<TaskModelsWorkspace />);
+  expect(summary).toHaveValue("inherit");
+  expect(task.overrides).toBeUndefined();
+  expect(task.active_model_id).toBe("mini");
+  expect(live.services.task.overrides).toBeUndefined();
+  expect(mocks.save).not.toHaveBeenCalled();
 });
 
 it("edits the global choice without naming a task, and can hand it back to the chat model", () => {
