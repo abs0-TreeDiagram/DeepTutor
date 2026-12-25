@@ -342,16 +342,18 @@ async def test_actual_store_recall_does_not_expose_sibling_branch(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_one_oversized_exchange_uses_exact_recall_without_cutting_tool_pairs():
+async def test_one_oversized_exchange_uses_exact_recall_without_cutting_tool_pairs(monkeypatch):
     rows = records(n=1, padding=40000)
     original = deepcopy(rows)
     store = store_for(rows)
     builder = MasteryContextBuilder(store)
-    builder._summarize = AsyncMock(side_effect=ValueError("invalid memory"))
+    stream = MagicMock(side_effect=AssertionError("No older exchanges to summarize"))
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
     result = await builder.build(
         session_id="s",
         llm_config=SimpleNamespace(model="gpt-6.1-sol", context_window=272000, max_tokens=8192),
     )
+    stream.assert_not_called()
     store.update_summary.assert_not_awaited()
     assert result.token_count <= result.budget
     assert "hs-tutor-2" in json.dumps(result.model_history)
@@ -463,14 +465,147 @@ async def test_raising_the_output_limit_retries_without_waiting_out_the_backoff(
     )
     store = store_for(records())
 
-    await _build(holder, store, max_tokens=4096)
-    await _build(holder, store, max_tokens=4096)
+    # A non-default caller cap still applies. The generic 4096 default
+    # reserves a separate reasoning allowance for memory generation.
+    await _build(holder, store, max_tokens=3000)
+    await _build(holder, store, max_tokens=3000)
     assert len(calls) == 1
     store.update_summary.assert_not_awaited()
 
-    await _build(holder, store, max_tokens=8192)
-    assert len(calls) == 2
+    await _build(holder, store, max_tokens=4096)
+    assert calls == [3000, 8192]
     assert store.update_summary.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_known_model_limit_still_caps_the_combined_summary_budget(monkeypatch):
+    calls = []
+    holder = _truncating_stream(monkeypatch, calls)
+    await _build(holder, store_for(records()), model="gpt-4-turbo")
+    assert calls == [4096]
+
+
+@pytest.mark.parametrize(
+    "binding,model,effort,expected",
+    [
+        ("minimax", "MiniMax-M4", "xhigh", "low"),
+        ("minimax", "MiniMax-M4", "", "low"),
+        ("minimax", "MiniMax-M3.1-Flash", "high", "low"),
+        ("openai", "gpt-5", "medium", "low"),
+        ("openai", "gpt-5", "minimal", None),
+        ("openai", "gpt-5", "none", None),
+        ("deepseek", "deepseek-flash", "high", None),
+        ("custom", "unknown", "high", None),
+    ],
+)
+def test_memory_only_requests_supported_reasoning_levels(binding, model, effort, expected):
+    from deeptutor.capabilities.mastery.memory import _summary_effort
+
+    assert _summary_effort(binding, model, effort) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["truncated", "too_long"])
+async def test_oversize_batches_shrink_without_advancing_past_omitted_turns(monkeypatch, failure):
+    from deeptutor.capabilities.mastery import memory as memory_module
+    from deeptutor.services.session.model_history import history_groups
+
+    now = [100.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    calls = []
+    holder = []
+
+    async def stream(_self, **kwargs):
+        ids = [memory_module.archive_id(g) for g in history_groups(holder[0]._summary_rows)]
+        calls.append(ids)
+        kwargs["outcome"].finish_reason = "stop"
+        data = json.loads(memory(ids))
+        if len(calls) <= 2:
+            if failure == "truncated":
+                kwargs["outcome"].finish_reason = "length"
+            else:
+                data["learner_state"][0]["note"] = "data " * 6500
+        yield json.dumps(data)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=16, padding=800)
+    store = store_for(rows)
+    await _build(holder, store)
+    first = calls[0]
+    assert len(first) >= 4
+    # New arrivals must not replace the oldest work or grow the retry.
+    store = store_for(records(n=18, padding=800))
+    await _build(holder, store)
+    assert len(calls) == 1
+    now[0] += 901
+    await _build(holder, store)
+    assert calls[1] == first[: len(first) // 2]
+    store.update_summary.assert_not_awaited()
+    now[0] += 901
+    result = await _build(holder, store)
+    assert calls[2] == first[: len(first) // 4]
+    _, summary, mark = store.update_summary.await_args.args
+    assert mark == int(calls[2][-1].removeprefix("hs-tutor-"))
+    assert set(result.history_sources) >= set(first)
+    assert result.token_count <= result.budget
+    assert not memory_module._truncation_backoff
+    # A successful write resumes full batches at exactly the next exchange.
+    await _build(holder, store_for(rows, summary=summary, watermark=mark))
+    assert calls[3][0] == first[len(calls[2])]
+    assert len(calls[3]) > len(calls[2])
+
+
+@pytest.mark.asyncio
+async def test_repeated_single_exchange_truncation_slows_down_and_is_branch_local(monkeypatch):
+    from deeptutor.capabilities.mastery import memory as memory_module
+
+    calls = []
+    holder = _truncating_stream(monkeypatch, calls)
+    now = [0.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    rows = records(n=4, padding=4100)
+    store = store_for(rows)
+    for minute, count in [(0, 1), (15, 2), (30, 2), (45, 3), (75, 3), (105, 4), (165, 5)]:
+        now[0] = minute * 60
+        cooling_down = len(calls) == count
+        await _build(holder, store)
+        assert len(calls) == count
+        assert len(holder[0]._summary_rows) == (0 if cooling_down else 2)
+    store.update_summary.assert_not_awaited()
+    other_branch = deepcopy(rows)
+    other_branch[1]["id"] = 99
+    await _build(holder, store_for(other_branch))
+    assert len(calls) == 6
+
+
+def test_memory_backlog_keeps_the_same_whole_exchanges_without_scanning_every_suffix(
+    monkeypatch,
+):
+    from deeptutor.services.session import context_builder
+
+    monkeypatch.setattr(context_builder, "get_local_encoding", lambda: None)
+    rows = records(n=32, padding=2)
+    for row in rows[1::2]:
+        row["metadata"]["model_turn"]["messages"].insert(
+            0,
+            {"role": "user", "_context_snapshot": "mastery_status_snapshot", "content": "a" * 1500},
+        )
+    builder = MasteryContextBuilder(store_for(rows))
+    builder._snapshot_headroom = 2
+    summary = memory(["hs-tutor-0"])
+    route = {"provider": "minimax", "model": "MiniMax-M4"}
+    measure = builder._model_tokens
+    for exchanges in (1, 3, 8, 17, 32):
+        budget = measure(rows[-2 * exchanges :], summary, route)
+        expected = ContextBuilder._fit_retained_history(builder, rows, summary, route, budget)
+        counter = MagicMock(wraps=measure)
+        monkeypatch.setattr(builder, "_model_tokens", counter)
+        assert builder._fit_retained_history(rows, summary, route, budget) == expected
+        assert counter.call_count <= 10
+        monkeypatch.setattr(builder, "_model_tokens", measure)
+    # Even an oversized last exchange stays intact for the exact-recall fallback.
+    assert builder._fit_retained_history(rows, summary, route, 1)[0] == rows[-2:]
+    assert builder._fit_retained_history([], summary, route, 1)[0] == []
 
 
 @pytest.mark.asyncio

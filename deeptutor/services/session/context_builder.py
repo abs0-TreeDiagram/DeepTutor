@@ -532,6 +532,16 @@ class ContextBuilder:
         if token_count > budget:
             raise HistoryBudgetExceeded(token_count, budget)
 
+    def _fit_retained_history(self, rows, summary, route, budget):
+        """Trim whole exchanges, keeping at least the latest one for final checks."""
+        groups = history_groups(rows)
+        tokens = self._model_tokens(rows, summary, route)
+        while len(groups) > 1 and tokens > budget:
+            groups.pop(0)
+            rows = [row for group in groups for row in group]
+            tokens = self._model_tokens(rows, summary, route)
+        return rows, tokens
+
     async def _summarize(
         self,
         *,
@@ -540,6 +550,7 @@ class ContextBuilder:
         source_text: str,
         summary_budget: int,
         generation_budget: int | None = None,
+        reasoning_effort: str | None = None,
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
         replay_request: dict[str, Any] | None = None,
     ) -> tuple[str, list[StreamEvent]]:
@@ -676,6 +687,7 @@ class ContextBuilder:
                 user_prompt=user_prompt,
                 system_prompt=system_prompt,
                 max_tokens=generation_budget or summary_budget,
+                reasoning_effort=reasoning_effort,
                 stage="summarize_context",
                 trace_meta=trace_meta,
                 outcome=outcome,
@@ -902,14 +914,9 @@ class ContextBuilder:
             # unsummarized turns as fit; nothing is marked as summarized, so
             # the next turn retries with the full material.
             retained_rows = unsummarized
-        retained_groups = history_groups(retained_rows)
-        while (
-            len(retained_groups) > 1
-            and self._model_tokens(retained_rows, stored_summary, route) > budget
-        ):
-            retained_groups.pop(0)
-            retained_rows = [row for group in retained_groups for row in group]
-        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
+        retained_rows, final_tokens = self._fit_retained_history(
+            retained_rows, stored_summary, route, budget
+        )
         replay = replay_history(retained_rows, stored_summary, route)
         try:
             self._check_history_budget(final_tokens, budget)
