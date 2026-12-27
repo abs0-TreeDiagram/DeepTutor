@@ -233,7 +233,7 @@ export function CreateTopicWizard({
               onRefresh={() => void refresh({ force: true })}
               allowSystemDefault
               pinned
-              placement="top"
+              placement="dialog"
             />
           </fieldset>
           {error && (

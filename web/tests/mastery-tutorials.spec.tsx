@@ -10,8 +10,15 @@ const { createTopic, api, hydrate } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api', () => ({ apiFetch: api, apiUrl: (value: string) => value }))
 vi.mock('@/lib/learning-api', () => ({ createMasteryTopic: createTopic }))
-vi.mock('@/components/chat/home/ModelSelector', () => ({ default: () => null }))
-vi.mock('@/hooks/useLLMOptions', () => ({ useLLMOptions: () => ({}) }))
+vi.mock('@/hooks/useLLMOptions', () => ({
+  useLLMOptions: () => ({
+    options: Array.from({ length: 20 }, (_, i) => ({
+      profile_id: 'tutor', profile_name: 'Tutor', model_id: String(i),
+      model: 'model-' + i, model_name: 'model-' + i, provider: 'openai',
+    })),
+    activeDefault: null, loading: false, error: false,
+  }),
+}))
 vi.mock('@/hooks/useTopicSourceLibrary', () => ({
   useTopicSourceLibrary: () => ({
     candidates: [{ key: 'item', kind: 'file', kbName: 'math', sourceId: 'original.pdf' }],
@@ -74,6 +81,34 @@ it('retains direct creation without invoking Codex', async () => {
   await waitFor(() => expect(createTopic).toHaveBeenCalledTimes(1))
   expect(api).not.toHaveBeenCalled()
   expect(createTopic.mock.calls[0][0].sources[1].label).toBe('Original')
+})
+
+it('keeps the tutor list anchored to its button in a short tutorial dialog', async () => {
+  api.mockResolvedValueOnce(Response.json({ projects: [] }))
+  setup()
+  await click('Tutorial projects')
+  const trigger = await screen.findByRole('button', { name: 'Select model' })
+  const rect = vi.spyOn(trigger, 'getBoundingClientRect')
+  rect.mockReturnValue(new DOMRect(60, 40, 120, 32))
+  await click('Select model')
+  // jsdom hides [popover] but does not implement the browser's showPopover().
+  const last = screen.getByRole('button', { name: 'model-19 | Tutor', hidden: true })
+  const menu = last.closest<HTMLElement>('[popover="manual"]')!
+  expect(menu.style.left).toBe('60px')
+  expect(parseFloat(menu.style.top)).toBeGreaterThanOrEqual(72)
+  const y = window.innerHeight - 100
+  rect.mockReturnValue(new DOMRect(60, y, 120, 32))
+  fireEvent(window, new Event('resize'))
+  expect(parseFloat(menu.style.bottom)).toBeGreaterThanOrEqual(100)
+  expect(parseFloat(menu.style.maxHeight)).toBeLessThanOrEqual(y)
+  fireEvent.scroll(menu)
+  fireEvent.click(last)
+  expect(trigger).toHaveTextContent('model-19')
+  await click('Select model')
+  fireEvent.keyDown(trigger, { key: 'Escape' })
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  expect(trigger).toHaveFocus()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
 
 it('waits for both confirmations and uses only the published PDF after reopening', async () => {

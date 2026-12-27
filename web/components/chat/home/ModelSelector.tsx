@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Bot, Brain, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLingerExpand } from "@/hooks/use-linger-expand";
@@ -336,7 +336,7 @@ export default function ModelSelector({
   systemDefaultLabel?: string;
   systemDefaultDetail?: string;
   helperText?: string;
-  placement?: "top" | "bottom";
+  placement?: "top" | "bottom" | "dialog";
   /** Optional always-visible label for surfaces outside the composer. */
   pinned?: boolean;
   /** Tighter control for the composer tray. */
@@ -350,6 +350,7 @@ export default function ModelSelector({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const closeFlyoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredFlyout, setHoveredFlyout] = useState<{
@@ -460,6 +461,54 @@ export default function ModelSelector({
   const disabled =
     loading ||
     (!canRefresh && (error || (options.length === 0 && !allowSystemDefault)));
+  const inDialog = placement === "dialog";
+
+  useLayoutEffect(() => {
+    if (!inDialog || !open || disabled) return;
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+
+    // The top layer escapes the wizard's scrolling body while keeping the
+    // options inside its focus trap and the selector's outside-click boundary.
+    menu.showPopover?.();
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const gap = 6;
+      const above = rect.top - margin - gap;
+      const below = window.innerHeight - rect.bottom - margin - gap;
+      const up = above > below;
+      const left = Math.min(rect.left, window.innerWidth - menu.offsetWidth - margin);
+      menu.style.left = `${Math.max(margin, left)}px`;
+      menu.style.top = up ? "auto" : `${rect.bottom + gap}px`;
+      menu.style.bottom = up ? `${window.innerHeight - rect.top + gap}px` : "auto";
+      menu.style.maxHeight = `${Math.min(360, Math.max(0, up ? above : below))}px`;
+    };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.contains(trigger)) closeMenu();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      trigger.focus({ preventScroll: true });
+    };
+    place();
+    const dialog = trigger.closest('[role="dialog"]');
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    if (dialog) observer?.observe(dialog);
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", onScroll, true);
+    document.addEventListener("keydown", onEscape, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("keydown", onEscape, true);
+    };
+  }, [inDialog, open, disabled, closeMenu]);
   const label = loading
     ? t("Loading models")
     : error
@@ -471,14 +520,16 @@ export default function ModelSelector({
         : selectedOption?.model ||
           selectedOption?.model_name ||
           t("Select model");
-  const menuPlacementClass =
-    placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
+  const menuPlacementClass = inDialog
+    ? "fixed inset-auto m-0 overflow-y-auto overscroll-contain p-0 text-inherit"
+    : `absolute right-0 ${placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5"}`;
 
   return (
     <div ref={rootRef} className="relative">
       {/* The model name shares the composer selectors' spring and hover delay. */}
       <Tooltip label={canRefresh ? t("Refresh models") : label} suppressed={open} side="top">
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           onClick={() => {
@@ -525,7 +576,8 @@ export default function ModelSelector({
       {open && !disabled && (
         <div
           ref={menuRef}
-          className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
+          popover={inDialog ? "manual" : undefined}
+          className={`z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
         >
           <div className="overflow-hidden rounded-xl">
             {helperText ? (
@@ -534,7 +586,7 @@ export default function ModelSelector({
               </div>
             ) : null}
             <div
-              className="max-h-[280px] overflow-y-auto py-1"
+              className={inDialog ? "py-1" : "max-h-[280px] overflow-y-auto py-1"}
               onScroll={() => setHoveredFlyout(null)}
             >
               {allowSystemDefault && (
