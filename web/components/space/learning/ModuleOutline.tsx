@@ -23,6 +23,7 @@ import {
 import { knowledgeTypeLabel, topicDisplayName, type Translate } from "./format";
 import { ObjectiveDetail } from "./ObjectiveDetail";
 import { ModuleEstimate, QuestionCount } from "./AssessmentCapacity";
+import { ProjectLink, RemovedProjects } from "./ProjectLink";
 
 function statusLabel(point: MapKnowledgePoint, t: Translate) {
   if (point.mastery_source === "learner") return t("Marked as known");
@@ -122,9 +123,9 @@ export function ModuleOutline({
                   <span className="flex-1" />
                 )}
                 <ModuleEstimate points={module.knowledge_points} />
-                <span>
+                {module.total > 0 && <span>
                   {module.mastered}/{module.total}
-                </span>
+                </span>}
               </div>
               {/* The ability this module delivers. A bare noun tells a learner
                   nothing about why these waypoints belong together, and this
@@ -138,6 +139,9 @@ export function ModuleOutline({
             </header>
             <ul>
               {module.knowledge_points.map((point) => {
+                if (point.project) {
+                  return <ProjectLink key={point.id} pathId={topic.path_id} point={point} />;
+                }
                 const selected = point.id === selectedId;
                 const current = point.id === nextId;
                 return (
@@ -192,6 +196,9 @@ export function ModuleOutline({
           </div>
         </div>
       ))}
+      {!!topic.retired_project_ids?.length && (
+        <RemovedProjects key={topic.path_id} pathId={topic.path_id} revision={revision} />
+      )}
     </section>
   );
 }

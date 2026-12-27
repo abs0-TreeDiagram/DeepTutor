@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { EditTopicRouteDialog } from '@/components/space/learning/EditTopicRouteDialog'
 import { initI18n } from '@/i18n/init'
@@ -6,6 +6,54 @@ import { updateMasteryTopicMap, type MasteryTopic } from '@/lib/learning-api'
 
 vi.mock('@/lib/learning-api', () => ({ updateMasteryTopicMap: vi.fn() }))
 initI18n('en')
+
+it('edits project review and question without turning projects into quizzes', async () => {
+  const topic = {
+    path_id: 'path',
+    path_revision: 2,
+    metadata: { description: '' },
+    map: {
+      modules: [
+        {
+          id: 'm',
+          order: 0,
+          name: 'Algebra',
+          knowledge_points: [
+            { id: 'a', name: 'Terms', type: 'memory' },
+            {
+              id: 'b',
+              name: 'Roots',
+              type: 'memory',
+              project: { review: false, question: 'Old question' },
+            },
+          ],
+        },
+      ],
+    },
+  } as MasteryTopic
+  vi.mocked(updateMasteryTopicMap).mockResolvedValue(topic)
+  render(
+    <EditTopicRouteDialog
+      topic={topic}
+      onSaved={vi.fn()}
+      onClose={vi.fn()}
+      returnFocusRef={{ current: null }}
+    />
+  )
+  fireEvent.click(screen.getByRole('checkbox', { name: /Review/ }))
+  fireEvent.change(screen.getByDisplayValue('Old question'), { target: { value: 'Why?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add optional project' }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  })
+  const points = vi.mocked(updateMasteryTopicMap).mock.lastCall![1][0].knowledge_points
+  expect(points[1]).toMatchObject({ id: 'b', project: { review: true, question: 'Why?' } })
+  expect(points[2]).toMatchObject({
+    type: 'procedure',
+    project: { review: false },
+    assessment_capacity: null,
+  })
+})
 
 it('keeps the draft and its opening revision when the topic refreshes', async () => {
   const topic = {
@@ -85,7 +133,5 @@ it('keeps existing capacities and defaults only newly added points to three ques
     { id: 'c', type: 'concept' },
     { type: 'memory', assessment_capacity: 3 },
   ])
-  expect(modules[1].knowledge_points).toMatchObject([
-    { type: 'memory', assessment_capacity: 3 },
-  ])
+  expect(modules[1].knowledge_points).toMatchObject([{ type: 'memory', assessment_capacity: 3 }])
 })

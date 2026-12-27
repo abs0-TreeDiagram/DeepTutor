@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { BookOpen, Check, FileText, Loader2, RotateCcw } from 'lucide-react'
 import type { SourceCandidate } from '@/hooks/useTopicSourceLibrary'
+import type { ProjectPolicy } from '@/lib/learning-api'
+import { ProjectPolicyField, policyLabel, projectPayload, validPolicy } from './ProjectPolicyField'
 import {
   createProject,
   listProjects,
@@ -22,6 +24,8 @@ const subtle = 'text-xs leading-5 text-[var(--muted-foreground)]'
 
 export function TutorialWorkshop({
   fresh,
+  policy,
+  onPolicy,
   goal,
   emoji,
   chosen,
@@ -30,6 +34,8 @@ export function TutorialWorkshop({
   busy,
 }: {
   fresh: boolean
+  policy: ProjectPolicy
+  onPolicy: (value: ProjectPolicy) => void
   goal: string
   emoji: string
   chosen: SourceCandidate[]
@@ -116,6 +122,7 @@ export function TutorialWorkshop({
               emoji,
               sources,
               target,
+              project_policy: projectPayload(policy),
               feedback: feedback.trim(),
             })
         setProjects(rows => [project, ...rows.filter(p => p.id !== project.id)])
@@ -202,6 +209,7 @@ export function TutorialWorkshop({
                 ))}
               </details>
               {advice(tr('范围、基础和深度（可选）', 'Scope, background and depth (optional)'))}
+              <ProjectPolicyField policy={policy} onChange={onPolicy} tr={tr} disabled={disabled} />
               <label className="block space-y-1">
                 <span>{tr('定稿保存到', 'Index the finished PDF in')}</span>
                 <select
@@ -225,7 +233,7 @@ export function TutorialWorkshop({
               <button
                 type="button"
                 className={primary}
-                disabled={disabled}
+                disabled={disabled || !validPolicy(policy)}
                 onClick={() => void act('plan')}
               >
                 {tr('请 Codex 拟订方案', 'Ask Codex for a plan')}
@@ -296,6 +304,39 @@ export function TutorialWorkshop({
                   <li key={i}>{item}</li>
                 ))}
               </ol>
+              {current.project_policy && (
+                <div className="my-3 border-t border-[var(--border)] pt-3">
+                  <h4 className="font-medium">
+                    {tr('项目式知识点', 'Optional projects')} ·{' '}
+                    {policyLabel(current.project_policy.mode, tr)}
+                  </h4>
+                  {current.project_policy.mode === 'custom' && (
+                    <p className="whitespace-pre-wrap text-xs leading-5">
+                      {current.project_policy.instructions}
+                    </p>
+                  )}
+                  {proposal.projects?.length ? (
+                    proposal.projects.map((project, index) => (
+                      <div key={index} className="mt-2">
+                        <strong>
+                          {index + 1}. {project.title}
+                        </strong>
+                        <span className="ml-2 text-xs text-[var(--muted-foreground)]">
+                          {tr('第 ' + project.chapter + ' 章', 'Chapter ' + project.chapter)} ·{' '}
+                          {project.reviewable
+                            ? tr('建议复习', 'Review recommended')
+                            : tr('无需复习', 'No review')}
+                        </span>
+                        <p>{project.question}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className={subtle}>
+                      {tr('本方案未安排项目。', 'No projects in this plan.')}
+                    </p>
+                  )}
+                </div>
+              )}
               {proposal.questions.map((item, i) => (
                 <p key={i} className="mt-2 font-medium">
                   {item}
@@ -367,11 +408,14 @@ export function TutorialWorkshop({
                 </button>
               </>
             )}
+            {status === 'ready' && !current.project_policy && (
+              <ProjectPolicyField policy={policy} onChange={onPolicy} tr={tr} disabled={disabled} />
+            )}
             {status === 'ready' && current.source && (
               <button
                 type="button"
                 className={primary}
-                disabled={disabled}
+                disabled={disabled || (!current.project_policy && !validPolicy(policy))}
                 onClick={() => void act('use')}
               >
                 {tr('仅用此教程与导师商议大纲', 'Design the outline using only this PDF')}

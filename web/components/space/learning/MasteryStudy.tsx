@@ -51,7 +51,8 @@ import {
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
 import { consumePendingPrompt } from "@/lib/pending-prompt";
-import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
+import { scrollToChatTurn } from "@/lib/chat-outline";
+import { masteryOutline } from "@/lib/mastery-outline";
 import { visibleLeaf } from "@/lib/side-chat";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import {
@@ -70,6 +71,7 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
+import { projectHref } from "./ProjectLink";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -165,7 +167,7 @@ export function MasteryStudy({
   /** What a conversation opened here is for; ignored for an existing one. */
   requestedMode?: MasteryMode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const {
     state,
     sendMessage,
@@ -266,8 +268,8 @@ export function MasteryStudy({
     lastEventCount: lastMessage?.events?.length,
   });
   const chatOutline = useMemo(
-    () => buildChatOutline(state.messages, state.selectedBranches),
-    [state.messages, state.selectedBranches],
+    () => masteryOutline(state.messages, state.selectedBranches, i18n.language.startsWith("zh")),
+    [state.messages, state.selectedBranches, i18n.language],
   );
   // The study composer lists KB sources by label, but the stored request
   // snapshot keeps the qualified ref — resolve it so sent-message reference
@@ -487,10 +489,13 @@ export function MasteryStudy({
       const content = value.trim();
       if (!canStudy || !content || state.isStreaming || sessionLoading || sessionError)
         return false;
-      sendMessage(content);
+      sendMessage(content, undefined, undefined, undefined, undefined,
+        point?.knowledge_point_id ? {
+          masteryPoints: [{ id: point.knowledge_point_id, name: point.knowledge_point_name }],
+        } : undefined);
       return true;
     },
-    [canStudy, sendMessage, sessionError, sessionLoading, state.isStreaming],
+    [canStudy, sendMessage, sessionError, sessionLoading, state.isStreaming, point],
   );
 
   // Answering a question card starts the next turn: posing the question ended
@@ -792,6 +797,7 @@ export function MasteryStudy({
         >
           <StudyOutline
             topic={topic}
+            selection={state.llmSelection}
             currentPointId={waypoint.id}
             justMasteredId={celebration?.pointId ?? null}
             collapsed={!outlineOpen}
@@ -807,6 +813,17 @@ export function MasteryStudy({
               // rule; without it the browser's own scroll anchoring fights
               // the pin every time a code block or KaTeX span reflows.
               data-chat-scroll-root="true"
+              onClickCapture={(event) => {
+                const link = event.target instanceof Element ? event.target.closest("a") : null;
+                if (!link || link.origin !== window.location.origin) return;
+                const base = masteryTopicRoute(pathId, "") + "/projects/";
+                if (!link.pathname.startsWith(base)) return;
+                const project = topic.map.modules.flatMap(m => m.knowledge_points)
+                  .find(p => p.project && link.pathname === base + encodeURIComponent(p.id));
+                if (!project) return;
+                event.preventDefault();
+                window.open(projectHref(pathId, project.id, state.llmSelection), "_blank", "noopener,noreferrer");
+              }}
               // The shared gesture-aware heuristic, unconditionally — the
               // same handler /chat uses.
               onScroll={handleMessagesScroll}
@@ -1029,6 +1046,7 @@ export function MasteryStudy({
           >
             <StudyOutline
               topic={topic}
+              selection={state.llmSelection}
               currentPointId={waypoint.id}
               justMasteredId={celebration?.pointId ?? null}
               collapsed={false}

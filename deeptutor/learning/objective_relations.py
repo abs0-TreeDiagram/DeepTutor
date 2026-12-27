@@ -74,6 +74,7 @@ def validate_objective_relations(
 ) -> None:
     points = list(_knowledge_points(modules))
     point_ids = {point.id for point in points}
+    projects = {point.id for point in points if point.project}
     if len(point_ids) != len(points):
         raise ObjectiveRelationError("Knowledge point ids must be unique within a mastery path")
 
@@ -96,6 +97,10 @@ def validate_objective_relations(
 
     for point_id, prerequisites in graph.items():
         for prerequisite in prerequisites:
+            if prerequisite in projects:
+                raise ObjectiveRelationError(
+                    f"Project {names[prerequisite]!r} is optional. Remove it from required prerequisites."
+                )
             if prerequisite == point_id:
                 raise ObjectiveRelationError(
                     f"Objective {names[point_id]!r} cannot be its own prerequisite"

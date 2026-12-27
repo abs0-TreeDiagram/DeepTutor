@@ -42,6 +42,7 @@ export interface MasteryQuestion {
   prompt: string;
   questionType: string;
   objectiveName: string;
+  objectiveId?: string;
   difficulty: string;
   attempt: number;
   options: MasteryQuestionOption[];
@@ -126,6 +127,7 @@ function parseQuestion(value: unknown): MasteryQuestion | null {
     prompt: text(raw.prompt),
     questionType: text(raw.question_type) || "short",
     objectiveName: text(objective?.name).trim(),
+    ...(text(objective?.id) ? { objectiveId: text(objective?.id) } : {}),
     difficulty: text(raw.difficulty).trim(),
     attempt: Number.isFinite(attempt) && attempt > 0 ? Math.floor(attempt) : 1,
     options,

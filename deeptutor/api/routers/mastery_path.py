@@ -27,11 +27,14 @@ from deeptutor.learning.models import (
     LearningProgress,
     MasteryInteraction,
     MasteryTopic,
+    ProjectPolicy,
+    ProjectSpec,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
     TopicMetadata,
     TopicSource,
     TopicSourceKind,
+    TutorialProject,
 )
 from deeptutor.learning.objective_relations import (
     ObjectiveRelationError,
@@ -211,6 +214,7 @@ async def _exclusive_path_mutation(
 
 
 class KnowledgePointInput(BaseModel):
+    project: ProjectSpec | None = None
     id: str | None = None
     client_ref: str = ""
     name: str = Field(..., min_length=1, max_length=200)
@@ -289,6 +293,8 @@ class TopicSourceRequest(BaseModel):
 
 
 class GenerateTopicDraftRequest(BaseModel):
+    project_policy: ProjectPolicy | None = None
+    tutorial_projects: list[TutorialProject] = Field(default_factory=list, max_length=200)
     name: str = Field(..., min_length=1, max_length=120)
     goal: str = Field(..., min_length=1, max_length=2_000)
     sources: list[TopicSourceRequest] = Field(default_factory=list, max_length=16)
@@ -365,7 +371,7 @@ def _topic_source_aliases(
 
 
 def _module_payloads(modules: list[ModuleInput]) -> list[dict]:
-    return [module.model_dump(mode="json") for module in modules]
+    return [module.model_dump(mode="json", exclude_unset=True) for module in modules]
 
 
 def _relation_refs(
@@ -519,6 +525,9 @@ def _topic_payload_from_snapshot(
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
+        "project_policy": progress.project_policy.model_dump() if progress.project_policy else None,
+        "tutorial_projects": [p.model_dump() for p in progress.tutorial_projects],
+        "retired_project_ids": progress.retired_project_ids,
         "sources": sources,
         "path_revision": progress.version,
         "next": step.to_dict(),
@@ -675,6 +684,8 @@ async def generate_topic_route(body: GenerateTopicDraftRequest):
             sources=_topic_sources(body.sources),
             language=get_response_language(),
             must_cover=body.must_cover,
+            project_policy=body.project_policy,
+            tutorial_projects=body.tutorial_projects,
         )
     except TopicGenerationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -751,6 +762,8 @@ async def create_topic(body: ConfirmTopicRequest):
             service.create_topic,
             path_id,
             name=resolved_name,
+            project_policy=body.project_policy,
+            tutorial_projects=body.tutorial_projects,
             modules=modules,
             metadata=metadata,
             sources=sources,
@@ -1123,6 +1136,8 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
                 continue
             # A reorder or a change to the question count must preserve omitted data.
             supplied = item.model_fields_set
+            if "project" not in supplied:
+                point.project = previous.project
             if "type" not in supplied:
                 point.type = previous.type
             if point.type in learning_policy.QUALITATIVE_TYPES:
@@ -1446,6 +1461,7 @@ async def get_progress_board(book_id: str):
         module_cards: list[dict] = []
         for index, kp in enumerate(module["knowledge_points"]):
             card = {
+                **({"project": kp["project"]} if kp.get("project") else {}),
                 "id": kp["id"],
                 "name": kp["name"],
                 "type": kp["type"],

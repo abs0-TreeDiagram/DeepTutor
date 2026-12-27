@@ -146,6 +146,8 @@ def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool
       now or at any earlier point of its independent attempt history.
     * CONCEPT / DESIGN: a recorded qualitative pass (``mastery_assess``).
     """
+    if kp.project:
+        return False
     if not set(kp.required_visual_tasks).issubset(visual_achievements(progress, kp.id)):
         return False
     if kp.type in QUALITATIVE_TYPES:
@@ -203,6 +205,8 @@ def learning_stage(progress: LearningProgress, kp_id: str) -> str:
 def mastery_source(progress: LearningProgress, kp: KnowledgePoint) -> str:
     """Return ``system`` or ``learner`` provenance for a cleared waypoint."""
 
+    if kp.project:
+        return "learner" if kp.project.review and kp.id in progress.project_mastery else ""
     if is_assessed_mastered(progress, kp):
         return "system"
     if kp.id in progress.learner_mastery_overrides:
@@ -224,6 +228,8 @@ def is_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
 def display_mastery(progress: LearningProgress, kp: KnowledgePoint) -> float:
     """A 0..1 number for the map UI. Qualitatively-mastered points show full;
     otherwise the recency-weighted accuracy stands in."""
+    if kp.project:
+        return float(is_mastered(progress, kp))
     claim = progress.learner_mastery_overrides.get(kp.id)
     if kp.type in QUALITATIVE_TYPES:
         if progress.qualitative_mastery.get(kp.id) or (claim and claim.simulated_correct):
@@ -253,7 +259,7 @@ def reviewable_tasks(progress: LearningProgress) -> list[ReviewTask]:
         kp.id
         for module in progress.modules
         for kp in module.knowledge_points
-        if is_mastered(progress, kp)
+        if is_mastered(progress, kp) and (not kp.project or progress.project_mastery[kp.id].anchors)
     }
     return [task for task in progress.review_queue if task.knowledge_point_id in mastered_ids]
 
@@ -344,6 +350,8 @@ def gate_kind(kp: KnowledgePoint) -> str:
     so every surface that shows a mastery number has to be able to say which
     kind of gate that number is being read against.
     """
+    if kp.project:
+        return "project"
     return "qualitative" if kp.type in QUALITATIVE_TYPES else "quantitative"
 
 
@@ -380,7 +388,7 @@ def next_objective(
             status=objective_status(progress, kp) if kp else "learning",
             gate=gate_kind(kp) if kp else "",
             mastery=display_mastery(progress, kp) if kp else 0.0,
-            threshold=gate_threshold(kp.type) if kp else 0.0,
+            threshold=gate_threshold(kp.type) if kp and not kp.project else 0.0,
             assessment_capacity=kp.assessment_capacity if kp else None,
             reason="A posed question is awaiting the learner's answer; grade it with mastery_grade.",
             pending_prompt=pending.prompt,
@@ -414,7 +422,7 @@ def next_objective(
                 status=objective_status(progress, kp),
                 gate=gate_kind(kp),
                 mastery=display_mastery(progress, kp),
-                threshold=gate_threshold(kp.type),
+                threshold=gate_threshold(kp.type) if not kp.project else 0.0,
                 assessment_capacity=kp.assessment_capacity,
                 reason=(task.reason or "This objective is due for spaced-repetition review."),
                 forgetting_risk=task.forgetting_risk,
@@ -427,7 +435,7 @@ def next_objective(
     deferred_fallback: NextStep | None = None
     for module in sorted(progress.modules, key=lambda m: m.order):
         for kp in module.knowledge_points:
-            if is_mastered(progress, kp):
+            if kp.project or is_mastered(progress, kp):
                 continue
             status = objective_status(progress, kp)
             gate = gate_kind(kp)
@@ -476,7 +484,18 @@ def next_objective(
 
     if study_id is not None:
         return NextStep(action="complete", reason="All study objectives are mastered.")
-    return NextStep(action="complete", reason="All objectives are mastered and no reviews are due.")
+    return NextStep(action="complete", reason="All required objectives are mastered and no reviews are due.")
+
+
+def _project_info(progress: LearningProgress, kp: KnowledgePoint) -> dict:
+    if not kp.project:
+        return {}
+    selected = progress.project_mastery.get(kp.id)
+    return {
+        "project": kp.project.model_dump(),
+        "project_version": selected.version_id if selected else "",
+        "project_review_paused": bool(selected and not selected.anchors),
+    }
 
 
 def map_summary(progress: LearningProgress, *, now: float | None = None) -> dict:
@@ -489,12 +508,14 @@ def map_summary(progress: LearningProgress, *, now: float | None = None) -> dict
         mastered = 0
         for kp in module.knowledge_points:
             status = objective_status(progress, kp)
-            counts[status] += 1
-            counts["total"] += 1
-            if status == "mastered":
-                mastered += 1
+            if not kp.project:
+                counts[status] += 1
+                counts["total"] += 1
+                if status == "mastered":
+                    mastered += 1
             kps_out.append(
                 {
+                    **_project_info(progress, kp),
                     "id": kp.id,
                     "name": kp.name,
                     "type": kp.type.value,
@@ -521,7 +542,7 @@ def map_summary(progress: LearningProgress, *, now: float | None = None) -> dict
                 "objective": module.objective,
                 "order": module.order,
                 "mastered": mastered,
-                "total": len(module.knowledge_points),
+                "total": sum(not kp.project for kp in module.knowledge_points),
                 "knowledge_points": kps_out,
             }
         )
@@ -614,6 +635,7 @@ def objective_report(
     )
     moment = time.time() if now is None else now
     return {
+        **_project_info(progress, kp),
         "id": kp.id,
         "name": kp.name,
         "type": kp.type.value,
@@ -631,7 +653,7 @@ def objective_report(
             else ""
         ),
         "mastery": round(display_mastery(progress, kp), 3),
-        "threshold": round(gate_threshold(kp.type), 3),
+        "threshold": round(gate_threshold(kp.type), 3) if not kp.project else 0.0,
         "assessment_capacity": kp.assessment_capacity,
         "attempts": attempts,
         "correct_count": sum(1 for attempt in attempts if attempt["is_correct"]),

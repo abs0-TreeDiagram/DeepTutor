@@ -14,8 +14,11 @@ from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
     LearningModule,
+    ProjectPolicy,
+    ProjectSpec,
     TopicSource,
     TopicSourceKind,
+    TutorialProject,
 )
 from deeptutor.learning.outline_revision import new_point_capacity
 from deeptutor.services.llm import complete
@@ -416,14 +419,23 @@ def materialize_modules(
                         f"Route region {module_index + 1} waypoint {kp_index + 1} needs a name"
                     )
                 continue
-            kp_type = str(raw_kp.get("type") or "memory").strip().lower()
+            fallback = "procedure" if raw_kp.get("project") is not None else "memory"
+            kp_type = str(raw_kp.get("type") or fallback).strip().lower()
             if kp_type not in _ALLOWED_TYPES:
                 if strict:
                     raise TopicGenerationError(
                         f"Route region {module_index + 1} waypoint {kp_index + 1} has an invalid type"
                     )
-                kp_type = "memory"
+                kp_type = fallback
             kind = KnowledgeType(kp_type)
+            project = None
+            if raw_kp.get("project") is not None:
+                try:
+                    project = ProjectSpec.model_validate(raw_kp["project"])
+                except ValueError as exc:
+                    raise TopicGenerationError(
+                        f"Invalid project at region {module_index + 1}, waypoint {kp_index + 1}."
+                    ) from exc
             requested_objective_id = str(raw_kp.get("id") or "").strip()
             if (
                 requested_objective_id in allowed_objectives
@@ -447,7 +459,8 @@ def materialize_modules(
                     id=objective_id,
                     name=name,
                     type=kind,
-                    assessment_capacity=capacity,
+                    assessment_capacity=capacity if not project else None,
+                    project=project,
                     module_id=module_id,
                 )
             )
@@ -552,6 +565,8 @@ async def generate_topic_draft(
     sources: list[TopicSource],
     language: str,
     must_cover: list[str] | None = None,
+    project_policy: ProjectPolicy | None = None,
+    tutorial_projects: list[TutorialProject] | None = None,
 ) -> dict[str, Any]:
     grounded_sources = await ground_topic_sources(
         name=name,
@@ -568,6 +583,22 @@ async def generate_topic_draft(
         module_limit=module_limit,
         must_cover=[str(item).strip() for item in (must_cover or []) if str(item or "").strip()],
     )
+    if project_policy or tutorial_projects:
+        prompt += (
+            "\nPlan optional research projects according to the supplied preferences. "
+            "auto means include only worthwhile projects, none means no projects, "
+            "custom means follow the learner's instructions including any limits on additions. "
+            "Use tutorial suggestions only where compatible. Preserve all required points. "
+            'Only optional points have "project":{"question":"...","review":true or false} '
+            "instead of assessment_capacity.\n"
+            + json.dumps(
+                {
+                    "project_policy": project_policy.model_dump() if project_policy else None,
+                    "tutorial_projects": [p.model_dump() for p in tutorial_projects or []],
+                },
+                ensure_ascii=False,
+            )
+        )
     response = await complete(prompt=prompt, system_prompt=system_prompt)
     data = parse_json_response(response, fallback=None)
     if not isinstance(data, dict):

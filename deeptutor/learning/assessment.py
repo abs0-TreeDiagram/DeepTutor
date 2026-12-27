@@ -289,7 +289,8 @@ def _is_trusted_linkage(path_id: str, knowledge_point_id: str) -> bool:
     if progress is None or progress.book_id != path_id:
         return False
     kp, _, _ = find_knowledge_point(progress, knowledge_point_id)
-    return kp is not None
+    # Only the project's own version-bound review may update its schedule.
+    return kp is not None and not kp.project
 
 
 def _get_learning_store():
@@ -344,6 +345,8 @@ def _apply_linked_retention(
         if any(item.evidence_id == attempt_id for item in progress.learning_evidence):
             return False
         kp, _, _ = find_knowledge_point(progress, record.knowledge_point_id)
+        if kp and kp.project:
+            return False
         if kp is None:
             raise ValueError(
                 f"Unknown linked objective {record.knowledge_point_id!r} "

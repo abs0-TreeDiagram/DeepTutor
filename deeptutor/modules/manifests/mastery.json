@@ -15,6 +15,7 @@
     "deeptutor/capabilities/mastery",
     "deeptutor/learning",
     "deeptutor/api/routers/mastery_path.py",
+    "deeptutor/api/routers/mastery_projects.py",
     "deeptutor/tools/mastery_nav.py",
     "deeptutor/tools/mastery_tool.py",
     "deeptutor/services/mastery_hints.py"
@@ -155,6 +156,15 @@
     }
   },
   "routes": [
+    {
+      "reference": "deeptutor.api.routers.mastery_projects:router",
+      "options": {
+        "prefix": "/api/mastery-paths/projects",
+        "tags": ["mastery-path"]
+      },
+      "auth": "learning",
+      "order": 601
+    },
     {
       "reference": "deeptutor.api.routers.mastery_path:router",
       "options": {

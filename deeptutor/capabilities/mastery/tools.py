@@ -62,6 +62,7 @@ from deeptutor.learning.models import (
     KnowledgeType,
     LearningModule,
     PendingQuestion,
+    ProjectSpec,
     TopicSourceKind,
 )
 from deeptutor.learning.objective_relations import (
@@ -122,6 +123,15 @@ MASTERY_TOOL_NAMES: tuple[str, ...] = (
 # Only new cards use this list. Stored open questions can still be resumed and graded.
 _QUESTION_TYPES = ("choice", "short")
 _ALLOWED_KP_TYPES = {t.value for t in KnowledgeType}
+_PROJECT_SCHEMA = {
+    "type": "object",
+    "description": "Only for an optional project. Use type procedure by default for review timing. Omit assessment_capacity.",
+    "properties": {
+        "question": {"type": "string", "description": "Concrete research question or task."},
+        "review": {"type": "boolean", "description": "May the learner opt into later reviews?"},
+    },
+    "required": ["question", "review"],
+}
 _CAPACITY_SCHEMA = {
     "type": "integer",
     "minimum": 1,
@@ -746,11 +756,22 @@ def _review_scope_refusal(
     objective would make it a study session wearing a review label, and the
     frontier would advance in a sitting the learner opened to consolidate.
     """
-    if enforced_mode(kwargs.get("_mastery_session_mode")) != REVIEW:
-        return None
     if progress is None or not kp_id:
         return None
     kp, _module_id, _module_name = find_knowledge_point(progress, kp_id)
+    in_review = enforced_mode(kwargs.get("_mastery_session_mode")) == REVIEW
+    if kp and kp.project:
+        if in_review and is_mastered(progress, kp):
+            return None
+        return ToolResult(
+            success=False,
+            content=(
+                "Projects are optional and studied in their workspace. Only in review mode, "
+                "after learner confirmation of a graded version, may you pose a single choice."
+            ),
+        )
+    if not in_review:
+        return None
     if kp is None or is_mastered(progress, kp):
         return None
     return ToolResult(
@@ -989,7 +1010,19 @@ class MasteryStatusTool(_StudyTool):
                     type="boolean",
                     required=False,
                     description="Read all bounded path teaching notes only for explicit inspection/correction or obsolete-note cleanup. Default returns current objective notes only.",
-                )
+                ),
+                ToolParameter(
+                    name="project_transcript",
+                    type="string",
+                    required=False,
+                    description="Optional project knowledge point id. Read its recent messages only if the summary is insufficient.",
+                ),
+                ToolParameter(
+                    name="before",
+                    type="integer",
+                    required=False,
+                    description="With project_transcript, read messages earlier than this message number.",
+                ),
             ],
         )
 
@@ -1025,6 +1058,11 @@ class MasteryStatusTool(_StudyTool):
                 if source.kind != TopicSourceKind.GOAL
             ],
         }
+        if progress and (not progress.modules or _mode_of(kwargs) == "outline"):
+            if progress.project_policy:
+                identity["project_policy"] = progress.project_policy.model_dump()
+            if progress.tutorial_projects:
+                identity["tutorial_projects"] = [p.model_dump() for p in progress.tutorial_projects]
         if progress is None or not any(module.knowledge_points for module in progress.modules):
             return _json_result(
                 {
@@ -1069,6 +1107,47 @@ class MasteryStatusTool(_StudyTool):
         }
         if flow.mode == REVIEW:
             payload["due_review_ids"] = [key for key, _ in (flow.reviews or [])[:3]]
+        requested = str(kwargs.get("project_transcript") or "").strip()
+        projects = {
+            point.id: point
+            for module in progress.modules
+            for point in module.knowledge_points
+            if point.project
+        }
+        if requested:
+            before = kwargs.get("before") or None
+            if requested not in projects or (
+                before is not None and (type(before) is not int or before < 1)
+            ):
+                return ToolResult(
+                    content="Use a project id on this path and a positive before number.",
+                    success=False,
+                )
+            from deeptutor.learning.project_workspace import project_context
+
+            payload["project_transcript"] = await asyncio.to_thread(
+                project_context, service.store, path_id, requested, transcript=True, before=before
+            )
+        elif projects and flow.mode != REVIEW:
+            # During review only the selected version's eligible excerpts may guide a question.
+            related = [
+                key
+                for key, point in projects.items()
+                if point.module_id == step.module_id
+                or step.knowledge_point_id in point.prerequisite_ids
+            ]
+            if related:
+                from deeptutor.learning.project_workspace import project_context
+
+                def summaries():
+                    return {
+                        key: summary[:1200]
+                        for key in related[:4]
+                        if (summary := project_context(service.store, path_id, key))
+                    }
+
+                if context := await asyncio.to_thread(summaries):
+                    payload["project_summaries"] = context
         interaction = service.store.get_active_interaction(path_id)
         if interaction is not None:
             pending_interaction: dict[str, Any] = {
@@ -1959,6 +2038,13 @@ class MasteryQuizTool(_StudyTool):
                 content=f"Unknown objective {kp_id!r}; call mastery_status for valid ids.",
                 success=False,
             )
+        if kp.project and (
+            q_type != "choice"
+            or (kwargs.get("visual") is not None and not _is_placeholder_visual(kwargs["visual"]))
+        ):
+            return ToolResult(
+                content="Use a single-choice project review without external visuals.", success=False
+            )
         completes_id = str(kwargs.get("completes_question_id") or "").strip()
         if completes_id and not _open_partial(progress, kp_id, completes_id):
             return ToolResult(
@@ -2019,7 +2105,7 @@ def _graded_objective(progress: LearningProgress, kp: KnowledgePoint | None) -> 
     """Report the graded objective even when the next step belongs to a different one."""
     return {
         "mastery": round(display_mastery(progress, kp), 3) if kp else 0.0,
-        "threshold": round(gate_threshold(kp.type), 3) if kp else 0.0,
+        "threshold": round(gate_threshold(kp.type), 3) if kp and not kp.project else 0.0,
         "assessment_capacity": kp.assessment_capacity if kp else None,
         "gate": gate_kind(kp) if kp else "",
         "mastered": bool(kp and is_mastered(progress, kp)),
@@ -2252,6 +2338,11 @@ class MasteryGradeTool(_StudyTool):
         else:
             if objective["gate"] == "qualitative":
                 instruction += " Quiz practice cannot clear the qualitative mastery_assess gate."
+            if objective["gate"] == "project":
+                instruction += (
+                    " This project review affects only the schedule. Respect the learner's "
+                    "existing confirmation and do not report numeric mastery or a passing score."
+                )
             if graded_result == "partial" and interaction.result.get("independent", True):
                 instruction += (
                     " If the learner later chooses targeted completion, use mastery_quiz "
@@ -2476,7 +2567,7 @@ class MasteryAssessTool(_StudyTool):
                 content=f"Unknown objective {kp_id!r}; call mastery_status for valid ids.",
                 success=False,
             )
-        if kp.type not in QUALITATIVE_TYPES:
+        if kp.project or kp.type not in QUALITATIVE_TYPES:
             return ToolResult(
                 content=(
                     f"Objective {kp.name!r} is a {kp.type.value} type — gate it with "
@@ -2985,7 +3076,9 @@ class MasteryBuildTool(_StudyTool):
                 "knowledge points against. Use memory for recall and procedure "
                 "for applications, including reasoning about concepts and designs. "
                 "Set assessment_capacity to the minimum number of distinct questions "
-                "needed to cover each point (1 to 5). Split broader points. Use "
+                "needed to cover each required point (1 to 5). Split broader points. "
+                "For optional projects use project={question,review} instead of capacity, with type procedure by default. "
+                "Never require a project as a prerequisite. Use "
                 "mode='replace' to start a new outline — semantically new "
                 "objectives get fresh IDs and do not inherit previous mastery — "
                 "or 'append' to add to an existing path."
@@ -3021,6 +3114,7 @@ class MasteryBuildTool(_StudyTool):
                                             "enum": ["memory", "procedure"],
                                         },
                                         "assessment_capacity": _CAPACITY_SCHEMA,
+                                        "project": _PROJECT_SCHEMA,
                                         "client_ref": {
                                             "type": "string",
                                             "description": (
@@ -3488,6 +3582,7 @@ class MasteryReviseTool(_StudyTool):
                 "name": {"type": "string"},
                 "type": {"type": "string", "enum": ["memory", "procedure"]},
                 "assessment_capacity": _CAPACITY_SCHEMA,
+                "project": _PROJECT_SCHEMA,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3507,6 +3602,7 @@ class MasteryReviseTool(_StudyTool):
                 "name": {"type": "string"},
                 "type": {"type": "string", "enum": ["memory", "procedure"]},
                 "assessment_capacity": _CAPACITY_SCHEMA,
+                "project": _PROJECT_SCHEMA,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3531,7 +3627,9 @@ class MasteryReviseTool(_StudyTool):
                 "so and offer mastery_build instead of quietly widening the "
                 "module. Rewriting a knowledge point resets its progress; a "
                 "knowledge point the learner has already mastered cannot be "
-                "rewritten or removed. To change only the number of questions, "
+                "rewritten or removed. Optional projects are exempt: rewrite preserves the "
+                "workspace, remove detaches it, and review=false stops scheduling. "
+                "To change only the number of questions, "
                 "use set_capacity on the learner's explicit request. Preview the "
                 "old and new capacities, then commit without resetting progress. "
                 "When one coordinated adjustment touches "
@@ -4297,7 +4395,7 @@ def _revise_points(
     protected = sorted(
         kp.name
         for kp in module.knowledge_points
-        if kp.id in (set(rewrites) | removals) and is_mastered(progress, kp)
+        if not kp.project and kp.id in (set(rewrites) | removals) and is_mastered(progress, kp)
     )
     if protected:
         return (
@@ -4324,6 +4422,8 @@ def _revise_points(
         if kp.id in removals:
             continue
         if kp.id in capacities:
+            if kp.project:
+                raise ValueError("Optional projects have no question count.")
             if kp.type in QUALITATIVE_TYPES:
                 raise ValueError(f"Objective {kp.name!r} uses qualitative assessment.")
             points.append(
@@ -4345,13 +4445,15 @@ def _revise_points(
         kp_type = str(raw.get("type") or "").strip().lower()
         fallback = KnowledgeType.MEMORY if kp.type in QUALITATIVE_TYPES else kp.type
         resolved = KnowledgeType(kp_type) if kp_type in _ALLOWED_KP_TYPES else fallback
+        project = _read_project(raw) or kp.project
         points.append(
             KnowledgePoint(
-                id=_revised_point_id(module.id, taken),
+                id=kp.id if kp.project else _revised_point_id(module.id, taken),
                 name=name,
                 type=resolved,
-                assessment_capacity=new_point_capacity(
-                    name, resolved, raw.get("assessment_capacity")
+                project=project,
+                assessment_capacity=(
+                    None if project else new_point_capacity(name, resolved, raw.get("assessment_capacity"))
                 ),
                 module_id=module.id,
                 prerequisite_ids=relation_values(raw, "prerequisite_ids", kp.prerequisite_ids),
@@ -4359,8 +4461,9 @@ def _revise_points(
                 required_visual_tasks=raw.get("required_visual_tasks", kp.required_visual_tasks),
             )
         )
-        rewrite_ids[kp.id] = points[-1].id
-        reset_names.append(kp.name)
+        if not kp.project:
+            rewrite_ids[kp.id] = points[-1].id
+            reset_names.append(kp.name)
 
     for raw in additions:
         name = _display_name(raw, _KP_NAME_KEYS)
@@ -4368,12 +4471,16 @@ def _revise_points(
             continue
         point = raw if isinstance(raw, dict) else {}
         kind = _new_point_type(point)
+        project = _read_project(point)
         points.append(
             KnowledgePoint(
                 id=_revised_point_id(module.id, taken),
                 name=name,
                 type=kind,
-                assessment_capacity=new_point_capacity(name, kind, point.get("assessment_capacity")),
+                project=project,
+                assessment_capacity=(
+                    None if project else new_point_capacity(name, kind, point.get("assessment_capacity"))
+                ),
                 module_id=module.id,
                 prerequisite_ids=(
                     normalize_refs(raw.get("prerequisite_ids"), label="prerequisite")
@@ -4412,9 +4519,27 @@ def _revise_points(
     return points, None, reset_names, rewrite_ids
 
 
+def _read_project(raw: dict[str, Any]) -> ProjectSpec | None:
+    spec = raw.get("project")
+    if not spec:
+        return None
+    if (
+        isinstance(spec, dict)
+        and not spec.get("question")
+        and spec.get("review") is False
+        and raw.get("assessment_capacity")
+    ):
+        # Providers that require every field can emit a blank object on normal points.
+        return None
+    if not isinstance(spec, dict) or type(spec.get("review")) is not bool:
+        raise ValueError("Each optional project needs a research question and a boolean review.")
+    return ProjectSpec.model_validate(spec)
+
+
 def _new_point_type(raw: dict[str, Any]) -> KnowledgeType:
     value = str(raw.get("type") or "").strip().lower()
-    return KnowledgeType(value) if value in _ALLOWED_KP_TYPES else KnowledgeType.MEMORY
+    fallback = KnowledgeType.PROCEDURE if raw.get("project") else KnowledgeType.MEMORY
+    return KnowledgeType(value) if value in _ALLOWED_KP_TYPES else fallback
 
 
 def _parse_modules_with_refs(
@@ -4442,7 +4567,10 @@ def _parse_modules_with_refs(
             point = raw_kp if isinstance(raw_kp, dict) else {}
             kind = _new_point_type(point)
             try:
-                capacity = new_point_capacity(kp_name, kind, point.get("assessment_capacity"))
+                project = _read_project(point)
+                capacity = (
+                    None if project else new_point_capacity(kp_name, kind, point.get("assessment_capacity"))
+                )
             except ValueError as exc:
                 return [], {}, str(exc)
             prerequisite_refs: list[str] = []
@@ -4461,6 +4589,7 @@ def _parse_modules_with_refs(
                     id=f"{module_id}_kp{len(kps)}",
                     name=kp_name,
                     type=kind,
+                    project=project,
                     assessment_capacity=capacity,
                     module_id=module_id,
                     required_visual_tasks=(raw_kp.get("required_visual_tasks") or [])

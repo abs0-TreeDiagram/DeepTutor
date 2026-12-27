@@ -52,6 +52,24 @@ const props = {
   onOverride: vi.fn(),
 };
 
+it("opens optional projects independently and excludes them from main estimates", () => {
+  const course = structuredClone(topic);
+  const module = course.map.modules[0];
+  module.knowledge_points.push({
+    ...module.knowledge_points[0],
+    id: "b1",
+    name: "Investigate",
+    project: { review: false },
+  });
+  const view = render(<ModuleOutline {...props} topic={course} />);
+  expect(screen.getByText("Est. 4 questions")).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: /Investigate/ });
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link.getAttribute("href")).toContain("/learning/mastery/math/projects/b1");
+  view.rerender(<StudyOutline topic={course} selection={{profile_id: "profile", model_id: "tutor"}} currentPointId="a" collapsed={false} onToggleCollapsed={vi.fn()} />);
+  expect(screen.getByRole("link", { name: /Investigate/ }).getAttribute("href")).toContain("model=tutor");
+});
+
 it("shows estimates for complete modules and only subtotals for mixed modules", () => {
   render(<ModuleOutline {...props} />);
   expect(screen.getByText("1 question")).toBeInTheDocument();

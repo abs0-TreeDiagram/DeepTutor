@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowUpRight,
   BookOpen,
   Circle,
   CircleCheck,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/learning-api";
 
 import { ObjectiveDetail } from "./ObjectiveDetail";
+import { masteryProjectRoute } from "@/lib/learning-routes";
 import { formatRelative, knowledgeTypeLabel } from "./format";
 
 const STATUS_BORDER: Record<ObjectiveStatus, string> = {
@@ -123,12 +125,29 @@ export function LearningBoard({
                 <h3 className="min-w-0 truncate text-[13px] font-semibold text-[var(--foreground)]">
                   {module.name}
                 </h3>
-                <span className="shrink-0 text-[11px] tabular-nums text-[var(--muted-foreground)]">
+                {module.total > 0 && <span className="shrink-0 text-[11px] tabular-nums text-[var(--muted-foreground)]">
                   {module.mastered}/{module.total}
-                </span>
+                </span>}
               </div>
 
               {module.cards.map((card) => {
+                if (card.project) {
+                  return (
+                    <a
+                      key={card.id}
+                      href={masteryProjectRoute(pathId, card.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-lg border border-[var(--primary)]/30 bg-[var(--card)] p-3 text-[13px] hover:bg-[var(--primary)]/5"
+                    >
+                      <span className="mb-1 flex items-center justify-between text-xs text-[var(--primary)]">
+                        {zh ? "选做项目" : "Optional project"}
+                        <ArrowUpRight className="size-3.5" />
+                      </span>
+                      {card.name}
+                    </a>
+                  );
+                }
                 const open = openId === card.id;
                 return (
                   <div key={card.id}>

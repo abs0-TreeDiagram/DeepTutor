@@ -36,7 +36,7 @@ import logging
 import re
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -52,6 +52,40 @@ _ENTRY_ID_RE = re.compile(r"^m_[0-9A-HJKMNP-TV-Z]{26}$")
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+@router.get("/forest")
+def knowledge_forest(response: Response):
+    from deeptutor.services.memory import forest_model
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return forest_model.public(forest_model.read())
+
+
+@router.post("/forest")
+async def edit_knowledge_forest(payload: dict):
+    from deeptutor.services.memory import forest, forest_model
+
+    try:
+        return await forest.operate(payload)
+    except forest_model.Conflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, "背景整理模型请求失败，请稍后重试。") from exc
+
+
+@router.get("/forest/source/{activity_id}")
+def forest_source(activity_id: str, response: Response):
+    from deeptutor.services.memory import forest
+
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return forest.source(activity_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
 
 Layer = Literal["L2", "L3"]
 

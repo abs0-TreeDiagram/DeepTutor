@@ -1,5 +1,5 @@
 {
-  "fingerprint": "261afb4d42a114905c19519ed0d3c763fbd5c4b220226a4c1d89b86051e4deb6",
+  "fingerprint": "328c50ffe4e8ae7d7778097b3483d5f336d7716b360407a420abe79f82500780",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1210,6 +1210,56 @@
       {
         "path": "/{entry_id}",
         "name": "get_activity_entry",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.mastery_projects:router": [
+      {
+        "path": "/{path_id}",
+        "name": "list_projects",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{path_id}/{kp_id}",
+        "name": "workspace",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{path_id}/{kp_id}/main",
+        "name": "main",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{path_id}/{kp_id}",
+        "name": "operate",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{path_id}/{kp_id}/upload",
+        "name": "upload",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{path_id}/{kp_id}/{version_id}/files/{index}",
+        "name": "download",
         "kind": "http",
         "methods": [
           "GET"
@@ -2993,6 +3043,30 @@
       }
     ],
     "deeptutor.api.routers.memory:router": [
+      {
+        "path": "/forest",
+        "name": "knowledge_forest",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/forest",
+        "name": "edit_knowledge_forest",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/forest/source/{activity_id}",
+        "name": "forest_source",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
       {
         "path": "/overview",
         "name": "get_overview",

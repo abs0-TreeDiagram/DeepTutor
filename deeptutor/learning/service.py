@@ -23,11 +23,13 @@ from deeptutor.learning.models import (
     MasteryInteraction,
     PendingOption,
     PendingQuestion,
+    ProjectPolicy,
     QuizAttempt,
     RepetitionState,
     RetryAttempt,
     TopicMetadata,
     TopicSource,
+    TutorialProject,
 )
 from deeptutor.learning.objective_relations import (
     ObjectiveRelationError,
@@ -140,7 +142,7 @@ def _question_independent(question: PendingQuestion, *, correct: bool = False) -
 
 
 def _objective_fingerprint(kp: KnowledgePoint) -> tuple[str, str]:
-    return (str(kp.name or "").strip().casefold(), kp.type.value)
+    return (str(kp.name or "").strip().casefold(), "project" if kp.project else kp.type.value)
 
 
 def _unique_fingerprint_map(
@@ -157,6 +159,7 @@ def _unique_fingerprint_map(
 
 def _reserved_objective_ids(progress: LearningProgress) -> set[str]:
     ids = {kp.id for module in progress.modules for kp in module.knowledge_points}
+    ids.update(progress.retired_project_ids)
     ids.update(progress.mastery_levels)
     ids.update(progress.knowledge_types)
     ids.update(progress.qualitative_mastery)
@@ -348,7 +351,10 @@ def assign_objective_identities(
         for module in modules:
             for kp in module.knowledge_points:
                 old = old_by_id.get(kp.id)
-                if old is not None and _objective_fingerprint(old) == _objective_fingerprint(kp):
+                if old is not None and (
+                    (old.project and kp.project)
+                    or _objective_fingerprint(old) == _objective_fingerprint(kp)
+                ):
                     preserved.append(kp.id)
                     reserved.add(kp.id)
                 elif kp.id in reserved:
@@ -464,6 +470,9 @@ class LearningService:
 
     def replace_modules(self, progress: LearningProgress, modules: list[LearningModule]) -> None:
         """Replace all modules and clean stale KP state."""
+        from deeptutor.learning.projects import reconcile_projects
+
+        reconcile_projects(progress, modules)
         new_kp_ids = {kp.id for m in modules for kp in m.knowledge_points}
 
         # Clean stale KP state
@@ -627,6 +636,13 @@ class LearningService:
         interactive stage. Grading is fail-closed: with no stored expected
         answer the attempt is recorded wrong, never right.
         """
+        from deeptutor.learning.policy import find_knowledge_point
+
+        point = find_knowledge_point(progress, knowledge_point_id)[0]
+        if point and point.project:
+            raise MasteryInteractionError(
+                "Grade the verified project card in the main review conversation."
+            )
         is_correct = self._apply_grade(
             progress,
             question_id=question_id,
@@ -1062,6 +1078,15 @@ class LearningService:
 
             try:
                 for question in leaves:
+                    from deeptutor.learning.policy import find_knowledge_point
+
+                    kp = find_knowledge_point(tx.progress, question.knowledge_point_id)[0]
+                    if kp and kp.project and (
+                        pending.questions or not question.source_evidence.get("assessment_contract")
+                    ):
+                        raise MasteryInteractionError(
+                            "A project review requires one verified single-choice question."
+                        )
                     if question.source_evidence.get("assessment_contract"):
                         from deeptutor.learning.semantic_assessment import validate_question
 
@@ -1923,8 +1948,10 @@ class LearningService:
                 module.order = index
                 for kp_index, kp in enumerate(module.knowledge_points):
                     kp.module_id = module.id
-                    kp.assessment_capacity = new_point_capacity(
-                        kp.name, kp.type, kp.assessment_capacity
+                    kp.assessment_capacity = (
+                        new_point_capacity(kp.name, kp.type, kp.assessment_capacity)
+                        if not kp.project
+                        else None
                     )
                     candidate = f"{module.id}_kp{kp_index}"
                     if candidate in reserved:
@@ -2018,6 +2045,7 @@ class LearningService:
                 kp.id: (module.id, kp_index)
                 for module in applied_modules
                 for kp_index, kp in enumerate(module.knowledge_points)
+                if not kp.project or kp.id in tx.progress.project_mastery
             }
 
             if current_kp_id in objective_locations:
@@ -2209,6 +2237,8 @@ class LearningService:
         modules: list[LearningModule],
         metadata: TopicMetadata,
         sources: list[TopicSource],
+        project_policy: ProjectPolicy | None = None,
+        tutorial_projects: list[TutorialProject] | None = None,
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
     ) -> LearningProgress:
@@ -2219,6 +2249,8 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
+            tx.progress.project_policy = project_policy
+            tx.progress.tutorial_projects = list(tutorial_projects or [])
             tx.put_topic(metadata, sources)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(
@@ -2418,6 +2450,7 @@ class LearningService:
             progress.repetition_states = {}
             progress.review_queue = []
             progress.learner_mastery_overrides = {}
+            progress.project_mastery = {}
             progress.deferred_objectives = {}
             progress.explained_objectives = {}
             progress.pending_question = None
@@ -2514,6 +2547,10 @@ class LearningService:
             for key in targets:
                 if key not in points:
                     raise MasteryInteractionError(f"Unknown objective {key!r}")
+                if points[key].project:
+                    raise MasteryInteractionError(
+                        "Only the learner may select or revoke a graded version in the project workspace."
+                    )
             claims = progress.learner_mastery_overrides
             if mastered:
                 changed = [key for key in targets if not is_mastered(progress, points[key])]
@@ -2576,6 +2613,18 @@ class LearningService:
         claim = progress.learner_mastery_overrides.get(kp_id)
         if claim:
             prior_state = claim.prior_state
+        from deeptutor.learning.policy import find_knowledge_point
+
+        point = find_knowledge_point(progress, kp_id)[0]
+        if point and point.project:
+            selected = progress.project_mastery.get(kp_id)
+            if not selected or not selected.anchors:
+                progress.repetition_states.pop(kp_id, None)
+                return
+            events = [e for e in events if e.timestamp >= selected.confirmed_at]
+            prior_state = scheduler.get_initial_state(
+                point.type, now=selected.confirmed_at, desired_retention=progress.desired_retention
+            )
         if not events and prior_state is None:
             events = [
                 LearningEvidence(
@@ -3017,6 +3066,10 @@ class LearningService:
             kp, _, _ = find_knowledge_point(tx.progress, target_id)
             if kp is None:
                 raise MasteryInteractionError(f"Unknown objective {target_id!r}")
+            if kp.project:
+                raise MasteryInteractionError(
+                    "Projects are already optional. Follow the next required objective."
+                )
             if is_mastered(tx.progress, kp):
                 raise MasteryInteractionError(
                     f"{kp.name!r} is already mastered, so there is nothing to defer"
@@ -3308,7 +3361,12 @@ class LearningService:
                 if progress is None:
                     continue
                 # Only count KPs from current modules (exclude stale IDs)
-                points = {kp.id: kp for m in progress.modules for kp in m.knowledge_points}
+                points = {
+                    kp.id: kp
+                    for module in progress.modules
+                    for kp in module.knowledge_points
+                    if not kp.project
+                }
                 total_kps = len(points)
                 total_mastery = sum(
                     policy.display_mastery(progress, kp) for kp in points.values()

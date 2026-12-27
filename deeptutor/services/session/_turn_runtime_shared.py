@@ -910,6 +910,8 @@ def _request_snapshot_metadata(
         snapshot["capabilityRoute"] = dict(capability_route)
     mastery_path_id = _mastery_path_id(payload.get("mastery_path_id"))
     snapshot["masteryPathId"] = mastery_path_id
+    if payload.get("_turn_points"):
+        snapshot["masteryPoints"] = payload["_turn_points"]
     for payload_key, snapshot_key in (
         ("mastery_answer", "masteryAnswer"),
         ("mastery_skip", "masterySkip"),

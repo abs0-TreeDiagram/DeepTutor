@@ -1,5 +1,5 @@
 import { apiFetch, apiUrl } from './api'
-import type { TopicSourceInput } from './learning-api'
+import type { ProjectPolicy, TopicSourceInput, TutorialProjectSpec } from './learning-api'
 
 export interface TutorialMaterial {
   kb: string
@@ -15,7 +15,14 @@ export interface TutorialProject {
   instructions: string
   status: 'running' | 'paused' | 'failed' | 'plan' | 'review' | 'ready'
   stage: 'plan' | 'write' | 'revise' | 'publish'
-  proposal?: { title: string; scope: string; chapters: string[]; questions: string[] }
+  project_policy?: ProjectPolicy
+  proposal?: {
+    title: string
+    scope: string
+    chapters: string[]
+    questions: string[]
+    projects?: TutorialProjectSpec[]
+  }
   message: string
   preview: boolean
   source?: TopicSourceInput
@@ -48,7 +55,9 @@ export async function listProjects() {
 }
 
 export function createProject(
-  input: Pick<TutorialProject, 'goal' | 'emoji' | 'target' | 'sources'> & { feedback: string }
+  input: Pick<TutorialProject, 'goal' | 'emoji' | 'target' | 'sources' | 'project_policy'> & {
+    feedback: string
+  }
 ) {
   return request<TutorialProject>('', input)
 }

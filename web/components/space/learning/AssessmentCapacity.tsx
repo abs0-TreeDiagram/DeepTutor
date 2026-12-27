@@ -2,9 +2,10 @@ import { useTranslation } from "react-i18next";
 
 import type { MapKnowledgePoint } from "@/lib/learning-api";
 
-type Point = Pick<MapKnowledgePoint, "type" | "assessment_capacity">;
+type Point = Pick<MapKnowledgePoint, "type" | "assessment_capacity" | "project">;
 
 function capacity(point: Point) {
+  if (point.project) return null;
   return point.type === "memory" || point.type === "procedure"
     ? point.assessment_capacity
     : null;
@@ -26,13 +27,14 @@ export function QuestionCount({ point }: { point: Point }) {
 
 export function ModuleEstimate({ points }: { points: Point[] }) {
   const { t } = useTranslation();
-  const known = points.map(capacity).filter((n) => n != null);
+  const main = points.filter((point) => !point.project);
+  const known = main.map(capacity).filter((n) => n != null);
   if (!known.length) return null;
   const count = known.reduce((sum, n) => sum + n, 0);
   const questions = t("mastery.questionCount", { count });
   return (
     <span className="text-[11px] font-normal tabular-nums text-[var(--muted-foreground)]">
-      {known.length === points.length
+      {known.length === main.length
         ? t("mastery.questionEstimate", { questions })
         : t("mastery.questionSubtotal", { questions })}
     </span>

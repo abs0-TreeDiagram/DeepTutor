@@ -19,12 +19,18 @@ import shutil
 from typing import Annotated
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
 
+from deeptutor.learning.models import TutorialProject
 from deeptutor.services.subagent.codex import CodexBackend
 from deeptutor.services.subagent.config import load_subagent_settings
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class ProposedProject(TutorialProject):
+    question: Text
+    reviewable: StrictBool
 
 
 class Proposal(BaseModel):
@@ -32,6 +38,7 @@ class Proposal(BaseModel):
     scope: Text
     chapters: list[Text] = Field(min_length=1, max_length=80)
     questions: list[Text] = Field(default_factory=list, max_length=16)
+    projects: list[ProposedProject] = Field(default_factory=list, max_length=80)
 
 
 def write_file(path: Path, text: str) -> None:
@@ -58,7 +65,7 @@ def artifact(work: Path, name: str) -> Path:
     return path
 
 
-def check_chapter(work: Path, number: int) -> None:
+def check_chapter(work: Path, number: int, projects: list[dict] | None = None) -> None:
     name = f"chapter-{number:02}.tex"
     source = artifact(work, name).read_text(encoding="utf-8-sig")
     source = re.sub(r"(?<!\\)%.*", "", source)
@@ -68,6 +75,11 @@ def check_chapter(work: Path, number: int) -> None:
     answers = Counter(re.findall(r"\\solution\s*\{([^{}]+)\}", source))
     if exercises != answers or any(v != 1 for v in exercises.values()):
         raise ValueError(f"{name} 中最小组的题号和解答未一一对应。")
+    expected = Counter(
+        str(i) for i, project in enumerate(projects or [], 1) if project["chapter"] == str(number)
+    )
+    if Counter(re.findall(r"\\studyproject\s*\{([^{}]+)\}", source)) != expected:
+        raise ValueError(f"{name} 中的项目与已确认方案不符，请重试。")
 
 
 # Every chapter uses the same macros so jump targets are stable under revision.
@@ -86,6 +98,7 @@ TEMPLATE = r"""
 \newcommand{\standard}[1]{\par\medskip\noindent\textcolor{normal}{\textbf{标准 #1}}\quad}
 \newcommand{\extension}[1]{\par\medskip\noindent\textcolor{extra}{\textbf{拓展 #1}}\quad}
 \newcommand{\solution}[1]{\par\medskip\noindent\hypertarget{a:#1}{}\hyperlink{q:#1}{\textbf{解 #1}}\quad}
+\newcommand{\studyproject}[1]{\par\medskip\noindent\textcolor{core}{\textbf{选做项目 #1}}\quad}
 \begin{document}
 \tableofcontents
 \mainmatter
@@ -100,12 +113,18 @@ CONTRACT = r"""
 按顺序分别用 \minimum{1.1}、\standard{1.2}、\extension{1.3} 引出习题，
 参数是全书唯一题号，正文紧随其后。每道最小题在本章末尾单独给出 \solution{1.1} 和完整解答。
 其他组不使用解答宏。不要用注释充当正文。
+已确认的可选项目按 proposal.projects 的顺序从 1 起全书编号。在指定章正文后、习题前，每项用
+\studyproject{1} 引出，后接标题、研究问题与必要背景。不要改变已确认的项目、编号或所属章节。
 """
 
 PLAN = """
 先只拟订编写方案。核对所选资料及意见，写入 proposal.json，内容为一个 JSON 对象。
 title 为简短书名，scope 为范围、先修、深度及取舍说明，chapters 为按顺序排列的字符串数组，
 每项写明章名、讲授内容、习题覆盖和来源。questions 为待确认问题的字符串数组。每个字符串不超过 2000 字。
+projects 是可选研究项目数组。每项写 chapter（从 1 起的章号字符串，例如 "2"）、title（200 字以内）、
+question（研究问题）和 reviewable（是否建议复习，布尔值）。无项目时填空数组。
+根据 project_policy.mode 安排。none 不安排，auto 按研究价值酌定，custom 遵循 instructions 原文，
+区分指定项目、允许酌情增补、严格限定范围和复习意愿。尚有冲突时写入 questions，供学习者确认。
 暂不编写章节。若已有旧方案，按本次意见更新。
 """
 
@@ -250,7 +269,15 @@ async def propose(work: Path, context: dict) -> Proposal:
     message = await consult(work, PLAN, context)
     if not output.exists():
         raise ValueError(f"未生成方案。{message}")
-    return Proposal.model_validate_json(artifact(work, output.name).read_text(encoding="utf-8-sig"))
+    proposal = Proposal.model_validate_json(
+        artifact(work, output.name).read_text(encoding="utf-8-sig")
+    )
+    if (context.get("project_policy") or {}).get("mode") == "none" and proposal.projects:
+        raise ValueError("已选择不安排项目，Codex 仍列出了项目，请重试。")
+    chapters = {str(i) for i in range(1, len(proposal.chapters) + 1)}
+    if any(p.chapter not in chapters for p in proposal.projects):
+        raise ValueError("方案中的项目章号无效，请重试。")
+    return proposal
 
 
 async def compose(work: Path, context: dict, start: int, checkpoint) -> str:
@@ -261,7 +288,7 @@ async def compose(work: Path, context: dict, start: int, checkpoint) -> str:
     for i, chapter in enumerate(chapters, 1):
         if i <= start:
             try:
-                check_chapter(work, i)
+                check_chapter(work, i, context["proposal"].get("projects"))
             except ValueError:
                 # A failed final pass may have left a saved chapter incomplete.
                 pass
@@ -276,7 +303,7 @@ async def compose(work: Path, context: dict, start: int, checkpoint) -> str:
         )
         if not (work / f"chapter-{i:02}.tex").exists():
             raise ValueError(f"未生成第 {i} 章。{message}")
-        check_chapter(work, i)
+        check_chapter(work, i, context["proposal"].get("projects"))
     checkpoint(len(chapters), "正在核对全书并编译 PDF")
     return await compile_book(work, context)
 
@@ -289,7 +316,7 @@ async def compile_book(work: Path, context: dict) -> str:
     if not (work / "delivery.pdf").exists():
         raise ValueError(f"未生成可预览的 PDF。{message}")
     for i in range(1, len(context["proposal"]["chapters"]) + 1):
-        check_chapter(work, i)
+        check_chapter(work, i, context["proposal"].get("projects"))
     pdf = artifact(work, "delivery.pdf")
     text = await extract_text_from_path_isolated(pdf, max_chars=4000, max_bytes=None)
     if not re.sub(r"--- Page \d+ ---", "", text).strip():

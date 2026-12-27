@@ -27,10 +27,12 @@ import {
   createMasteryTopic,
   type CreateTopicInput,
   type MasteryTopic,
+  type ProjectPolicy,
   type TopicSourceInput,
 } from '@/lib/learning-api'
 
 import { GoalStep, SourcesStep } from './TopicWizardSteps'
+import { ProjectPolicyField, projectPayload, validPolicy } from './ProjectPolicyField'
 import { TutorialWorkshop } from './TutorialWorkshop'
 import type { TutorialProject } from '@/lib/mastery-tutorials'
 
@@ -63,6 +65,7 @@ export function CreateTopicWizard({
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t])
   const [step, setStep] = useState(1)
   const [goal, setGoal] = useState('')
+  const [policy, setPolicy] = useState<ProjectPolicy>({ mode: 'auto', instructions: '' })
   const [emoji, setEmoji] = useState('🧭')
   const {
     library,
@@ -104,6 +107,8 @@ export function CreateTopicWizard({
         goal: learningGoal,
         emoji: tutorial?.emoji ?? emoji,
         sources,
+        project_policy: tutorial?.project_policy ?? projectPayload(policy),
+        tutorial_projects: tutorial?.proposal?.projects ?? [],
         // No outline yet: the first session designs it with the tutor.
         modules: [],
       }
@@ -196,6 +201,8 @@ export function CreateTopicWizard({
           {workshop && (
             <TutorialWorkshop
               fresh={workshop === 'new'}
+              policy={policy}
+              onPolicy={setPolicy}
               tr={tr}
               goal={goal}
               emoji={emoji}
@@ -205,7 +212,10 @@ export function CreateTopicWizard({
             />
           )}
           {!workshop && step === 1 && (
-            <GoalStep goal={goal} emoji={emoji} onGoal={setGoal} onEmoji={setEmoji} />
+            <>
+              <GoalStep goal={goal} emoji={emoji} onGoal={setGoal} onEmoji={setEmoji} />
+              <ProjectPolicyField policy={policy} onChange={setPolicy} tr={tr} />
+            </>
           )}
           {!workshop && step === 2 && (
             <SourcesStep
@@ -278,7 +288,7 @@ export function CreateTopicWizard({
             <button
               type="button"
               onClick={() => setStep(2)}
-              disabled={!goal.trim()}
+              disabled={!goal.trim() || !validPolicy(policy)}
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t('Choose sources')}
@@ -288,7 +298,7 @@ export function CreateTopicWizard({
             <button
               type="button"
               onClick={() => void create()}
-              disabled={busy}
+              disabled={busy || !validPolicy(policy)}
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
             >
               {busy ? (

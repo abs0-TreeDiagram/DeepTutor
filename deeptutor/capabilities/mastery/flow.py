@@ -36,6 +36,7 @@ class SessionFlow(BaseModel):
     # These notices apply to the turn that reached the boundary only.
     offer_review: bool = Field(default=False, exclude=True)
     resumed_study: bool = Field(default=False, exclude=True)
+    optional_projects: list[dict[str, str]] = Field(default_factory=list, exclude=True)
 
     @classmethod
     def from_preferences(cls, path_id: str, preferences: dict) -> SessionFlow:
@@ -56,7 +57,7 @@ class SessionFlow(BaseModel):
         """Follow an explicitly taught or examined study point across turns."""
         if self.mode == STUDY and kp_id and kp_id != self.study_id:
             kp = find_knowledge_point(progress, kp_id)[0]
-            if kp and not is_mastered(progress, kp):
+            if kp and not kp.project and not is_mastered(progress, kp):
                 self.study_id = kp_id
 
     def sync(self, progress: LearningProgress, mode: str, *, explicit: bool = False) -> None:
@@ -65,6 +66,7 @@ class SessionFlow(BaseModel):
         self.mode = enforced_mode(mode) or ""
         if self.mode != previous or explicit:
             self.offer_review = self.resumed_study = False
+            self.optional_projects = []
         # A detour to edit the outline must preserve an unfinished review.
         if self.mode == STUDY:
             self.reviews = None
@@ -74,11 +76,17 @@ class SessionFlow(BaseModel):
                 return
             prior = find_knowledge_point(progress, self.study_id)[0]
             mastered = prior is not None and is_mastered(progress, prior)
-            if prior and not mastered and prior.id not in progress.deferred_objectives:
+            if (
+                prior and not prior.project and not mastered
+                and prior.id not in progress.deferred_objectives
+            ):
                 return
             if mastered and previous == STUDY and not explicit:
                 self.offer_review = bool(due_reviews(progress))
-            self.study_id = next_objective(progress, study_id="").knowledge_point_id
+            target = next_objective(progress, study_id="").knowledge_point_id
+            if target != self.study_id and (mastered or not self.study_id):
+                self.optional_projects = _projects_before(progress, target)
+            self.study_id = target
         elif self.mode == REVIEW:
             due = {
                 task.knowledge_point_id: task.state.review_count
@@ -108,12 +116,30 @@ class SessionFlow(BaseModel):
 
     def summary(self, progress: LearningProgress) -> dict:
         return {
+            **({"optional_projects": self.optional_projects} if self.optional_projects else {}),
             "study_id": self.study_id,
             "offer_review": self.offer_review,
             "review_remaining": len(self.reviews or ()),
             "return_to_study": self.return_to_study,
             "review_finished": self.finished(progress) or self.resumed_study,
         }
+
+
+def _projects_before(progress: LearningProgress, target: str) -> list[dict[str, str]]:
+    """Offer only the consecutive optional projects at this main-path boundary."""
+    offers = []
+    for module in sorted(progress.modules, key=lambda m: m.order):
+        for kp in module.knowledge_points:
+            if kp.id == target:
+                return offers
+            if not kp.project:
+                offers = []
+            elif not is_mastered(progress, kp):
+                offers.append({
+                    "name": kp.name,
+                    "url": f"/learning/mastery/{progress.book_id}/projects/{kp.id}",
+                })
+    return offers if not target else []
 
 
 async def load_flow(path_id: str, session_id: str) -> SessionFlow:

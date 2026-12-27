@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
   Brain,
+  GitFork,
   Layers,
   Network,
   RefreshCw,
@@ -17,6 +18,7 @@ import { useTranslation } from "react-i18next";
 
 import { apiFetch, apiUrl } from "@/lib/api";
 import MemoryArchivedBanner from "@/components/memory/MemoryArchivedBanner";
+import { useForestText } from "@/features/forest/useForest";
 
 interface DocOverview {
   layer: "L2" | "L3";
@@ -51,6 +53,7 @@ const L3_VISIBLE = ["recent", "profile", "scope"] as const;
 
 export default function MemoryHub() {
   const { t } = useTranslation();
+  const l = useForestText();
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [l1Total, setL1Total] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -114,6 +117,14 @@ export default function MemoryHub() {
         }
       />
 
+      <Link href="/memory/forest" className="group flex items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 transition hover:shadow-sm">
+        <GitFork size={24} className="shrink-0 text-teal-700 dark:text-teal-300" />
+        <div>
+          <h2 className="font-serif text-base font-semibold">{l("知识森林", "Knowledge forest")}</h2>
+          <p className="text-[13px] text-[var(--muted-foreground)]">{l("按领域浏览知识树与主题之间的联系，回看每个季节的学习足迹。", "Explore knowledge trees and connections across fields, and revisit your learning by season.")}</p>
+        </div>
+        <ArrowRight className="ml-auto shrink-0 transition-transform group-hover:translate-x-1" size={17} />
+      </Link>
       <div className={pageGridClass(3)}>
         <LayerCard
           href="/memory/l1"

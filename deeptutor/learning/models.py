@@ -82,6 +82,35 @@ AssessmentCapacity = Annotated[StrictInt, Field(ge=1, le=5)]
 DEFAULT_ASSESSMENT_CAPACITY = 3
 
 
+class ProjectPolicy(BaseModel):
+    mode: Literal["auto", "none", "custom"] = "auto"
+    instructions: str = Field(default="", max_length=4000)
+
+
+class TutorialProject(BaseModel):
+    chapter: str = Field(default="", max_length=200)
+    title: str = Field(min_length=1, max_length=200)
+    question: str = Field(default="", max_length=2000)
+    reviewable: bool = False
+
+
+class ProjectSpec(BaseModel):
+    question: str = Field(default="", max_length=2000)
+    review: bool = False
+
+
+class ProjectAnchor(BaseModel):
+    location: str = Field(min_length=1, max_length=500)
+    quote: str = Field(min_length=1, max_length=8000)
+
+
+class ProjectMastery(BaseModel):
+    version_id: str = Field(min_length=1, max_length=200)
+    confirmed_at: float = Field(default_factory=time.time)
+    # The graded, eligible passages are frozen when the learner chooses a version.
+    anchors: list[ProjectAnchor] = Field(default_factory=list, max_length=100)
+
+
 class KnowledgePoint(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -89,6 +118,7 @@ class KnowledgePoint(BaseModel):
     name: str
     type: KnowledgeType
     module_id: str
+    project: ProjectSpec | None = None
     # Missing on existing paths. Apply defaults at creation, never on load.
     assessment_capacity: AssessmentCapacity | None = None
     # Required objectives, not a presentation order. Empty on legacy paths.
@@ -772,6 +802,11 @@ class LearningProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     book_id: str
+    project_policy: ProjectPolicy | None = None
+    tutorial_projects: list[TutorialProject] = Field(default_factory=list)
+    project_mastery: dict[str, ProjectMastery] = Field(default_factory=dict)
+    # A detached workspace remains accessible and must never attach to a new KP.
+    retired_project_ids: list[str] = Field(default_factory=list)
     # Who is learning this goal. Absent on every path created before intake
     # existed, and on any goal whose learner has not been asked yet — readers
     # treat both the same way, so no migration is needed.
@@ -837,6 +872,11 @@ class LearningProgress(BaseModel):
 
 
 __all__ = [
+    "ProjectPolicy",
+    "TutorialProject",
+    "ProjectSpec",
+    "ProjectAnchor",
+    "ProjectMastery",
     "AssessmentCapacity",
     "DEFAULT_ASSESSMENT_CAPACITY",
     "LearnerProfile",

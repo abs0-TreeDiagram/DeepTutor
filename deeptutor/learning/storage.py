@@ -655,6 +655,18 @@ class LearningStore:
                         acquired_at REAL NOT NULL
                     );
 
+                    CREATE TABLE IF NOT EXISTS project_workspaces (
+                        path_id TEXT NOT NULL REFERENCES mastery_paths(path_id) ON DELETE CASCADE,
+                        kp_id TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        PRIMARY KEY(path_id, kp_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS project_files (
+                        path_id TEXT NOT NULL, kp_id TEXT NOT NULL, version_id TEXT NOT NULL,
+                        position INTEGER NOT NULL, content BLOB NOT NULL,
+                        PRIMARY KEY(path_id, kp_id, version_id, position),
+                        FOREIGN KEY(path_id, kp_id) REFERENCES project_workspaces ON DELETE CASCADE
+                    );
                     CREATE TABLE IF NOT EXISTS mastery_topic_meta (
                         path_id TEXT PRIMARY KEY REFERENCES mastery_paths(path_id) ON DELETE CASCADE,
                         goal TEXT NOT NULL DEFAULT '',

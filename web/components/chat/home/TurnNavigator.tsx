@@ -301,7 +301,7 @@ export function TurnNavigator({
                 onBlur={() => setHoveredKey(null)}
                 onClick={() => onJump(entry.key)}
                 aria-current={isActive ? "true" : undefined}
-                aria-label={`${entry.ordinal}. ${entry.title}`}
+                aria-label={`${entry.ordinal}. ${entry.badge ? entry.badge + " · " : ""}${entry.title}`}
                 className="flex shrink-0 items-center outline-none transition-[height] duration-[240ms] ease-out motion-reduce:transition-none"
                 style={{
                   height: row,
@@ -327,7 +327,7 @@ export function TurnNavigator({
                             : "bg-[var(--muted-foreground)] opacity-25"
                   }`}
                   style={{
-                    width: tickWidth(entry.weight, hot, isActive || isHovered),
+                    width: tickWidth(entry.weight, hot, isActive || isHovered) + (entry.startsSection ? 5 : 0),
                   }}
                 />
               </button>
@@ -356,7 +356,11 @@ export function TurnNavigator({
                 <span className="tabular-nums">
                   {hovered.ordinal}/{entries.length}
                 </span>
-                {hovered.badge ? (
+                {hovered.startsSection !== undefined ? (
+                  <span className="line-clamp-2 text-xs normal-case tracking-normal text-[var(--primary)]">
+                    {hovered.badge}
+                  </span>
+                ) : hovered.badge ? (
                   <span
                     className={`truncate normal-case tracking-normal ${
                       hovered.tone === "peer"

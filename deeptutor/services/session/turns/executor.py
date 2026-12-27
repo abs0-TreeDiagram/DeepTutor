@@ -902,7 +902,12 @@ class TurnExecutor:
             mastery_card_grade: dict[str, Any] | None = None
             mastery_card_rejection: dict[str, Any] | None = None
             mastery_card_skip: dict[str, Any] | None = None
+            turn_points = []
             if workspace_mode == WORKSPACE_MODE_MASTERY:
+                if persist_user_message:
+                    from deeptutor.learning.turn_location import capture_location
+
+                    turn_points = await capture_location(payload, session_id)
                 mastery_card_grade = await self._grade_submitted_card_answer(
                     execution,
                     path_id=_mastery_path_id(payload.get("mastery_path_id")),
@@ -967,6 +972,21 @@ class TurnExecutor:
                         f"[User Question]\n{effective_user_message}"
                     )
 
+            forest_enabled = False
+            if (is_chat_capability or capability_name in {"ask_questions", "deep_solve", "mastery_path"}) and not (
+                payload.get("consult_partner_id") or payload.get("partner_discussion_group_id")
+            ):
+                from deeptutor.modules.catalog import module_enabled
+
+                forest_enabled = module_enabled("memory")
+                if forest_enabled:
+                    from deeptutor.services.memory.forest import tutor_context
+
+                    query = " ".join([*(p["name"] for p in turn_points), raw_user_content])
+                    background = await asyncio.to_thread(tutor_context, query, memory_context)
+                    if background:
+                        memory_context = "\n\n".join(filter(None, (memory_context, background)))
+
             conversation_history = list(history_result.conversation_history)
             conversation_context_text = history_result.context_text
 
@@ -989,7 +1009,7 @@ class TurnExecutor:
                     attachments=persisted_attachment_records,
                     metadata={
                         **_request_snapshot_metadata(
-                            payload=payload,
+                            payload={**payload, "_turn_points": turn_points},
                             content=raw_user_content,
                             capability=capability_name,
                             config=request_config,
@@ -1424,6 +1444,10 @@ class TurnExecutor:
             stream_done_sent = True
             await self._flush_buffered_events(execution)
             if not is_regenerate and turn_status == "completed":
+                if forest_enabled:
+                    from deeptutor.services.memory.forest import schedule_maintenance
+
+                    schedule_maintenance()
                 # Title generation is post-turn metadata. Keep it after DONE
                 # so the composer and duration clock stop as soon as the
                 # assistant answer is saved; the frontend keeps this socket

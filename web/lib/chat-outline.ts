@@ -47,6 +47,7 @@ export interface ChatOutlineEntry {
   tone?: "user" | "peer";
   /** Small label above the hover preview (Group: who asked whom). */
   badge?: string;
+  startsSection?: boolean;
 }
 
 /**
@@ -118,6 +119,10 @@ export function buildChatOutline(
   selectedBranches?: BranchSelections,
 ): ChatOutlineEntry[] {
   const { messages: visible } = buildVisiblePath(messages, selectedBranches);
+  return outlineForVisibleMessages(visible);
+}
+
+export function outlineForVisibleMessages(visible: MessageItem[]): ChatOutlineEntry[] {
   const entries: ChatOutlineEntry[] = [];
 
   for (let index = 0; index < visible.length; index += 1) {

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.learning import tutorial_writer as writer
+from deeptutor.learning.models import ProjectPolicy
 from deeptutor.multi_user.session_handoff import is_loopback_host
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.migration_lock import exclusive_lock
@@ -38,6 +39,7 @@ class TutorialRequest(BaseModel):
     emoji: str = Field(default="🧭", max_length=16)
     sources: list[Material] = Field(min_length=1, max_length=100)
     target: str = Field(min_length=1, max_length=512)
+    project_policy: ProjectPolicy = Field(default_factory=ProjectPolicy)
     feedback: str = Field(default="", max_length=4000)
 
 
@@ -193,6 +195,7 @@ async def _run_stage(folder: Path, state: dict) -> None:
         await _copy_safely(writer.prepare_sources, work, state["sources"])
     context = {
         "goal": state["goal"],
+        "project_policy": state.get("project_policy", {"mode": "none", "instructions": ""}),
         "proposal": state.get("proposal"),
         "instructions": state["instructions"],
         "revision": state.get("feedback", ""),
@@ -266,6 +269,8 @@ def _start(folder: Path, state: dict, stage: str):
 
 
 async def new_tutorial(body: TutorialRequest):
+    if body.project_policy.mode == "custom" and not body.project_policy.instructions.strip():
+        raise HTTPException(422, "请填写自定义项目安排。")
     if not body.goal.strip() or body.target not in {item.kb for item in body.sources}:
         raise HTTPException(422, "请填写目标，并在所选知识库中指定定稿位置。")
     await asyncio.to_thread(_target, body.target)

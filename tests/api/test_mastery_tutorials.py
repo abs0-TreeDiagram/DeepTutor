@@ -59,11 +59,20 @@ async def advance(row, action, feedback=""):
 async def test_workflow_recovers_and_reuses_pdf_without_original_sources(
     course, monkeypatch, tmp_path
 ):
+    policy = {"mode": "custom", "instructions": "安排正交投影的证明，也可补充其他项目。"}
+    course.project_policy = projects.ProjectPolicy(**policy)
+    project = {
+        "chapter": "2",
+        "title": "正交投影",
+        "question": "如何证明投影使距离最小？",
+        "reviewable": True,
+    }
     calls = []
     errors = ["chapter", "revision"]
 
     async def generate(work, instruction, context):
         calls.append(instruction)
+        assert context["project_policy"] == policy
         assert (work / "source-0001.md").read_text() == "Selected text"
         assert not (work / "source-0002.md").exists()
         if instruction == writer.PLAN:
@@ -73,6 +82,7 @@ async def test_workflow_recovers_and_reuses_pdf_without_original_sources(
                     "title": "内积空间",
                     "scope": context["instructions"],
                     "chapters": ["一", "二"],
+                    "projects": [project],
                     "questions": [],
                 },
             )
@@ -82,7 +92,10 @@ async def test_workflow_recovers_and_reuses_pdf_without_original_sources(
                 errors.pop(0)
                 raise ValueError("中断")
             writer.write_file(
-                work / f"chapter-{i:02}.tex", r"\chapter{Title}\minimum{1}q\solution{1}a"
+                work / f"chapter-{i:02}.tex",
+                r"\chapter{Title}"
+                + (r"\studyproject{1}正交投影" if i == 2 else "")
+                + r"\minimum{1}q\solution{1}a",
             )
         elif context.get("revision") and errors:
             errors.pop()
@@ -148,7 +161,9 @@ async def test_workflow_recovers_and_reuses_pdf_without_original_sources(
     assert ready["source"]["metadata"]["kb_name"] == "math"
     assert ready["source"] == await projects._publish(pdf.parent, ready)
     assert len(uploaded) == 2
-    await advance(ready, "use")
+    reused = await advance(ready, "use")
+    assert reused["project_policy"] == policy
+    assert reused["proposal"]["projects"] == [project]
     (tmp_path / "math" / "raw" / uploaded[-1]).write_bytes(b"changed")
     with pytest.raises(HTTPException, match="修改"):
         await advance(ready, "use")
@@ -207,6 +222,37 @@ def test_compulsory_solutions_only_for_minimum(tmp_path):
             writer.check_chapter(tmp_path, 1)
     writer.write_file(file, r"\chapter{A}\minimum{1}x\standard{2}y\extension{3}z\solution{1}a")
     writer.check_chapter(tmp_path, 1)
+    with pytest.raises(ValueError, match="项目"):
+        writer.check_chapter(tmp_path, 1, [{"chapter": "1"}])
+
+
+@pytest.mark.asyncio
+async def test_project_policy_enforced_in_tutorial(course, monkeypatch):
+    course.project_policy = projects.ProjectPolicy(mode="custom", instructions="  ")
+    with pytest.raises(HTTPException, match="自定义项目"):
+        await projects.new_tutorial(course)
+
+    async def generate(work, instruction, context):
+        writer.write_json(
+            work / "proposal.json",
+            {
+                "title": "向量",
+                "scope": "内积",
+                "chapters": ["投影"],
+                "projects": [
+                    {"chapter": "2", "title": "距离", "question": "如何求距离？", "reviewable": False}
+                ],
+            },
+        )
+        return "已核对"
+
+    monkeypatch.setattr(writer, "consult", generate)
+    course.project_policy = projects.ProjectPolicy(mode="none")
+    await projects.new_tutorial(course)
+    assert "不安排项目" in (await complete())["message"]
+    course.project_policy = projects.ProjectPolicy(mode="auto")
+    await projects.new_tutorial(course)
+    assert "章号" in (await complete())["message"]
 
 
 @pytest.mark.asyncio

@@ -182,6 +182,16 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         if not kp_id:
             self._lesson_pixels = None
             return None, []
+        if kp_id in progress.project_mastery:
+            from deeptutor.learning.projects import project_packet
+
+            self._lesson_pixels = None
+            try:
+                packet = project_packet(progress, kp_id)
+                content = lesson_context(packet)
+            except LessonUnavailable as exc:
+                content = str(exc)
+            return {"role": "user", "content": content, "_lesson_packet": True}, []
         # This hook runs before EVERY model request, including administrative
         # replies. It owns current, authorized packet delivery, not paid work.
         # Preparation is requested explicitly by the existing lesson tool;
@@ -293,6 +303,8 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             progress = await asyncio.to_thread(store.load, path_id)
             if progress is not None and progress.modules:
                 kp_id = turn_step(context, progress).knowledge_point_id
+                if kp_id in progress.project_mastery:
+                    return ""
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
                 if kp_id and not selected_scope(topic, progress, kp_id):
                     return await super()._retrieve_kb_seed_block(context, stream)

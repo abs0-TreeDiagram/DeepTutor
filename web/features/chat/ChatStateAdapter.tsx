@@ -180,6 +180,7 @@ export interface SendMessageOptions {
    *  came from a question card, so the backend can commit the answer to the
    *  engine before the tutor's first token instead of pairing a bare "C"
    *  with a question from scrollback. */
+  masteryPoints?: { id: string; name: string }[];
   masteryAnswer?: { question_id: string; text: string } | null;
   /** Which mastery question this message drops. Set when the learner used the
    *  card's skip control, so the engine is clear of it before the tutor's
@@ -372,6 +373,7 @@ export interface MessageRequestSnapshot {
   readingReferences?: ReadingReferencePayload[];
   masteryPathId?: string;
   masterySessionMode?: string;
+  masteryPoints?: { id: string; name: string }[];
   masteryAnswer?: { question_id: string; text: string };
   masterySkip?: { question_id: string };
   timedMediaId?: string;
@@ -2059,6 +2061,13 @@ function hydrateRequestSnapshot(
   if (memoryReferences.length) snapshot.memoryReferences = memoryReferences;
   if (llmSelection) snapshot.llmSelection = llmSelection;
   if (masteryPathId) snapshot.masteryPathId = masteryPathId;
+  if (typeof stored.masterySessionMode === "string")
+    snapshot.masterySessionMode = stored.masterySessionMode;
+  if (Array.isArray(stored.masteryPoints)) {
+    snapshot.masteryPoints = stored.masteryPoints.filter(
+      point => typeof point?.id === "string" && typeof point?.name === "string",
+    );
+  }
   const noteGeneration = asRecord(stored.noteGeneration ?? stored.note_generation);
   if (typeof noteGeneration?.block_id === "string" && noteGeneration.block_id) {
     snapshot.noteGeneration = {
@@ -3418,6 +3427,7 @@ export function ChatStateAdapterProvider({
         ...(effectiveMasterySessionMode
           ? { masterySessionMode: effectiveMasterySessionMode }
           : {}),
+        ...(options?.masteryPoints ? { masteryPoints: options.masteryPoints } : {}),
         ...(options?.masteryAnswer ? { masteryAnswer: options.masteryAnswer } : {}),
         ...(options?.noteGeneration ? { noteGeneration: options.noteGeneration } : {}),
         ...(options?.masterySkip ? { masterySkip: options.masterySkip } : {}),

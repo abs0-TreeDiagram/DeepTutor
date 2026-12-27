@@ -129,6 +129,8 @@ async def _request(config, instruction, payload, sources=None, native_images=Non
             {"role": "system", "content": instruction},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
+        # Project passages carry text and a location, never PDF page references.
+        sources = [source for source in sources or [] if source.get("ref")]
         if sources:
             from deeptutor.learning.lesson_evidence import image_message
             from deeptutor.services.workspace.knowledge import learning_source_access
@@ -362,6 +364,7 @@ async def bind_question(store, progress, question, config=None):
 async def bind_questions(store, progress, questions, config=None, *, verified_ids=()):
     """Bind each leaf independently. Only the caller may publish a complete group."""
     from deeptutor.learning.lesson_evidence import describe_skipped, validate_evidence
+    from deeptutor.learning.projects import project_packet
 
     if not 1 <= len(questions) <= 4:
         raise AssessmentUnavailable("Bind one to four questions at a time.")
@@ -377,7 +380,18 @@ async def bind_questions(store, progress, questions, config=None, *, verified_id
         question_id = question.question_id
         previous = question.source_evidence
         question.source_evidence = {}
-        evidence = json.loads(
+        selected = project_packet(progress, question.knowledge_point_id)
+        if selected and (
+            len(questions) != 1
+            or question.question_type != "choice"
+            or not question.choice_map
+            or question.visual_context
+            or question.completes_question_id
+        ):
+            raise AssessmentUnavailable(
+                "Review a project with one single-choice question based on the selected version."
+            )
+        evidence = selected or json.loads(
             json.dumps(progress.lesson_evidence.get(question.knowledge_point_id, {}))
         )
         skipped_labels: list[str] = []
@@ -394,7 +408,7 @@ async def bind_questions(store, progress, questions, config=None, *, verified_id
             continue
         if prior_correct is None:
             prior_correct = _prior_correct_questions(store, progress.book_id)
-        if progress.current_stage != "review":
+        if not selected and progress.current_stage != "review":
             _refuse_restatement(question, prior_correct)
 
         # Only the server's draft from this turn can authorize reuse. Recheck access,
@@ -582,6 +596,10 @@ def validate_question(store, progress, question):
 
     evidence = question.source_evidence
     binding = evidence.get("assessment_contract", {})
+    if evidence.get("project_version") and (
+        not binding or not binding.get("citations") or question.question_type != "choice"
+    ):
+        raise LessonUnavailable("This project review needs a verified single-choice question.")
     # An issued question keeps its own source snapshot; only its cited pages
     # must still be published unchanged, not the whole index (#2650).
     validate_evidence(

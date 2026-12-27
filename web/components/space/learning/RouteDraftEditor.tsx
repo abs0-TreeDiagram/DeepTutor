@@ -44,7 +44,8 @@ export function RouteDraftEditor({
   /** From the draft the server generated; falls back to the classic cap. */
   moduleLimit?: number;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = !!i18n?.language?.startsWith("zh");
   const newPoint = (moduleId: string) => ({
     id: draftId("waypoint"),
     name: t("New knowledge point"),
@@ -201,10 +202,18 @@ export function RouteDraftEditor({
                     moduleIndex,
                     pointIndex,
                   );
+                  const project = point.project;
+                  const patchPoint = (changes: Partial<typeof point>) =>
+                    updateModule(moduleIndex, {
+                      ...module,
+                      knowledge_points: module.knowledge_points.map((p, i) =>
+                        i === pointIndex ? { ...p, ...changes } : p,
+                      ),
+                    });
                   return (
                     <div
                       key={point.id}
-                      className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2"
+                      className="flex flex-wrap items-center gap-1.5 sm:gap-2"
                     >
                       <span className="h-2 w-2 shrink-0 rounded-full border-2 border-[var(--primary)]/60" />
                       <input
@@ -217,31 +226,31 @@ export function RouteDraftEditor({
                         )}
                         aria-invalid={blankWaypoint}
                         value={point.name}
-                        onChange={(event) => {
-                          const knowledgePoints = [...module.knowledge_points];
-                          knowledgePoints[pointIndex] = {
-                            ...point,
-                            name: event.target.value,
-                          };
-                          updateModule(moduleIndex, {
-                            ...module,
-                            knowledge_points: knowledgePoints,
-                          });
-                        }}
+                        onChange={(event) => patchPoint({ name: event.target.value })}
                         maxLength={200}
                         className="h-8 min-w-[12rem] flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs outline-none hover:border-[var(--border)] focus:border-[var(--ring)] aria-[invalid=true]:border-red-500/50"
                       />
                       <QuestionCount point={point} />
-                      <select
+                      {project ? (
+                        <label className="flex items-center gap-1.5 text-xs">
+                          <span className="mr-1 text-[var(--primary)]">{zh ? "选做项目" : "Project"}</span>
+                          <input
+                            type="checkbox"
+                            checked={project.review}
+                            onChange={(event) => patchPoint({
+                              project: { ...project, review: event.target.checked },
+                            })}
+                          />
+                          {zh ? "需要复习" : "Review"}
+                        </label>
+                      ) : <select
                         aria-label={t("Type for “{{name}}”", {
                           name: point.name || pointIndex + 1,
                         })}
                         value={point.type}
                         onChange={(event) => {
-                          const knowledgePoints = [...module.knowledge_points];
                           const type = event.target.value;
-                          knowledgePoints[pointIndex] = {
-                            ...point,
+                          patchPoint({
                             type,
                             assessment_capacity:
                               type === "concept" || type === "design"
@@ -249,10 +258,6 @@ export function RouteDraftEditor({
                                 : point.type === "concept" || point.type === "design"
                                   ? DEFAULT_CAPACITY
                                   : point.assessment_capacity,
-                          };
-                          updateModule(moduleIndex, {
-                            ...module,
-                            knowledge_points: knowledgePoints,
                           });
                         }}
                         className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-[11px] text-[var(--muted-foreground)] outline-none"
@@ -261,7 +266,7 @@ export function RouteDraftEditor({
                         <option value="memory">{t("Memory")}</option>
                         <option value="procedure">{t("Procedure")}</option>
                         <option value="design">{t("Design")}</option>
-                      </select>
+                      </select>}
                       <OrderButtons
                         index={pointIndex}
                         count={module.knowledge_points.length}
@@ -300,6 +305,19 @@ export function RouteDraftEditor({
                       >
                         <X className="h-3 w-3" />
                       </button>
+                      {project && (
+                        <textarea
+                          aria-label={zh ? "研究问题" : "Research question"}
+                          placeholder={zh ? "研究问题（可选）" : "Research question (optional)"}
+                          value={project.question ?? ""}
+                          rows={2}
+                          maxLength={2000}
+                          className="ml-4 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-xs leading-5"
+                          onChange={(event) => patchPoint({
+                            project: { ...project, question: event.target.value },
+                          })}
+                        />
+                      )}
                       {blankWaypoint && (
                         <p className="w-full pl-4 text-[11px] text-red-600">
                           {t("Knowledge point name cannot be blank.")}
@@ -328,6 +346,28 @@ export function RouteDraftEditor({
                 >
                   <Plus className="h-3 w-3" />
                   {t("Add knowledge point")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateModule(moduleIndex, {
+                      ...module,
+                      knowledge_points: [
+                        ...module.knowledge_points,
+                        {
+                          ...newPoint(module.id),
+                          type: "procedure",
+                          name: zh ? "新项目" : "New project",
+                          assessment_capacity: null,
+                          project: { question: "", review: false },
+                        },
+                      ],
+                    })
+                  }
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-[var(--primary)] hover:bg-[var(--primary)]/[0.06]"
+                >
+                  <Plus className="h-3 w-3" />
+                  {zh ? "添加选做项目" : "Add optional project"}
                 </button>
               </div>
             </div>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Loader2, MessagesSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { apiFetch, apiUrl } from "@/lib/api";
@@ -12,6 +13,9 @@ import {
   SettingsPageHeader,
 } from "@/components/settings/shared";
 import { useSettings } from "@/features/settings/store/SettingsStore";
+import { useForestText } from "@/features/forest/useForest";
+
+const BackgroundManager = dynamic(() => import("@/features/forest/BackgroundManager"));
 
 interface MemorySettingsDTO {
   update: { l2_budget: number; l3_budget: number };
@@ -36,6 +40,8 @@ interface MemorySettingsDTO {
 
 export default function MemorySettingsPage() {
   const { t } = useTranslation();
+  const l = useForestText();
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
   const { registerExtension, pendingExtensionPayload, draftRevision } =
     useSettings();
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +136,20 @@ export default function MemorySettingsPage() {
           "Tune the chunk-based consolidator: how many LLM rounds per Update / Audit / Dedup, how aggressively to chunk, and how strictly to validate references.",
         )}
       />
+      <SettingSection
+        title={l("背景了解", "Background interview")}
+        description={l("通过独立对话维护知识背景、个人信息和学习习惯，管理导师可参考的资料。", "Maintain knowledge, personal details and study habits in a separate conversation and control what tutors can use.")}
+      >
+        <SettingRow
+          title={l("管理对话与学习记录整理", "Manage your background and learning history")}
+          control={
+            <button type="button" className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[13px] hover:bg-[var(--muted)]" onClick={() => setBackgroundOpen(true)}>
+              <MessagesSquare size={15} />{l("打开背景了解", "Open interview")}
+            </button>
+          }
+        />
+      </SettingSection>
+      {backgroundOpen && <BackgroundManager onClose={() => setBackgroundOpen(false)} />}
       <SettingSection
         title={t("Update mode")}
         description={t(

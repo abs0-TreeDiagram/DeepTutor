@@ -21,6 +21,9 @@ export function bookRoute(bookId?: string | null, pageId?: string | null, worksp
 export function masteryTopicRoute(pathId: string, workspaceId = activeWorkspaceId()): string {
   return inWorkspace(`${MASTERY_HOME}/${segment(pathId)}`, workspaceId)
 }
+export function masteryProjectRoute(pathId: string, kpId: string, workspaceId = activeWorkspaceId()): string {
+  return inWorkspace(`${masteryTopicRoute(pathId, "")}/projects/${segment(kpId)}`, workspaceId)
+}
 export function masterySessionsRoute(pathId: string, query?: URLSearchParams, workspaceId = activeWorkspaceId()): string {
   const suffix = query?.toString()
   return inWorkspace(`${masteryTopicRoute(pathId, "")}/sessions${suffix ? `?${suffix}` : ''}`, workspaceId)

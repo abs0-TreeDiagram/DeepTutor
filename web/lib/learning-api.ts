@@ -2,6 +2,23 @@ import type { LearningOrigin } from "@/lib/learning-library";
 import type { MasteryMode } from "@/lib/mastery-mode";
 import { apiUrl, apiFetch } from "./api";
 
+export interface ProjectPolicy {
+  mode: "auto" | "none" | "custom";
+  instructions: string;
+}
+
+export interface ProjectSpec {
+  review: boolean;
+  question?: string;
+}
+
+export interface TutorialProjectSpec {
+  chapter: string;
+  title: string;
+  question: string;
+  reviewable: boolean;
+}
+
 export interface ModuleInit {
   id: string;
   name: string;
@@ -11,6 +28,7 @@ export interface ModuleInit {
   knowledge_points: {
     id: string;
     client_ref?: string;
+    project?: ProjectSpec | null;
     name: string;
     type: string;
     assessment_capacity?: number | null;
@@ -23,6 +41,7 @@ export interface ModuleInit {
 }
 
 export interface LearningKnowledgePoint {
+  project?: ProjectSpec | null;
   id: string;
   name: string;
   type: string;
@@ -72,6 +91,9 @@ export async function initModules(bookId: string, modules: ModuleInit[]) {
 export type ObjectiveStatus = "new" | "learning" | "mastered";
 
 export interface MapKnowledgePoint {
+  project?: ProjectSpec | null;
+  project_version?: string;
+  project_review_paused?: boolean;
   id: string;
   name: string;
   type: string;
@@ -138,6 +160,7 @@ export interface MasteryMapResult {
 // ── Visual learning board ─────────────────────────────────────────────────
 
 export interface BoardCard {
+  project?: ProjectSpec | null;
   id: string;
   name: string;
   type: string;
@@ -296,7 +319,10 @@ export interface ObjectiveReport {
   assessment_capacity?: number | null;
   module_name: string;
   status: ObjectiveStatus;
-  gate: "quantitative" | "qualitative";
+  gate: "quantitative" | "qualitative" | "project";
+  project?: ProjectSpec | null;
+  project_version?: string;
+  project_review_paused?: boolean;
   mastered: boolean;
   assessed_mastered: boolean;
   has_learner_override?: boolean;
@@ -520,6 +546,9 @@ export interface ReviewStrategyInput {
 }
 
 export interface MasteryTopic extends LearningOrigin {
+  retired_project_ids?: string[];
+  project_policy?: ProjectPolicy | null;
+  tutorial_projects?: TutorialProjectSpec[];
   path_id: string;
   name: string;
   metadata: TopicMetadata;
@@ -575,6 +604,8 @@ export interface GenerateTopicInput {
 }
 
 export interface CreateTopicInput extends Omit<GenerateTopicInput, "name"> {
+  project_policy?: ProjectPolicy;
+  tutorial_projects?: TutorialProjectSpec[];
   /**
    * Optional: a goal the learner did not name is named after its own goal
    * text, server-side, and stays renameable afterwards.

@@ -135,6 +135,10 @@ def _error_kp_ids(progress: LearningProgress) -> set[str]:
         rec.knowledge_point_id
         for rec in progress.error_records
         if rec.status in ("active", "retrying")
+        and (
+            rec.knowledge_point_id not in progress.project_mastery
+            or rec.created_at >= progress.project_mastery[rec.knowledge_point_id].confirmed_at
+        )
     }
 
 
@@ -490,6 +494,9 @@ class SpacedRepetitionScheduler:
         for event in progress.learning_evidence:
             # The newest applied event is the last durable append, even if a
             # cross-surface assessment carried an earlier source timestamp.
+            selected = progress.project_mastery.get(event.knowledge_point_id)
+            if selected and event.timestamp < selected.confirmed_at:
+                continue
             latest_evidence[event.knowledge_point_id] = event
         tasks: list[ReviewTask] = []
         for kp_id, state in progress.repetition_states.items():
@@ -591,6 +598,12 @@ class SpacedRepetitionScheduler:
             kp_evidence = with_confirmed_reviews(progress, kp_id, evidence_by_kp.get(kp_id, []))
             claim = progress.learner_mastery_overrides.get(kp_id)
             initial = claim.prior_state if claim else None
+            if selected := progress.project_mastery.get(kp_id):
+                kp_evidence = [e for e in kp_evidence if e.timestamp >= selected.confirmed_at]
+                initial = self.get_initial_state(
+                    knowledge_type, now=selected.confirmed_at, desired_retention=desired
+                )
+                progress.repetition_states[kp_id] = initial
             if initial is not None or not kp_evidence:
                 # Legacy imports can have review history without durable evidence.
                 # A settings edit must not turn those reviews into a fresh item.

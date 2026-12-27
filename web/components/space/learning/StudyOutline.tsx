@@ -18,6 +18,8 @@ import Tooltip from "@/shared/ui/Tooltip";
 
 import type { MapKnowledgePoint, MasteryTopic } from "@/lib/learning-api";
 import { ModuleEstimate, QuestionCount } from "./AssessmentCapacity";
+import type { LLMSelection } from "@/features/chat/model/protocol";
+import { ProjectLink } from "./ProjectLink";
 
 /** 6px dot on the rail: filled = mastered, ring = current, hollow = ahead. */
 function PointMark({
@@ -57,12 +59,14 @@ function PointMark({
 
 export function StudyOutline({
   topic,
+  selection,
   currentPointId,
   justMasteredId,
   collapsed,
   onToggleCollapsed,
 }: {
   topic: MasteryTopic;
+  selection?: LLMSelection | null;
   /** The waypoint the tutor is on — highlighted, never a link. */
   currentPointId: string;
   /** Knowledge point that just cleared its gate, for the arrival animation. */
@@ -138,6 +142,9 @@ export function StudyOutline({
                 behind the dots, rather than a border on every row. */}
             <ul className="relative mt-1.5 before:absolute before:bottom-[14px] before:left-[21px] before:top-[14px] before:w-px before:bg-[var(--border)]">
               {module.knowledge_points.map((point) => {
+                if (point.project) {
+                  return <ProjectLink key={point.id} pathId={topic.path_id} point={point} selection={selection} compact />;
+                }
                 const current = point.id === currentPointId;
                 const justMastered = point.id === justMasteredId;
                 return (
