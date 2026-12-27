@@ -343,6 +343,12 @@ class SQLiteSessionStore:
                 CREATE INDEX IF NOT EXISTS idx_turns_session_status
                     ON turns(session_id, status, updated_at DESC);
 
+                -- An ask_user pause has a turn id but no assistant message yet.
+                CREATE TABLE IF NOT EXISTS pending_turn_read_ranges (
+                    turn_id TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+                    patch_json TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS turn_submissions (
                     client_submission_id TEXT PRIMARY KEY,
                     workspace_id TEXT NOT NULL DEFAULT '',
@@ -1788,6 +1794,8 @@ class SQLiteSessionStore:
                 self._append_turn_events_sync(
                     turn_id, worker_loss_events("", error, retryable), fencing_token, conn
                 )
+            if status in TERMINAL_TURN_STATUSES and status != "completed":
+                conn.execute("DELETE FROM pending_turn_read_ranges WHERE turn_id = ?", (turn_id,))
         return cur.rowcount > 0
 
     async def transition_turn(
@@ -1990,6 +1998,22 @@ class SQLiteSessionStore:
                 """,
                 (int(assistant_message_id), time.time(), turn_id, int(assistant_message_id)),
             )
+            if cur.rowcount:
+                # Link the marks in this transaction so a reload sees either
+                # the pending key or the final message, never a gap between them.
+                pending = conn.execute(
+                    "SELECT patch_json FROM pending_turn_read_ranges WHERE turn_id = ?", (turn_id,)
+                ).fetchone()
+                if pending:
+                    conn.execute(
+                        """
+                        UPDATE messages
+                        SET metadata_json = json_patch(COALESCE(NULLIF(metadata_json, ''), '{}'), ?)
+                        WHERE id = ? AND role = 'assistant'
+                        """,
+                        (pending["patch_json"], assistant_message_id),
+                    )
+                    conn.execute("DELETE FROM pending_turn_read_ranges WHERE turn_id = ?", (turn_id,))
             conn.commit()
         return cur.rowcount > 0
 
@@ -3019,8 +3043,13 @@ class SQLiteSessionStore:
                     SELECT id, json_extract(metadata_json, '$.read_ranges') AS ranges
                     FROM messages WHERE session_id = ? AND role = 'assistant'
                       AND instr(metadata_json, '"read_ranges"') > 0 AND json_valid(metadata_json)
+                    UNION ALL
+                    SELECT 'turn:' || t.id, json_extract(p.patch_json, '$.read_ranges')
+                    FROM turns t JOIN pending_turn_read_ranges p ON p.turn_id = t.id
+                    WHERE t.session_id = ? AND t.assistant_message_id IS NULL
+                      AND t.status IN ('running', 'waiting_input')
                     """,
-                    (session_id,),
+                    (session_id, session_id),
                 )
                 # Older exports may be imported after the initial upgrade.
                 return {
@@ -3031,14 +3060,69 @@ class SQLiteSessionStore:
 
         return await self._run(read)
 
+    async def get_pending_read_ranges(
+        self, session_id: str, turn_id: str
+    ) -> list[dict[str, Any]]:
+        """Fetch just this in-progress reply when its ask_user card is answered."""
+
+        def read():
+            with self._connect() as conn:
+                row = conn.execute(
+                    """
+                    SELECT p.patch_json FROM pending_turn_read_ranges p
+                    JOIN turns t ON t.id = p.turn_id JOIN sessions s ON s.id = t.session_id
+                    WHERE t.id = ? AND t.session_id = ? AND s.deleted_at IS NULL
+                    """,
+                    (turn_id, session_id),
+                ).fetchone()
+                return current_read_ranges(_json_loads(row[0], {}).get("read_ranges")) if row else []
+
+        return await self._run(read)
+
     async def set_read_ranges(
         self, session_id: str, message_id: str, ranges: list[dict[str, Any]]
     ) -> bool:
-        if not re.fullmatch(r"[1-9][0-9]{0,18}", message_id):
+        turn_id = message_id.removeprefix("turn:") if message_id.startswith("turn:") else None
+        if not turn_id and not re.fullmatch(r"[1-9][0-9]{0,18}", message_id):
             return False
 
         def write():
             with self._connect() as conn:
+                target = message_id
+                patch = _json_dumps({"read_ranges": ranges or None})
+                if turn_id:
+                    # A save can race with the card reply. Resolve the key
+                    # under the same write lock used to link the final answer.
+                    conn.execute("BEGIN IMMEDIATE")
+                    turn = conn.execute(
+                        """
+                        SELECT t.status, t.assistant_message_id FROM turns t
+                        JOIN sessions s ON s.id = t.session_id
+                        WHERE t.id = ? AND t.session_id = ? AND s.deleted_at IS NULL
+                          AND t.capability = 'mastery_path'
+                        """,
+                        (turn_id, session_id),
+                    ).fetchone()
+                    if not turn:
+                        return False
+                    if turn["assistant_message_id"] is None:
+                        if turn["status"] not in ("running", "waiting_input"):
+                            return False
+                        if ranges:
+                            conn.execute(
+                                """
+                                INSERT INTO pending_turn_read_ranges (turn_id, patch_json)
+                                VALUES (?, ?) ON CONFLICT(turn_id)
+                                DO UPDATE SET patch_json = excluded.patch_json
+                                """,
+                                (turn_id, patch),
+                            )
+                        else:
+                            conn.execute(
+                                "DELETE FROM pending_turn_read_ranges WHERE turn_id = ?", (turn_id,)
+                            )
+                        return True
+                    target = turn["assistant_message_id"]
                 # One atomic patch. JSON null removes the key, and deleting or
                 # replacing the message also drops its marks without a cleanup job.
                 result = conn.execute(
@@ -3048,12 +3132,7 @@ class SQLiteSessionStore:
                     WHERE session_id = ? AND id = ? AND role = 'assistant'
                       AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND deleted_at IS NULL)
                     """,
-                    (
-                        _json_dumps({"read_ranges": ranges or None}),
-                        session_id,
-                        message_id,
-                        session_id,
-                    ),
+                    (patch, session_id, target, session_id),
                 )
                 conn.commit()
                 return result.rowcount > 0

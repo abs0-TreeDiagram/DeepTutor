@@ -119,6 +119,13 @@ async def get_learning_index():
 
         return (await list_topics())["topics"]
 
+    async def english():
+        from asyncio import to_thread
+
+        from deeptutor.learning.english_store import navigation_rows
+
+        return await to_thread(navigation_rows)
+
     async def reading():
         from deeptutor.api.routers.reading import list_workspaces
 
@@ -163,6 +170,15 @@ async def get_learning_index():
         except Exception:
             logger.warning("Workspace learning index unavailable: %s", kind, exc_info=True)
             failed.append(kind)
+        if kind == "mastery":
+            # Both paths use the same module and learning permission. Keep the
+            # language courses separate from knowledge points and review counts.
+            try:
+                active_courses = await _workspace_rows(english)
+                if active_courses:
+                    result["english"] = active_courses
+            except Exception:
+                logger.warning("English course index unavailable", exc_info=True)
     return {"sources": result, "failed": failed}
 
 

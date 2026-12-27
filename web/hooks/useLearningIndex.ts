@@ -45,19 +45,15 @@ export function useLearningIndex(enabled = true) {
         )
         if (alive) {
           // Keep readable collections during a transient partial outage.
-          setSources(
-            previous =>
-              Object.fromEntries(
-                Object.keys(EMPTY).map(key => {
-                  const kind = key as LearningKind
-                  const rows = payload.sources[kind] ?? []
-                  return [
-                    kind,
-                    payload.failed.includes(kind) && !rows.length ? previous[kind] : rows,
-                  ]
-                })
-              ) as unknown as LearningSources
-          )
+          setSources(previous => ({
+            ...EMPTY,
+            ...payload.sources,
+            ...Object.fromEntries(
+              payload.failed
+                .filter(kind => !payload.sources[kind]?.length)
+                .map(kind => [kind, previous[kind] ?? []])
+            ),
+          }))
           setFailed(payload.failed)
         }
       } catch {

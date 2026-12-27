@@ -8,12 +8,15 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  Languages,
+  Route,
   Loader2,
   Sparkles,
   X,
 } from 'lucide-react'
 
 import ModelSelector from '@/components/chat/home/ModelSelector'
+import { createEnglish, type Course } from '@/lib/english'
 import type { LLMSelection } from '@/features/chat/model/protocol'
 import { useLLMOptions } from '@/hooks/useLLMOptions'
 import { useModalDialog } from '@/hooks/useModalDialog'
@@ -53,10 +56,12 @@ import type { TutorialProject } from '@/lib/mastery-tutorials'
 export function CreateTopicWizard({
   onClose,
   onCreated,
+  onEnglishCreated,
   returnFocusRef,
 }: {
   onClose: () => void
   onCreated: (topic: MasteryTopic, selection: LLMSelection | null) => void
+  onEnglishCreated: (course: Course) => void
   returnFocusRef: RefObject<HTMLElement | null>
 }) {
   const { t, i18n } = useTranslation()
@@ -64,6 +69,14 @@ export function CreateTopicWizard({
   const [workshop, setWorkshop] = useState<'new' | 'history' | null>(null)
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t])
   const [step, setStep] = useState(1)
+  const [english, setEnglish] = useState(false)
+  const [name, setName] = useState(tr('六级与大英赛', 'CET-6 and NECCS'))
+  const [interests, setInterests] = useState(
+    tr(
+      '侧重写作与翻译。喜欢数学、科学与中国文化，想积累适合向海外读者介绍中国的英语表达。',
+      'Writing and translation, especially about mathematics, science and Chinese culture.'
+    )
+  )
   const [goal, setGoal] = useState('')
   const [policy, setPolicy] = useState<ProjectPolicy>({ mode: 'auto', instructions: '' })
   const [emoji, setEmoji] = useState('🧭')
@@ -89,6 +102,16 @@ export function CreateTopicWizard({
     setBusy(true)
     setError(null)
     try {
+      if (english) {
+        onEnglishCreated(
+          await createEnglish({
+            title: name.trim(),
+            interests: interests.trim(),
+            llm_selection: llm,
+          })
+        )
+        return
+      }
       const chosen = candidates.filter(candidate => selected.has(candidate.key))
       if (tutorial && (!tutorial.source || tutorial.status !== 'ready')) return
       const hydrated = tutorial?.source
@@ -147,9 +170,11 @@ export function CreateTopicWizard({
             >
               {workshop
                 ? tr('Codex 完全教程', 'Codex tutorials')
-                : step === 1
-                  ? t('What do you want to master?')
-                  : t('Choose materials')}
+                : english
+                  ? tr('在阅读与写作中积累英语', 'Learn English through reading and writing')
+                  : step === 1
+                    ? t('What do you want to master?')
+                    : t('Choose materials')}
             </h2>
           </div>
           <button
@@ -163,7 +188,41 @@ export function CreateTopicWizard({
           </button>
         </header>
 
-        {!workshop && (
+        {!workshop && step === 1 && (
+          <div
+            className="mx-5 mt-4 flex gap-1 rounded-xl bg-[var(--muted)] p-1 sm:mx-7"
+            role="group"
+            aria-label={tr('学习方式', 'Learning mode')}
+          >
+            {(
+              [
+                [false, Route, tr('知识学习', 'Knowledge path')],
+                [true, Languages, tr('英语学习', 'English learning')],
+              ] as const
+            ).map(([value, Icon, label]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={english === value}
+                disabled={busy}
+                onClick={() => {
+                  setEnglish(value)
+                  setError(null)
+                }}
+                className={
+                  'flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2 text-sm transition ' +
+                  (english === value
+                    ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-sm'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]')
+                }
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!workshop && step === 2 && (
           <div className="border-b border-[var(--border)] px-5 py-3 sm:px-7">
             <ol className="grid grid-cols-2 gap-2" aria-label={t('Creation steps')}>
               {[t('Goal'), t('Materials')].map((label, index) => {
@@ -211,7 +270,36 @@ export function CreateTopicWizard({
               onUse={project => void create(project)}
             />
           )}
-          {!workshop && step === 1 && (
+          {english && (
+            <fieldset className="grid gap-4 text-sm" disabled={busy}>
+              <p className="leading-6 text-[var(--muted-foreground)]">
+                {tr(
+                  '从感兴趣的文章开始，随读随问。几天后，查过的表达会有机会在新语境中再出现。写作和翻译随时可以开始。',
+                  'Read about your interests and ask about expressions as you go. Encounter them in new contexts a few days later, and write or translate whenever you like.'
+                )}
+              </p>
+              <label className="font-medium">
+                {tr('课程名称', 'Course name')}
+                <input
+                  value={name}
+                  maxLength={100}
+                  onChange={e => setName(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 font-normal"
+                />
+              </label>
+              <label className="font-medium">
+                {tr('感兴趣的话题和备考方向', 'Interests and exam goals')}
+                <textarea
+                  value={interests}
+                  maxLength={1200}
+                  rows={3}
+                  onChange={e => setInterests(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 font-normal leading-6"
+                />
+              </label>
+            </fieldset>
+          )}
+          {!english && !workshop && step === 1 && (
             <>
               <GoalStep goal={goal} emoji={emoji} onGoal={setGoal} onEmoji={setEmoji} />
               <ProjectPolicyField policy={policy} onChange={setPolicy} tr={tr} />
@@ -268,7 +356,7 @@ export function CreateTopicWizard({
             <ArrowLeft className="h-4 w-4" />
             {t('Back')}
           </button>
-          {!workshop && (
+          {!english && !workshop && (
             <button
               type="button"
               disabled={busy || (step === 2 && selected.size === 0)}
@@ -284,7 +372,17 @@ export function CreateTopicWizard({
                 : tr('由 Codex 编写完全教程', 'Write a tutorial with Codex')}
             </button>
           )}
-          {workshop ? null : step === 1 ? (
+          {workshop ? null : english ? (
+            <button
+              type="button"
+              onClick={() => void create()}
+              disabled={busy || !name.trim()}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <BookOpen size={16} />}
+              {busy ? t('Creating…') : tr('开始英语学习', 'Start learning English')}
+            </button>
+          ) : step === 1 ? (
             <button
               type="button"
               onClick={() => setStep(2)}

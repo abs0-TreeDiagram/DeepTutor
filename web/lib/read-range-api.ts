@@ -23,13 +23,14 @@ export function pendingReadSave(session?: string | null) {
   return session && pending.size ? pending.get(readKey(session)) : undefined
 }
 
-export async function getReadRanges(session: string, signal: AbortSignal): Promise<ReadRanges> {
+export async function getReadRanges(session: string, signal: AbortSignal) {
   const url = scopedUrl('/api/sessions/' + encodeURIComponent(session) + '/read-ranges')
   const save = pendingReadSave(session)
   if (save) await save
   const res = await apiFetch(url, { cache: 'no-store', signal })
   if (!res.ok) throw new Error('Could not fetch reading marks')
-  return (await res.json()).messages ?? {}
+  const data: { messages?: ReadRanges; supports_turn_ranges?: boolean } = await res.json()
+  return { messages: data.messages ?? {}, supportsTurnRanges: data.supports_turn_ranges === true }
 }
 
 export function putReadRanges(session: string, id: string, ranges: ReadRange[]) {

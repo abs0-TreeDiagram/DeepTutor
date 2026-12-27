@@ -81,6 +81,8 @@ class TurnRuntimeContext:
     # retrieval to UnifiedContext.knowledge_bases and, where listed here, to
     # exact paths relative to the corresponding KB's document root.
     kb_document_scope: dict[str, tuple[str, ...]] | None = None
+    # The current answer has no message id while ask_user is waiting.
+    pending_reading_context: Callable[[], Awaitable[str]] | None = None
 
 
 @dataclass

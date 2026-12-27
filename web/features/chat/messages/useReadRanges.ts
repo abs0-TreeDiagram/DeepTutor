@@ -11,6 +11,7 @@ import {
 
 type State = {
   key: string
+  supportsTurnRanges: boolean
   saved: ReadRanges
   shown: ReadRanges
 }
@@ -27,9 +28,9 @@ export function useReadRanges(session?: string | null) {
     if (!session) return
     const controller = new AbortController()
     getReadRanges(session, controller.signal).then(
-      messages => {
+      ({ messages, supportsTurnRanges }) => {
         if (!controller.signal.aborted) {
-          set({ key, saved: messages, shown: messages })
+          set({ key, supportsTurnRanges, saved: messages, shown: messages })
           setFailed('')
         }
       },
@@ -69,6 +70,7 @@ export function useReadRanges(session?: string | null) {
 
   return {
     key,
+    supportsTurnRanges: state?.key === key && state.supportsTurnRanges,
     marks: state?.key === key ? state.shown : null,
     commit,
     retry: failed === key && key ? () => reload(n => n + 1) : undefined,

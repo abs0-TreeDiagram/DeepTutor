@@ -10,7 +10,7 @@ import {
 } from '@/components/learning/LearningShell'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Archive, ArrowRight, Compass, Plus, Sparkles } from 'lucide-react'
 
@@ -25,6 +25,8 @@ import { setPendingPrompt } from '@/lib/pending-prompt'
 import { libraryItemKey } from '@/lib/learning-library'
 import { topicDisplayName } from './format'
 import { TopicMapCard } from './TopicMapCard'
+import { EnglishCourseCard } from './EnglishCourseCard'
+import { listEnglish, type Course } from '@/lib/english'
 
 export function TopicAtlas({
   topics,
@@ -41,6 +43,31 @@ export function TopicAtlas({
 }) {
   const { t } = useTranslation()
   const [status, setStatus] = useState<'active' | 'archived'>('active')
+  const [courses, setCourses] = useState<Course[]>([])
+  const [coursesError, setCoursesError] = useState('')
+  const request = useRef(0)
+  const refreshEnglish = useCallback(() => {
+    const id = ++request.current
+    return listEnglish().then(
+      result => {
+        if (id === request.current) {
+          setCourses(result)
+          setCoursesError('')
+        }
+      },
+      reason => {
+        if (id === request.current) {
+          setCoursesError(reason instanceof Error ? reason.message : '英语课程列表加载失败。')
+        }
+      }
+    )
+  }, [])
+  useEffect(() => {
+    void refreshEnglish()
+    return () => { request.current++ }
+  }, [refreshEnglish])
+  const visibleCourses = courses.filter(course => course.archived === (status === 'archived'))
+  const archivedCourses = courses.filter(course => course.archived).length
   const activeTopics = topics.filter(topic => topic.metadata.status !== 'archived')
   const archivedTopics = topics.filter(topic => topic.metadata.status === 'archived')
   const visibleTopics = status === 'active' ? activeTopics : archivedTopics
@@ -61,8 +88,8 @@ export function TopicAtlas({
       tabs={
         <div className="inline-flex gap-1 rounded-lg bg-[var(--muted)] p-1">
           {([
-            ['active', t('mastery.archive.active'), activeTopics.length],
-            ['archived', t('mastery.archive.archived'), archivedTopics.length],
+            ['active', t('mastery.archive.active'), activeTopics.length + courses.length - archivedCourses],
+            ['archived', t('mastery.archive.archived'), archivedTopics.length + archivedCourses],
           ] as const).map(([value, label, count]) => (
             <button
               key={value}
@@ -139,20 +166,22 @@ export function TopicAtlas({
       )}
 
       {error && <LearningErrorState message={error} onRetry={onRetry} />}
+      {coursesError && <LearningErrorState message={coursesError} onRetry={refreshEnglish} />}
       {loading ? (
         <LearningSkeleton count={6} />
-      ) : visibleTopics.length > 0 ? (
+      ) : visibleTopics.length + visibleCourses.length > 0 ? (
         <section
           aria-label={status === 'active' ? t('Active learning topics') : t('mastery.archive.archived')}
           className={pageGridClass(3)}
         >
+          {visibleCourses.map(course => <EnglishCourseCard key={course.id} course={course} refresh={refreshEnglish}/>)}
           {visibleTopics.map(topic => (
             <TopicMapCard key={libraryItemKey(topic, topic.path_id)} topic={topic} />
           ))}
         </section>
       ) : error ? null : status === 'archived' ? (
         <LearningEmptyState icon={<Archive size={28} />} title={t('mastery.archive.empty')} />
-      ) : archivedTopics.length > 0 ? (
+      ) : archivedTopics.length + archivedCourses > 0 ? (
         <LearningEmptyState icon={<Compass size={28} />} title={t('mastery.archive.noneActive')} />
       ) : (
         <LearningEmptyState

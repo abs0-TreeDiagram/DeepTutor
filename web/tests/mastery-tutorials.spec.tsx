@@ -62,8 +62,41 @@ const file = {
 }
 const setup = () =>
   render(
-    <CreateTopicWizard onClose={vi.fn()} returnFocusRef={{ current: null }} onCreated={vi.fn()} />
+    <CreateTopicWizard
+      onClose={vi.fn()}
+      returnFocusRef={{ current: null }}
+      onCreated={vi.fn()}
+      onEnglishCreated={vi.fn()}
+    />
   )
+it('opens an English course without a knowledge outline and preserves work when switching modes', async () => {
+  const created = vi.fn()
+  render(
+    <CreateTopicWizard
+      onClose={vi.fn()}
+      returnFocusRef={{ current: null }}
+      onCreated={vi.fn()}
+      onEnglishCreated={created}
+    />
+  )
+  await click('Set goal')
+  await click('English learning')
+  expect(screen.queryByText('Tutorial projects')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Course name'), { target: { value: 'Practice' } })
+  await click('Knowledge path')
+  expect(screen.getByText('Choose sources').closest('button')?.disabled).toBe(false)
+  await click('English learning')
+  api.mockResolvedValueOnce(Response.json({ id: 'course1' }))
+  await click('Start learning English')
+  expect(created).toHaveBeenCalledWith({ id: 'course1' })
+  expect(api.mock.calls.at(-1)?.[0]).toBe('/api/mastery-paths/english')
+  expect(JSON.parse(api.mock.calls.at(-1)?.[1].body)).toMatchObject({
+    title: 'Practice',
+    llm_selection: null,
+  })
+  expect(createTopic).not.toHaveBeenCalled()
+})
+
 async function click(name: string) {
   const button = await screen.findByRole('button', { name })
   await act(async () => {

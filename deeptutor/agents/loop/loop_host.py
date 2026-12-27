@@ -490,6 +490,21 @@ class AgentLoopHost:
         )
         if not resumed:
             self.outcome = values.LoopOutcome(final_text="", completed=False)
+        elif self.context.runtime.pending_reading_context and self.dispatch.pause_tool_call_id:
+            # The card reply continues the existing loop without rebuilding
+            # history. Attach only the latest marks for this answer to the
+            # model request, separate from the learner's text and replay.
+            reading = await self.context.runtime.pending_reading_context()
+            transient = self.loop._transient_model_messages
+            transient[:] = [item for item in transient if not item.get("_pending_reading")]
+            if reading:
+                transient.append(
+                    {
+                        "_after_tool_call_id": self.dispatch.pause_tool_call_id,
+                        "_pending_reading": True,
+                        "content": reading,
+                    }
+                )
         return resumed
 
     async def after_tools(self) -> dict[str, bool]:

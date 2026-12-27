@@ -115,7 +115,7 @@ def assistant_message(
 def with_transient_model_messages(
     messages: list[dict[str, Any]], transient: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Place model-only images after their tool result without mutating history."""
+    """Place model-only context after its tool result without mutating history."""
     if not transient:
         return messages
     anchored: dict[str, list[dict[str, Any]]] = {}

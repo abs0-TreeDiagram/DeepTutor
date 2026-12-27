@@ -3782,6 +3782,16 @@ export function ChatStateAdapterProvider({
       if (!session || !turnId || (!session.isStreaming && !pendingAskUser)) {
         return false;
       }
+      // A paused Mastery turn reads the latest marks when this reply arrives.
+      const pendingReading = pendingReadSave(session.sessionId);
+      if (pendingReading) {
+        const generation = runtimeGeneration.current;
+        await pendingReading;
+        if (
+          generation !== runtimeGeneration.current ||
+          stateRef.current.sessions[key]?.activeTurnId !== turnId
+        ) return false;
+      }
       const message: import("@/features/chat/model/protocol").SubmitUserReplyMessage =
         {
           type: "submit_user_reply",

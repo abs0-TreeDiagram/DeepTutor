@@ -50,7 +50,10 @@ async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test/api/sessions/"
     ) as api:
-        assert (await api.get("/one/read-ranges")).json() == {"messages": {}}
+        assert (await api.get("/one/read-ranges")).json() == {
+            "messages": {},
+            "supports_turn_ranges": True,
+        }
         assert (await api.get("/missing/read-ranges")).status_code == 404
         for target in [f"/one/messages/{user}/read-ranges", f"/other/messages/{reply}/read-ranges"]:
             assert (await api.put(target, json={"ranges": ranges})).status_code == 404
@@ -67,15 +70,77 @@ async def test_api_stores_only_assistant_ranges_without_altering_other_metadata(
             assert (await api.put(url, json={"ranges": invalid})).status_code == 422
         assert (await api.put(url, json={"ranges": ranges})).json() == {"ranges": ranges}
         store = SQLiteSessionStore(path)
-        assert (await api.get("/one/read-ranges")).json() == {"messages": {str(reply): ranges}}
-        assert (await api.get("/other/read-ranges")).json() == {"messages": {}}
+        assert (await api.get("/one/read-ranges")).json()["messages"] == {str(reply): ranges}
+        assert (await api.get("/other/read-ranges")).json()["messages"] == {}
         assert "read_ranges" not in (await api.get("/one")).text
         assert await store.get_session("one") == before
         assert (await api.put(url, json={"ranges": []})).status_code == 200
-        assert (await api.get("/one/read-ranges")).json() == {"messages": {}}
+        assert (await api.get("/one/read-ranges")).json()["messages"] == {}
         row = (await store.get_messages_for_context("one"))[-1]
         assert row["metadata"] == {"x": 42}
         assert row["content"] == "First\n\nSecond"
+
+
+@pytest.mark.asyncio
+async def test_mastery_marks_survive_a_paused_turn_and_follow_only_its_answer(tmp_path, monkeypatch):
+    path = tmp_path / "history.db"
+    store = SQLiteSessionStore(path)
+    await store.create_session(session_id="one")
+    await store.create_session(session_id="other")
+    turn = (await store.create_turn("one", capability="mastery_path"))["id"]
+    await store.update_turn_status(turn, "waiting_input")
+    key = f"turn:{turn}"
+    ranges = [_range("First"), _range("Second", 7, "confused")]
+    app = FastAPI()
+    app.include_router(sessions.router, prefix="/api/sessions")
+    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test/api/sessions/"
+    ) as api:
+        url = f"/one/messages/turn%3A{turn}/read-ranges"
+        assert (await api.put(url, json={"ranges": ranges})).status_code == 200
+        store = SQLiteSessionStore(path)
+        assert (await api.get("/one/read-ranges")).json()["messages"] == {key: ranges}
+    assert not await store.set_read_ranges("other", key, ranges)
+    assert await store.get_pending_read_ranges("one", turn) == ranges
+    assert await store.get_pending_read_ranges("other", turn) == []
+    assert await store.get_read_ranges("other") == {}
+    assert await store.set_read_ranges("one", key, [])
+    assert await store.get_read_ranges("one") == {}
+    await store.update_turn_status(turn, "running")
+    assert await store.set_read_ranges("one", key, ranges)
+    reply = await store.add_message("one", "assistant", "First\n\nSecond", metadata={"x": 42})
+    sibling = await store.add_message("one", "assistant", "A different answer")
+    assert not await store.link_turn_message(turn, await store.add_message("other", "assistant", "x"))
+    assert await store.get_read_ranges("one") == {key: ranges}
+    assert await store.link_turn_message(turn, reply)
+    assert not await store.link_turn_message(turn, sibling)
+    await store.update_turn_status(turn, "completed")
+    assert await store.get_read_ranges("one") == {str(reply): ranges}
+    assert await store.get_pending_read_ranges("one", turn) == []
+    # A save initiated while paused can reach the server after completion.
+    assert await store.set_read_ranges("one", key, ranges[:1])
+    assert await store.get_read_ranges("one") == {str(reply): ranges[:1]}
+    first, other = await store.get_messages_for_context("one")
+    assert first["metadata"] == {"x": 42, "read_ranges": ranges[:1]}
+    assert "read_ranges" not in other["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_pending_marks_require_live_mastery_and_are_discarded_if_no_answer(tmp_path):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    await store.create_session(session_id="one")
+    turn = (await store.create_turn("one", capability="chat"))["id"]
+    assert not await store.set_read_ranges("one", f"turn:{turn}", [_range("x")])
+    await store.update_turn_status(turn, "completed")
+    turn = (await store.create_turn("one", capability="mastery_path"))["id"]
+    key = f"turn:{turn}"
+    assert await store.set_read_ranges("one", key, [_range("x")])
+    await store.update_turn_status(turn, "failed")
+    assert not await store.set_read_ranges("one", key, [_range("y")])
+    assert await store.get_read_ranges("one") == {}
+    with store._connect() as conn:
+        assert not conn.execute("SELECT 1 FROM pending_turn_read_ranges").fetchone()
 
 
 @pytest.mark.asyncio
@@ -225,19 +290,10 @@ def test_snapshot_preserves_questions_ahead_of_recent_understood_text():
     assert entries[-1]["understood"]
 
 
-@pytest.mark.asyncio
-async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def local_runtime(tmp_path, monkeypatch):
     store = SQLiteSessionStore(tmp_path / "runtime.db")
     runtime = TurnRuntimeManager(store)
-    seen = []
-
-    class Tutor:
-        async def handle(self, context):
-            seen.append(context)
-            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="OK")
-            yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
     async def noop(*args, **kwargs):
         pass
@@ -246,12 +302,65 @@ async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
     monkeypatch.setattr(
         "deeptutor.services.model_selection.runtime.activate_llm_selection", lambda _: (config, None)
     )
-    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", Tutor)
     monkeypatch.setattr(runtime, "_maybe_generate_session_title", noop)
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
         lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=noop),
     )
+    return store, runtime
+
+
+@pytest.mark.asyncio
+async def test_mastery_runtime_reads_marks_before_the_next_model_round(local_runtime, monkeypatch):
+    store, runtime = local_runtime
+    seen = []
+
+    class Tutor:
+        async def handle(self, context):
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Explanation.")
+            yield StreamEvent(type=StreamEventType.WAIT_FOR_INPUT, source="chat", content="Ready?")
+            await context.runtime.wait_for_user_reply()
+            seen.append(await context.runtime.pending_reading_context())
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Done.")
+            yield StreamEvent(type=StreamEventType.DONE, source="mastery_path")
+
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", Tutor)
+    await store.create_session(session_id="main")
+    _, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Teach",
+            "session_id": "main",
+            "capability": "mastery_path",
+            "language": "en",
+        }
+    )
+    tid = turn["id"]
+    marks = [_range("Explanation.", state="confused")]
+    async for event in runtime.subscribe_turn(tid, after_seq=0):
+        if event["type"] == "wait_for_input":
+            assert await store.set_read_ranges("main", f"turn:{tid}", marks)
+            assert await runtime.submit_user_reply(tid, text="What does the marked part mean?")
+    assert len(seen) == 1
+    assert '"confused": ["Explanation."]' in seen[0]
+    answer_id = (await store.get_turn(tid))["assistant_message_id"]
+    assert await store.get_read_ranges("main") == {str(answer_id): marks}
+
+
+@pytest.mark.asyncio
+async def test_marked_reply_reaches_both_turns_without_a_synthetic_chat_message(
+    local_runtime, monkeypatch
+):
+    store, runtime = local_runtime
+    seen = []
+
+    class Tutor:
+        async def handle(self, context):
+            seen.append(context)
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="OK")
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", Tutor)
     await store.create_session(session_id="main")
     await store.add_message("main", "user", "Question")
     reply = await store.add_message("main", "assistant", "Intro. Derivation.")

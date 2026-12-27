@@ -46,6 +46,27 @@ async def test_learning_index_preserves_equal_ids_and_existing_bytes(account):
 
 
 @pytest.mark.asyncio
+async def test_english_history_only_lists_active_titles_in_the_current_workspace(account):
+    from deeptutor.learning.english_store import EnglishStore
+
+    other = account.create_workspace("Other")["workspace_id"]
+    with workspace_context(other):
+        store = EnglishStore()
+        course = store.create("Reading", "Private", None)
+        expected = await dashboard.get_learning_index()
+        (row,) = expected["sources"]["english"]
+        assert row["content_workspace_id"] == other and row["id"] == course["id"]
+        assert row["title"] == "Reading" and "interests" not in row
+    with workspace_context(""):
+        assert not (await dashboard.get_learning_index())["sources"].get("english")
+    with workspace_context(other):
+        state = store.load(course["id"])
+        state["course"]["archived"] = True
+        store.commit(state)
+        assert not (await dashboard.get_learning_index())["sources"].get("english")
+
+
+@pytest.mark.asyncio
 async def test_learning_index_never_reads_disallowed_sources(account, monkeypatch):
     from deeptutor.api.routers import book, mastery_path, reading
     from deeptutor.multi_user import learning_access

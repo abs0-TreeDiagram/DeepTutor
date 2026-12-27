@@ -126,6 +126,7 @@ class ReplyReadRanges(BaseModel):
 
 class SessionReadRanges(BaseModel):
     messages: dict[str, list[ReadRange]]
+    supports_turn_ranges: bool = False
 
 
 class SessionOrganizationRequest(BaseModel):
@@ -558,10 +559,14 @@ async def list_session_threads(session_id: str):
 
 @router.get("/{session_id}/read-ranges", response_model=SessionReadRanges)
 async def session_read_ranges(session_id: str):
-    messages = await get_session_store().get_read_ranges(session_id)
+    store = get_session_store()
+    messages = await store.get_read_ranges(session_id)
     if messages is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    return {"messages": messages}
+    return {
+        "messages": messages,
+        "supports_turn_ranges": callable(getattr(store, "get_pending_read_ranges", None)),
+    }
 
 
 @router.put("/{session_id}/messages/{message_id}/read-ranges", response_model=ReplyReadRanges)

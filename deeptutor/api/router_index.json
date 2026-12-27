@@ -1,5 +1,5 @@
 {
-  "fingerprint": "328c50ffe4e8ae7d7778097b3483d5f336d7716b360407a420abe79f82500780",
+  "fingerprint": "2993adef441618b7e984d68b0ffac60af3bdb578d48e5eb192a5f6cb1831d9e0",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1213,6 +1213,80 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.mastery_english:router": [
+      {
+        "path": "/english",
+        "name": "list_courses",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/english",
+        "name": "create",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/english/{course_id}",
+        "name": "delete",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/english/{course_id}",
+        "name": "shelf",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/english/{course_id}/articles/{article_id}",
+        "name": "get_reading",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/english/{course_id}/search",
+        "name": "search",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/english/{course_id}/fetch",
+        "name": "fetch",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/english/{course_id}/proof",
+        "name": "proof",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/english/{course_id}",
+        "name": "change",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],

@@ -3952,6 +3952,111 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/english": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Courses */
+    readonly get: operations["list_courses_api_mastery_paths_english_get"];
+    readonly put?: never;
+    /** Create */
+    readonly post: operations["create_api_mastery_paths_english_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/english/{course_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Shelf */
+    readonly get: operations["shelf_api_mastery_paths_english__course_id__get"];
+    readonly put?: never;
+    /** Change */
+    readonly post: operations["change_api_mastery_paths_english__course_id__post"];
+    /** Delete */
+    readonly delete: operations["delete_api_mastery_paths_english__course_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/english/{course_id}/articles/{article_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Reading */
+    readonly get: operations["get_reading_api_mastery_paths_english__course_id__articles__article_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/english/{course_id}/fetch": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Fetch */
+    readonly post: operations["fetch_api_mastery_paths_english__course_id__fetch_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/english/{course_id}/proof": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Proof */
+    readonly post: operations["proof_api_mastery_paths_english__course_id__proof_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/english/{course_id}/search": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Search */
+    readonly post: operations["search_api_mastery_paths_english__course_id__search_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/notes": {
     readonly parameters: {
       readonly query?: never;
@@ -14791,6 +14896,161 @@ export interface components {
       /** Enabled Tools */
       readonly enabled_tools: readonly string[];
     };
+    /** EnglishOperation */
+    readonly EnglishOperation: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      readonly action:
+        | "generate"
+        | "import"
+        | "remove_article"
+        | "ask"
+        | "lookup"
+        | "remembered"
+        | "unsure"
+        | "pause"
+        | "resume"
+        | "remove_term"
+        | "prompt"
+        | "feedback"
+        | "help"
+        | "save"
+        | "remove_writing"
+        | "edit"
+        | "archive"
+        | "restore";
+      /**
+       * Article Id
+       * @default
+       */
+      readonly article_id: string;
+      /**
+       * Context
+       * @default
+       */
+      readonly context: string;
+      /**
+       * Entry Id
+       * @default
+       */
+      readonly entry_id: string;
+      /**
+       * Interests
+       * @default
+       */
+      readonly interests: string;
+      readonly llm_selection?: components["schemas"]["LLMSelection"] | null;
+      /**
+       * Mode
+       * @default free
+       * @enum {string}
+       */
+      readonly mode: "translation" | "essay" | "free";
+      /**
+       * Proof Id
+       * @default
+       */
+      readonly proof_id: string;
+      /**
+       * Question
+       * @default
+       */
+      readonly question: string;
+      /**
+       * Quote
+       * @default
+       */
+      readonly quote: string;
+      /** Revision */
+      readonly revision: number;
+      /**
+       * Text
+       * @default
+       */
+      readonly text: string;
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+      /**
+       * Topic
+       * @default
+       */
+      readonly topic: string;
+      /**
+       * Url
+       * @default
+       */
+      readonly url: string;
+      /**
+       * Writing Id
+       * @default
+       */
+      readonly writing_id: string;
+    };
+    /** EnglishSearch */
+    readonly EnglishSearch: {
+      /**
+       * Query
+       * @default
+       */
+      readonly query: string;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      readonly scope:
+        "beijing" | "shanghai" | "culture" | "science" | "general";
+    };
+    /** EnglishSettings */
+    readonly EnglishSettings: {
+      /**
+       * Interests
+       * @default
+       */
+      readonly interests: string;
+      readonly llm_selection?: components["schemas"]["LLMSelection"] | null;
+      /** Title */
+      readonly title: string;
+    };
+    /** EnglishSource */
+    readonly EnglishSource: {
+      /**
+       * Proof Id
+       * @default
+       */
+      readonly proof_id: string;
+      /**
+       * Scope
+       * @default general
+       * @enum {string}
+       */
+      readonly scope:
+        "beijing" | "shanghai" | "culture" | "science" | "general";
+      /**
+       * Target
+       * @default
+       */
+      readonly target: string;
+      /**
+       * Text
+       * @default
+       */
+      readonly text: string;
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+      /**
+       * Url
+       * @default
+       */
+      readonly url: string;
+    };
     /** EntryUpdateRequest */
     readonly EntryUpdateRequest: {
       /** Ai Judgment */
@@ -18050,6 +18310,11 @@ export interface components {
       readonly messages: {
         readonly [key: string]: readonly components["schemas"]["ReadRange"][];
       };
+      /**
+       * Supports Turn Ranges
+       * @default false
+       */
+      readonly supports_turn_ranges: boolean;
     };
     /** SessionRenameRequest */
     readonly SessionRenameRequest: {
@@ -20286,6 +20551,10 @@ export type SchemaEditTopicSourcesRequest =
 export type SchemaEnabledPayload = components["schemas"]["EnabledPayload"];
 export type SchemaEnabledToolsUpdate =
   components["schemas"]["EnabledToolsUpdate"];
+export type SchemaEnglishOperation = components["schemas"]["EnglishOperation"];
+export type SchemaEnglishSearch = components["schemas"]["EnglishSearch"];
+export type SchemaEnglishSettings = components["schemas"]["EnglishSettings"];
+export type SchemaEnglishSource = components["schemas"]["EnglishSource"];
 export type SchemaEntryUpdateRequest =
   components["schemas"]["EntryUpdateRequest"];
 export type SchemaEpubPairingRequest =
@@ -29042,6 +29311,340 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["SyncResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_courses_api_mastery_paths_english_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_api_mastery_paths_english_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EnglishSettings"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly shelf_api_mastery_paths_english__course_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly change_api_mastery_paths_english__course_id__post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EnglishOperation"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_api_mastery_paths_english__course_id__delete: {
+    readonly parameters: {
+      readonly query: {
+        readonly revision: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_reading_api_mastery_paths_english__course_id__articles__article_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly fetch_api_mastery_paths_english__course_id__fetch_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EnglishSource"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly proof_api_mastery_paths_english__course_id__proof_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EnglishSource"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly search_api_mastery_paths_english__course_id__search_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly course_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EnglishSearch"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
         };
       };
       /** @description Validation Error */

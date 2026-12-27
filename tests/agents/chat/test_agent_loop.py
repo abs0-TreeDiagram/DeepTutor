@@ -4137,8 +4137,9 @@ async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reading", ["", 'Marked as confused: "Particle size"'])
 async def test_ask_user_pause_resumes_and_streams_interleaved(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, reading: str,
 ) -> None:
     class _PausingRegistry(_Registry):
         async def execute(self, name: str, **kwargs):
@@ -4181,13 +4182,20 @@ async def test_ask_user_pause_resumes_and_streams_interleaved(
     async def _waiter():
         return {"text": "Topic A"}
 
+    async def _reading():
+        return reading
+
+    runtime = TurnRuntimeContext(
+        wait_for_user_reply=_waiter,
+        pending_reading_context=_reading if reading else None,
+    )
     events = await _run(
         pipeline,
         UnifiedContext(
             session_id="s1",
             user_message="Quick question",
             enabled_tools=["ask_user"],
-            runtime=TurnRuntimeContext(wait_for_user_reply=_waiter),
+            runtime=runtime,
         ),
     )
 
@@ -4204,6 +4212,11 @@ async def test_ask_user_pause_resumes_and_streams_interleaved(
     final_round = client.calls[-1]["messages"]
     tool_msgs = [m for m in final_round if m.get("role") == "tool"]
     assert tool_msgs and "Topic A" in tool_msgs[-1]["content"]
+    if reading:
+        assert reading not in tool_msgs[-1]["content"]
+        assert final_round[-1] == {"role": "user", "content": reading}
+        assert reading not in str(runtime.model_turn)
+        assert all(reading not in str(event.metadata) for event in events)
     result = _result(events)
     # The persisted answer is the finish round's text.
     assert result.metadata["response"] == "The answer."

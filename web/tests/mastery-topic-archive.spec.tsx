@@ -106,7 +106,7 @@ it('keeps default dashboard and sidebar requests active-only and opts into the f
 
 it('counts courses by status, preserves workspace links and shows reminders only on Active', async () => {
   const reviews = [{ due: true, knowledge_point_name: 'Roots' }]
-  request.mockResolvedValueOnce(Response.json({ items: [
+  request.mockImplementation(async (url: string) => url === '/api/mastery-paths/english' ? Response.json([]) : Response.json({ items: [
     { ...topic('active'), content_workspace_id: 'school', reviews },
     { ...topic('archived'), content_workspace_id: 'home', name: 'Old algebra', reviews },
   ] }))
@@ -120,6 +120,28 @@ it('counts courses by status, preserves workspace links and shows reminders only
   expect(screen.queryByRole('link', { name: /Start review/ })).not.toBeInTheDocument()
   expect(screen.queryByText('Algebra')).not.toBeInTheDocument()
   expect(writes()).toHaveLength(0)
+})
+
+it('keeps English courses in the same library and archives them without a review reminder', async () => {
+  let row = { id:'a'.repeat(32), title:'Reading', article_count:3, term_count:5, archived:false, revision:1 }
+  request.mockImplementation(async (url:string, init?: RequestInit) => {
+    if(url === '/api/mastery-paths/english') return Response.json([row])
+    if(url === '/api/mastery-paths/english/'+row.id && init?.method === 'POST'){
+      const body=JSON.parse(String(init.body))
+      if(body.revision!==row.revision)throw new Error('Wrong revision')
+      row={...row,archived:body.action==='archive',revision:row.revision+1}
+      return Response.json({course:row})
+    }
+    return Response.json({items:[]})
+  })
+  render(<MasteryPathPage />)
+  expect(await screen.findByRole('link',{name:/Reading/})).toHaveAttribute('href','/learning/mastery/english/'+row.id)
+  fireEvent.click(screen.getByRole('button',{name:'归档'}))
+  fireEvent.click(await screen.findByRole('button',{name:/^Archived\s*1$/}))
+  expect(screen.queryByRole('link',{name:/Start review/})).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button',{name:'恢复'}))
+  expect(await screen.findByRole('button',{name:/^Active\s*1$/})).toBeInTheDocument()
+  expect(row.revision).toBe(3)
 })
 
 it('archives the displayed revision and restores only on request, keeping histories and evidence readable', async () => {

@@ -2930,6 +2930,7 @@ export default function ChatWorkspace() {
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList
                         readRanges
+                        masteryStudy={state.workspaceMode === "mastery_path"}
                         messages={state.messages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}

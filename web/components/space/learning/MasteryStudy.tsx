@@ -936,6 +936,7 @@ export function MasteryStudy({
                     )}
                     <ChatMessageList
                       readRanges
+                      masteryStudy
                       key={archived ? "history" : "study"}
                       readOnly={archived}
                       messages={state.messages}

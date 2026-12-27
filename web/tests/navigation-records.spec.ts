@@ -2,6 +2,17 @@ import { expect, it } from 'vitest'
 import { allLearningActivity, type LearningSources } from '@/lib/learning-dashboard'
 import { categoryForPath, partnerSessionHref, isNavigationTargetActive } from '@/lib/navigation'
 
+it('includes active English paths in learning history without a mastery gate', () => {
+  const rows=allLearningActivity({
+    books: [], mastery: [], reading: [], watching: [],
+    english: [{id:'class1', title:'Writing', created_at:3, updated_at:12, content_workspace_id:'ws_other'}],
+  })
+  expect(rows).toEqual([{
+    key:'english:ws_other:class1', kind:'mastery', title:'Writing',
+    href:'/learning/mastery/english/class1?dt_workspace=ws_other', createdAt:3, updatedAt:12,
+  }])
+})
+
 it('keeps old feature URLs in their new categories', () => {
   for (const path of ['/chat/old-session', '/co-writer/old-document', '/kanban'])
     expect(categoryForPath(path)).toBe('home')

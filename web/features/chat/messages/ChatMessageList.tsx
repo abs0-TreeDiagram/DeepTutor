@@ -92,6 +92,7 @@ import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
+import { hasPendingAskUser } from "@/lib/ask-user-state";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -493,9 +494,9 @@ type MessageBlock =
 /**
  * Split a message into its blocks.
  *
- * A mastery question ends its turn, so the prose introducing it is teaching,
- * not commentary awaiting a later answer. Keep learner-facing text since the
- * previous card outside the fold even when tool work separates its parts.
+ * A mastery lesson can end with a quiz or pause at an ask_user card. Keep
+ * the teaching visible across either boundary, even after the learner
+ * answers the card and the tutor continues within the same turn.
  * Reasoning and tool payloads are trace segments and still fold normally.
  * Answered clarifications belong to the same process as the
  * work before and after them; only pending cards stand outside the fold.
@@ -520,7 +521,9 @@ function buildMessageBlocks(
     }
   };
   segments.forEach((segment, index) => {
-    if (segment.kind === "mastery_question") preserveTeachingBefore(index);
+    if (segment.kind === "mastery_question" || (isMastery && segment.kind === "ask_user")) {
+      preserveTeachingBefore(index);
+    }
   });
   // Keep Mastery teaching/feedback visible before an assessment arrives and
   // when a turn ends with bookkeeping without posing an assessment at all.
@@ -624,6 +627,7 @@ export function GeneratedFileCards({
 
 export const AssistantMessage = memo(function AssistantMessage({
   msg,
+  masteryStudy = msg.capability === "mastery_path",
   readOnly = false,
   isStreaming,
   outlineStatus,
@@ -647,6 +651,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     events?: StreamEvent[];
     trace?: MessageTraceMetadata;
   };
+  masteryStudy?: boolean;
   readOnly?: boolean;
   isStreaming?: boolean;
   /**
@@ -981,8 +986,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   // Once answered, a clarification joins the surrounding process so resumed
   // work continues under the original activity header.
   const messageBlocks = useMemo(
-    () => buildMessageBlocks(messageSegments, answerStart, msg.capability === "mastery_path"),
-    [messageSegments, answerStart, msg.capability],
+    () => buildMessageBlocks(messageSegments, answerStart, masteryStudy),
+    [messageSegments, answerStart, masteryStudy],
   );
   // The leading run rides in the activity header, which is already pinned at
   // the top and already is a disclosure — giving it the process keeps the
@@ -1899,6 +1904,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
   readRanges = false,
+  masteryStudy = false,
   readOnly = false,
   isStreaming,
   sessionId,
@@ -1936,6 +1942,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   messages: ChatMessageItem[];
   /** Explicit reading marks are private to the main chat and learning transcript. */
   readRanges?: boolean;
+  /** The workspace can be in Mastery even when its live chat action has no capability. */
+  masteryStudy?: boolean;
   /** Keep the transcript and its grades visible without actions that change the conversation. */
   readOnly?: boolean;
   isStreaming: boolean;
@@ -2338,21 +2346,31 @@ export const ChatMessageList = memo(function ChatMessageList({
         const showDelete = deletableTurnUserId != null;
 
         const costSummary = msgDone ? messageUsage(msg.events) : null;
-        const markable = reading.key && msgDone && sourceReply === msg &&
-          isPersistedMessageId(msg.id) && (reading.marks || reading.retry);
+        const isMastery = masteryStudy || msg.capability === "mastery_path";
+        // A paused ask_user has a durable turn id but no assistant id yet.
+        // After completion the store moves those marks onto this reply.
+        const turnId = isMastery && reading.supportsTurnRanges
+          ? msg.trace?.turn_id || msg.events?.find((event) => event.turn_id)?.turn_id
+          : null;
+        const turnKey = turnId ? `turn:${turnId}` : null;
+        const savedId = isPersistedMessageId(msg.id) ? String(msg.id) : null;
+        const readId = savedId
+          ? msgDone ? savedId : null
+          : turnKey && msg.content && hasPendingAskUser(msg.events, turnId) ? turnKey : null;
+        const markable = reading.key && sourceReply === msg && (reading.marks || reading.retry);
 
         return (
           <div
             key={`${msg.role}-${i}`}
-            className={markable ? "relative w-full" : "w-full"}
+            className={markable && readId ? "relative w-full" : "w-full"}
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}
           >
-            {markable && (
+            {markable && readId && (
               <ReadRail
-                key={JSON.stringify([reading.key, msg.id])}
-                id={String(msg.id)}
-                ranges={reading.marks?.[String(msg.id)]}
+                key={JSON.stringify([reading.key, readId])}
+                id={readId}
+                ranges={reading.marks?.[readId] ?? (turnKey ? reading.marks?.[turnKey] : undefined)}
                 commit={reading.commit}
                 retry={reading.retry}
                 readOnly={readOnly}
@@ -2366,6 +2384,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               <AssistantMessage
                 readOnly={readOnly}
                 msg={msg}
+                masteryStudy={isMastery}
                 isStreaming={isActiveAssistant}
                 outlineStatus={outlineStatusByIndex.get(i)}
                 sessionId={sessionId}

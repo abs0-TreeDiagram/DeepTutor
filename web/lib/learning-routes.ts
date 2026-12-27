@@ -18,6 +18,9 @@ export function bookRoute(bookId?: string | null, pageId?: string | null, worksp
   const book = `${BOOKS_HOME}/${segment(bookId)}`
   return inWorkspace(pageId?.trim() ? `${book}/pages/${segment(pageId)}` : book, workspaceId)
 }
+export function englishCourseRoute(courseId: string, workspaceId = activeWorkspaceId()): string {
+  return inWorkspace(MASTERY_HOME + '/english/' + segment(courseId), workspaceId)
+}
 export function masteryTopicRoute(pathId: string, workspaceId = activeWorkspaceId()): string {
   return inWorkspace(`${MASTERY_HOME}/${segment(pathId)}`, workspaceId)
 }

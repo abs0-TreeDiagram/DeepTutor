@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { CreateTopicWizard } from "@/components/space/learning/CreateTopicWizard";
 import { TopicAtlas } from "@/components/space/learning/TopicAtlas";
 import { learningLibrary } from "@/lib/learning-library";
+import { englishCourseRoute } from "@/lib/learning-routes";
 import { useCreateRequest, requestedLearningCreation } from "@/components/learning/create-request";
 import { type MasteryTopic } from "@/lib/learning-api";
 import {
@@ -76,6 +77,10 @@ function MasteryPathRoute() {
         <CreateTopicWizard
           returnFocusRef={wizardTriggerRef}
           onClose={() => setWizardOpen(false)}
+          onEnglishCreated={(course) => {
+            setWizardOpen(false);
+            router.push(englishCourseRoute(course.id));
+          }}
           onCreated={async (topic, selection) => {
             setWizardOpen(false);
             // Straight into the goal's outline session: a goal is created

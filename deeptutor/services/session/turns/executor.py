@@ -188,6 +188,24 @@ class TurnExecutor:
             # never be persisted as the user-facing answer.
             return _assemble_persisted_answer(content_segments)
 
+        pending_ranges = getattr(self.store, "get_pending_read_ranges", None)
+
+        async def _pending_reading_context() -> str:
+            from ..read_ranges import read_excerpts, reading_context
+
+            try:
+                ranges = await pending_ranges(session_id, turn_id)
+                if ranges:
+                    reply = {
+                        "role": "assistant",
+                        "content": _persisted_answer(),
+                        "metadata": {"read_ranges": ranges},
+                    }
+                    return reading_context(read_excerpts([reply]), payload.get("language", "en"))
+            except Exception:
+                logger.warning("Could not refresh marks for paused turn %s", turn_id, exc_info=True)
+            return ""
+
         # Files the model generated this turn (exec artifacts),
         # persisted as assistant-message attachments so the UI shows openable
         # cards. Deduped by URL across the turn's SOURCES events.
@@ -1099,6 +1117,11 @@ class TurnExecutor:
                     previous_model_turn=getattr(history_result, "previous_model_turn", None),
                     turn_id=turn_id,
                     wait_for_user_reply=_wait_for_user_reply,
+                    pending_reading_context=(
+                        _pending_reading_context
+                        if workspace_mode == WORKSPACE_MODE_MASTERY and callable(pending_ranges)
+                        else None
+                    ),
                     drain_user_inputs=inbox.drain,
                     subagent_consult_budget=payload.get("subagent_consult_budget"),
                     consult_partner_id=payload.get("consult_partner_id"),

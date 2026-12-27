@@ -5,6 +5,7 @@ import type { ReadingWorkspace } from '@/lib/reading-workspace-api'
 import type { SessionSummary } from '@/lib/session-api'
 import {
   bookRoute,
+  englishCourseRoute,
   masteryTopicRoute,
   readingCollectionRoute,
   practiceRoute,
@@ -32,6 +33,7 @@ export interface PracticeEntry {
 export interface LearningSources {
   books: Located<Book>[]
   mastery: Located<MasteryTopic>[]
+  english?: Located<{ id: string; title: string; updated_at: number; created_at?: number }>[]
   reading: Located<ReadingWorkspace>[]
   practice?: Located<PracticeEntry>[]
   watching: SessionSummary[]
@@ -147,6 +149,14 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
       updatedAt: book.updated_at,
       createdAt: book.created_at || book.updated_at,
       progress: (book.reading?.percent ?? 0) / 100,
+    })),
+    ...(sources.english ?? []).map(course => ({
+      key: 'english:' + (course.content_workspace_id || '') + ':' + course.id,
+      kind: 'mastery' as const,
+      title: course.title,
+      href: englishCourseRoute(course.id, course.content_workspace_id || ''),
+      updatedAt: course.updated_at,
+      createdAt: course.created_at || course.updated_at,
     })),
     ...sources.mastery
       .filter(topic => topic.metadata.status === 'active')
