@@ -117,9 +117,11 @@ def test_teaching_choices_reach_both_loops_once(language, markers):
         assert markers[1] in choice
         assert all(f"`{key}`" in choice for key in ("study", "outline", "next"))
         if language == "zh":
+            assert "不标「推荐」" in choice and "原话或选项回答" in choice
             assert "单独调用 `ask_user`" in choice
             assert "收到选择前，不要为下一步检索资料、调用 `mastery_prepare_lesson`" in choice
         else:
+            assert "omit Recommended labels" in choice and "learner's own words or selection" in choice
             assert "call `ask_user` alone" in choice
             assert "Until the learner chooses, do not retrieve sources" in choice
             assert "`mastery_prepare_lesson`" in choice

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkTableMath } from "@/lib/markdown-table";
 import { useTranslation } from "react-i18next";
 import "katex/dist/katex.min.css";
 import {
@@ -711,7 +712,7 @@ export default function RichMarkdownRenderer({
   );
   const remarkPlugins = useMemo(() => {
     const p: Array<any> = [remarkGfm];
-    if (plugins.remarkMath) p.push(plugins.remarkMath as never);
+    if (plugins.remarkMath) p.push(plugins.remarkMath as never, remarkTableMath);
     if (fileLinkPlugin) p.push(fileLinkPlugin as never);
     return p;
   }, [plugins.remarkMath, fileLinkPlugin]);

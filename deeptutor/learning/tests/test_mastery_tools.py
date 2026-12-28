@@ -2632,6 +2632,30 @@ async def test_a_correction_merges_instead_of_wiping_the_other_answers(path_id):
 
 
 @pytest.mark.asyncio
+async def test_routing_default_is_not_a_stated_starting_preference(path_id):
+    from deeptutor.capabilities.mastery.snapshot import compact_status
+    from deeptutor.tools.mastery_tool import MasteryProfileTool
+
+    profile = MasteryProfileTool()
+    await profile.execute(_mastery_path_id=path_id, preferences="中文讲解")
+    await _build_basic(path_id)
+    status = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
+    assert status["next"]["action"] == "probe"
+    assert status["learner_profile"]["teaching_strategy_set"] is False
+    brief = compact_status(status)["learner_profile"]
+    assert "teaching_strategy" not in brief
+    assert brief["preferences"] == "中文讲解"
+
+    for changed in (["teaching_strategy"], []):
+        result = await profile.execute(_mastery_path_id=path_id, teaching_strategy="probe_first")
+        assert tool_payload(result)["updated_fields"] == changed
+    status = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
+    brief = compact_status(compact_status(status))["learner_profile"]
+    assert brief["teaching_strategy_set"] is True
+    assert brief["teaching_strategy"] == "probe_first"
+
+
+@pytest.mark.asyncio
 async def test_teach_first_preference_persists_and_changes_next_step(path_id):
     from deeptutor.tools.mastery_tool import MasteryProfileTool
 

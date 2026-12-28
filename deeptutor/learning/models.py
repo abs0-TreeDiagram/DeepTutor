@@ -733,6 +733,8 @@ class LearnerProfile(BaseModel):
     preferences: str = ""
     #: Explicit sequencing preference. Existing paths keep the diagnostic default.
     teaching_strategy: Literal["probe_first", "teach_first"] = "probe_first"
+    # Older records serialize probe_first even when intake never mentioned an order.
+    teaching_strategy_set: bool = False
     #: Anything else worth carrying that the four fields above do not hold.
     notes: str = ""
     teaching_preferences: dict[str, TeachingPreference] = Field(default_factory=dict)
@@ -748,6 +750,7 @@ class LearnerProfile(BaseModel):
                 self.time_budget.strip(),
                 self.preferences.strip(),
                 self.teaching_strategy != "probe_first",
+                self.teaching_strategy_set,
                 self.notes.strip(),
                 self.teaching_preferences,
             )

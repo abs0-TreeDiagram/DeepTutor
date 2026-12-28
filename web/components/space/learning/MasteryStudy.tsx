@@ -982,6 +982,9 @@ export function MasteryStudy({
             <StudyMarkLayer rootRef={messagesContainerRef} course={pathId} point={notePoint}
               pointIds={topic.map.modules.flatMap(m => m.knowledge_points.map(p => p.id))}
               session={session} book={book} messages={state.messages} branches={state.selectedBranches}
+              onAskDito={viewerConversation && !sessionError && !archived
+                ? (quote, sourceMessageId) => viewerPanelRef.current?.openSideChatTab({ quote, sourceMessageId })
+                : undefined}
               switchBranch={switchBranch} busy={state.isStreaming || sessionLoading}
               jump={jump} done={finishJump} />
           </div>

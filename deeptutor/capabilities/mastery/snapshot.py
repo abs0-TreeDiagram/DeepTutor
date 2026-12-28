@@ -85,6 +85,11 @@ def _profile(profile: Any) -> Any:
         for key, value in profile.items()
         if key != "teaching_guidance" or value != TEACHING_GUIDANCE
     }
+    # A routing fallback in a learner profile looks like a personal preference.
+    if not profile.get("teaching_strategy_set"):
+        profile.pop("teaching_strategy_set", None)
+        if profile.get("teaching_strategy") == "probe_first":
+            profile.pop("teaching_strategy")
     focus = profile.get("teaching_focus")
     if isinstance(focus, dict):
         focus = {

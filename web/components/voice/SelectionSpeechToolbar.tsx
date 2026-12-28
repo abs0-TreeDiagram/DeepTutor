@@ -2,19 +2,29 @@
 
 import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { MessagesSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { textFromDomSelection } from '@/lib/selection-text'
+import Tooltip from '@/shared/ui/Tooltip'
 import { PlayAudioButton } from './SpeechButton'
 
-type Passage = { text: string; left: number; top: number; markable: boolean }
+type Passage = {
+  text: string
+  left: number
+  top: number
+  markable: boolean
+  source?: HTMLElement
+}
 
 /** Learning transcripts can opt into persistent annotations alongside speech. */
-export function SelectionSpeechToolbar({ rootRef, markReply }: {
+export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
   rootRef: RefObject<HTMLDivElement | null>
   markReply?: (style: "yellow" | "green" | "blue" | "underline" | "plain", edit?: boolean) => void
+  onAskDito?: (text: string, messageId: string | undefined) => void
 }) {
   const { t } = useTranslation()
   const canMark = Boolean(markReply)
+  const canAsk = Boolean(onAskDito)
   const [passage, setPassage] = useState<Passage | null>(null)
 
   useEffect(() => {
@@ -55,10 +65,19 @@ export function SelectionSpeechToolbar({ rootRef, markReply }: {
       const markable = !!anchor?.contains(range.endContainer) &&
         !!range.startContainer.parentElement?.closest('.dt-markable-reply') &&
         !!range.endContainer.parentElement?.closest('.dt-markable-reply')
-      const width = markable && canMark ? 286 : 40
+      // Anchor a cross-message quote where the drag began, including backwards selections.
+      const message = (node: Node | null) =>
+        (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(
+          '[data-chat-message-role]'
+        )
+      const source = canAsk && message(selection.focusNode)
+        ? message(selection.anchorNode) ?? undefined
+        : undefined
+      const width = (markable && canMark ? 286 : 40) + (source ? 98 : 0)
       setPassage({
         text,
         markable,
+        source,
         left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
         top: Math.max(12, Math.min(top, window.innerHeight - 52)),
       })
@@ -87,7 +106,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply }: {
       window.removeEventListener('resize', update)
       document.removeEventListener('selectionchange', clear)
     }
-  }, [rootRef, canMark])
+  }, [rootRef, canMark, canAsk])
 
   useEffect(() => {
     if (!passage) return
@@ -107,14 +126,35 @@ export function SelectionSpeechToolbar({ rootRef, markReply }: {
       role="toolbar"
       aria-label={t('Selected text')}
       onPointerDown={event => event.preventDefault()}
-      className="fixed z-[70] flex h-10 max-w-[95vw] items-center rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
+      className="fixed z-[70] flex h-10 max-w-[calc(100vw-16px)] items-center overflow-x-auto whitespace-nowrap rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg [&>button]:shrink-0"
       style={{ left: passage.left, top: passage.top }}
     >
+      {passage.source && onAskDito && (
+        <button
+          type="button"
+          aria-label={t('Ask Dito')}
+          className="inline-flex h-full items-center gap-1.5 px-2.5 text-[13px] font-medium hover:opacity-80"
+          onClick={() => {
+            if (passage.source && rootRef.current?.contains(passage.source)) {
+              onAskDito(passage.text, passage.source.dataset.chatMessageId)
+            }
+            window.getSelection()?.removeAllRanges()
+            setPassage(null)
+          }}
+        >
+          <MessagesSquare size={15} aria-hidden />
+          <span className="max-[380px]:hidden">{t('Ask Dito')}</span>
+        </button>
+      )}
       {passage.markable && markReply && <>
         {([["yellow",t("studyNotes.highlightYellow"),"#f6ca53"],["green",t("studyNotes.highlightGreen"),"#64d4a3"],["blue",t("studyNotes.highlightBlue"),"#86bfff"]] as const).map(([style,label,color]) =>
-          <button key={style} aria-label={label} title={label} className="grid size-8 place-items-center"
-            onClick={() => markReply(style)}><span className="size-4 rounded-full" style={{background:color}}/></button>)}
-        <button title={t("Underline")} aria-label={t("Underline")} className="size-8 underline underline-offset-4" onClick={() => markReply("underline")}>U</button>
+          <Tooltip key={style} label={label} side="top">
+            <button aria-label={label} className="grid size-8 place-items-center"
+              onClick={() => markReply(style)}><span className="size-4 rounded-full" style={{background:color}}/></button>
+          </Tooltip>)}
+        <Tooltip label={t("Underline")} side="top">
+          <button aria-label={t("Underline")} className="size-8 underline underline-offset-4" onClick={() => markReply("underline")}>U</button>
+        </Tooltip>
         <button className="px-2 text-sm" onClick={() => markReply("plain",true)}>{t("studyNotes.comment")}</button>
         <button className="px-2 text-sm" onClick={() => markReply("plain")}>{t("studyNotes.excerpt")}</button>
       </>}

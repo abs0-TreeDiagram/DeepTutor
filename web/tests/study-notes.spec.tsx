@@ -38,7 +38,17 @@ const messages = [
   },
 ]
 
-function Screen({ quote = vi.fn(), current = 'x' }) {
+function selectText(node: HTMLElement) {
+  const range = document.createRange()
+  range.selectNodeContents(node)
+  range.getClientRects = () => [new DOMRect(100, 100, 50, 24)] as unknown as DOMRectList
+  const selection = document.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  fireEvent.mouseUp(node)
+}
+
+function Screen({ quote = vi.fn(), current = 'x', ask = vi.fn() }) {
   const root = useRef<HTMLDivElement>(null)
   const book = useNotebook('s', 'c', current)
   return (
@@ -53,6 +63,7 @@ function Screen({ quote = vi.fn(), current = 'x' }) {
       </div>
       <StudyMarkLayer
         rootRef={root}
+        onAskDito={ask}
         course="c"
         point="x"
         session="s"
@@ -109,6 +120,19 @@ describe('mastery notebook', () => {
     expect(screen.getByLabelText('所属知识点')).toHaveValue('x')
   })
 
+  it('quotes the selected tutor text and original message to Dito without making a note', async () => {
+    const ask = vi.fn()
+    render(<Screen ask={ask} />)
+    selectText(await screen.findByText('长度'))
+    const button = await screen.findByRole('button', { name: '问 Dito' })
+    expect(screen.getByRole('button', { name: '下划线' })).toBeVisible()
+    expect(ask).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(ask).toHaveBeenCalledExactlyOnceWith('长度', 2)
+    expect(document.getSelection()?.rangeCount).toBe(0)
+    expect(entries).toHaveLength(0)
+  })
+
   it('marks real tutor Markdown and retains a separate copy in a new note', async () => {
     const highlights = new Map()
     vi.stubGlobal('CSS', { ...globalThis.CSS, highlights })
@@ -123,13 +147,7 @@ describe('mastery notebook', () => {
     const { container } = render(<Screen />)
     const node = await screen.findByText('长度')
     expect(node.closest('.dt-markable-reply')).toBeTruthy()
-    const range = document.createRange()
-    range.selectNodeContents(node)
-    range.getClientRects = () => [new DOMRect(100, 100, 50, 24)] as unknown as DOMRectList
-    const selection = document.getSelection()!
-    selection.removeAllRanges()
-    selection.addRange(range)
-    fireEvent.mouseUp(node)
+    selectText(node)
     fireEvent.click(await screen.findByRole('button', { name: '下划线' }))
     await waitFor(() => expect(entries).toHaveLength(1))
     expect(entries[0]).toMatchObject({

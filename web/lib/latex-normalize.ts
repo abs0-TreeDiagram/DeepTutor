@@ -333,13 +333,17 @@ function convertParenDelimiters(text: string): string {
   return text
     .split("\n")
     .map((line) => {
-      // Inside a table row a greedy `\(a | b\)` would merge two cells.
-      const pattern = /^\s*\|/.test(line)
-        ? /\\\(([^\n|]*?)\\\)/g
-        : /\\\(([^\n]*?)\\\)/g;
+      // Reject ambiguous cross-cell pairs like \(a | b\), while allowing
+      // explicit TeX delimiters and paired absolute-value bars inside a cell.
+      const row = /^\s*\|/.test(line);
+      const pattern = /\\\(((?:(?!\\\()[^\n])*?)\\\)/g;
       return line.replace(pattern, (match, expr: string) => {
         const body = expr.trim();
         if (!body || body.includes("$")) return match;
+        if (row && body.includes("|")) {
+          const rest = body.replace(/\\(?:left|right|middle|[bB]igg?[lmr]?)?\|/g, "");
+          if (rest.includes("|") && !/^\|[^|]+\|$/.test(rest)) return match;
+        }
         return `$${tightenInlineMathBody(body)}$`;
       });
     })

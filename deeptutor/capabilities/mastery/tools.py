@@ -723,6 +723,9 @@ def _profile_status(
             "time_budget": profile.time_budget,
             "preferences": profile.preferences,
             "teaching_strategy": profile.teaching_strategy,
+            "teaching_strategy_set": (
+                profile.teaching_strategy_set or profile.teaching_strategy == "teach_first"
+            ),
             "notes": profile.notes,
             **teaching_guidance(profile, objective_id, include_history=include_teaching_history),
         },

@@ -2384,6 +2384,13 @@ class LearningService:
                 else {}
             )
             changed = [key for key, value in cleaned.items() if getattr(profile, key) != value]
+            # Explicitly choosing the routing default is meaningful on its own.
+            if (
+                "teaching_strategy" in cleaned
+                and not profile.teaching_strategy_set
+                and "teaching_strategy" not in changed
+            ):
+                changed.append("teaching_strategy")
             changed.extend(teaching_fields)
             if not changed:
                 return []
@@ -2394,6 +2401,8 @@ class LearningService:
             updated = profile.model_copy(
                 update={**cleaned, **teaching_fields, "updated_at": time.time()}
             )
+            if "teaching_strategy" in cleaned:
+                updated.teaching_strategy_set = True
             tx.progress.learner_profile = updated
             tx.touch()
             tx.emit(

@@ -26,7 +26,9 @@ export function StudyMarkLayer({
   jump,
   done,
   pointIds = [],
+  onAskDito,
 }: {
+  onAskDito?: (quote: string, sourceMessageId: MessageId | null) => void
   pointIds?: string[]
   rootRef: RefObject<HTMLDivElement | null>
   session: string
@@ -189,7 +191,14 @@ export function StudyMarkLayer({
 
   return (
     <>
-      <SelectionSpeechToolbar rootRef={rootRef} markReply={busy ? undefined : mark} />
+      <SelectionSpeechToolbar
+        rootRef={rootRef}
+        markReply={busy ? undefined : mark}
+        onAskDito={onAskDito && ((text, rawId) => {
+          const id = rawId ? messages.find(m => String(m.id) === rawId)?.id : undefined
+          onAskDito(text, isPersistedMessageId(id) ? id : null)
+        })}
+      />
       {!book.open && book.error && (
         <button
           type="button"

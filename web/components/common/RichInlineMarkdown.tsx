@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { processLatexContent } from "@/lib/latex";
-import { separateMarkdownTables } from "@/lib/markdown-table";
+import { remarkTableMath, separateMarkdownTables } from "@/lib/markdown-table";
 
 type Plugins = {
   remarkMath?: unknown;
@@ -96,7 +96,7 @@ export default function RichInlineMarkdown({ content }: { content: string }) {
   }, []);
 
   const remarkPlugins: any[] = [remarkGfm];
-  if (plugins.remarkMath) remarkPlugins.push(plugins.remarkMath);
+  if (plugins.remarkMath) remarkPlugins.push(plugins.remarkMath, remarkTableMath);
   const rehypePlugins: any[] = plugins.rehypeKatex ? [plugins.rehypeKatex] : [];
 
   return (
