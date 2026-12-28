@@ -69,7 +69,7 @@ import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
 import { topicDisplayName } from "./format";
 
 
-import { ProgressRing } from "./ProgressRing";
+import { useStudyProgress } from "./StudyProgress";
 import { StudyOutline } from "./StudyOutline";
 import { projectHref } from "./ProjectLink";
 
@@ -198,6 +198,7 @@ export function MasteryStudy({
     routeSessionId,
     requestedMode,
   );
+  const stats = useStudyProgress({ topic, compact: true });
   const canStudy = Boolean(topic) && !archived;
   const hasMessages = state.messages.length > 0;
   const noteRouter = useRouter();
@@ -666,11 +667,11 @@ export function MasteryStudy({
     id: notePoint,
     name: point?.knowledge_point_name || (topic.map.complete ? t("All complete") : displayName),
   };
-  const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
 
   return (
     <div className="mastery-shell flex h-full min-h-0 flex-col overflow-hidden">
+      {stats.dialog}
       {locationInBar && <h1 className="sr-only">{displayName}</h1>}
       {/* One line, not two: the topic and the waypoint the tutor is on read
           as a single "where am I" statement, and the ring + count are one
@@ -774,17 +775,7 @@ export function MasteryStudy({
           >
             <PanelRight className="h-4 w-4" />
           </button>
-          <div className="hidden items-center gap-1.5 sm:flex">
-            <ProgressRing
-              value={total ? completed / total : 0}
-              size={18}
-              stroke={2}
-              showLabel={false}
-            />
-            <span className="text-[12px] tabular-nums text-[var(--muted-foreground)]">
-              {completed}/{total}
-            </span>
-          </div>
+          {stats.button}
         </div>
         </PageBarSlot>
       </header>

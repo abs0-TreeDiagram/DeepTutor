@@ -18,15 +18,19 @@ reads proven mastery, not a fixed sequence of stages.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+import math
 import time
 
 from deeptutor.learning.mastery import compute_mastery
 from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
+    LearningEvidence,
     LearningProgress,
+    QuizAttempt,
     RepetitionState,
     ReviewTask,
 )
@@ -81,6 +85,12 @@ def gate_threshold(kp_type: KnowledgeType) -> float:
     return QUANTITATIVE_GATE.get(kp_type, 0.9)
 
 
+def _attempt_credit(attempt: QuizAttempt) -> float | None:
+    if attempt.voided or not attempt.independent:
+        return None
+    return 0.5 if attempt.result == "partial" else float(attempt.is_correct)
+
+
 def _credits(
     progress: LearningProgress, kp_id: str, *, include_claim: bool = False
 ) -> Iterator[tuple[float, int | None]]:
@@ -93,8 +103,8 @@ def _credits(
     for attempt in progress.quiz_attempts:
         if attempt.knowledge_point_id != kp_id:
             continue
-        if not attempt.voided and attempt.independent:
-            value = 0.5 if attempt.result == "partial" else float(attempt.is_correct)
+        value = _attempt_credit(attempt)
+        if value is not None:
             yield value, attempt.assessment_capacity
         # Voided attempts keep their position. Legacy retries can reuse an ID.
         if claim and claim.after_attempt_id and claim.after_attempt_id == attempt.question_id:
@@ -121,6 +131,22 @@ def independent_outcomes(progress: LearningProgress, kp_id: str) -> list[float]:
     return [value for value, _ in _credits(progress, kp_id)]
 
 
+def _first_passing_attempt(
+    kp: KnowledgePoint, attempts: Iterable[QuizAttempt]
+) -> QuizAttempt | None:
+    """Replay the quantitative gate in recording order, using each attempt's own capacity."""
+    threshold = gate_threshold(kp.type)
+    outcomes: list[float] = []
+    for attempt in attempts:
+        value = _attempt_credit(attempt)
+        if value is None:
+            continue
+        outcomes.append(value)
+        if compute_mastery(outcomes, attempt.assessment_capacity) >= threshold:
+            return attempt
+    return None
+
+
 def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     """Whether independent evidence has ever cleared *kp*'s quantitative gate.
 
@@ -130,13 +156,8 @@ def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     scheduler instead of sending the learner back to re-learn the objective.
     Voiding the attempts that earned the pass withdraws it again.
     """
-    threshold = gate_threshold(kp.type)
-    outcomes: list[float] = []
-    for value, capacity in _credits(progress, kp.id):
-        outcomes.append(value)
-        if compute_mastery(outcomes, capacity) >= threshold:
-            return True
-    return False
+    attempts = (a for a in progress.quiz_attempts if a.knowledge_point_id == kp.id)
+    return _first_passing_attempt(kp, attempts) is not None
 
 
 def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
@@ -157,19 +178,68 @@ def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool
     )
 
 
+def _verified_visual_task(event: LearningEvidence) -> str | None:
+    if (
+        event.result == "correct"
+        and event.visual_context.get("key_status") == "verified"
+        and not event.hints_used
+    ):
+        return event.visual_context.get("task")
+    return None
+
+
 def visual_achievements(progress: LearningProgress, kp_id: str) -> list[str]:
     """Independent source-verified visual tasks, separate from generic text scores."""
     return sorted(
         {
-            event.visual_context["task"]
+            task
             for event in progress.learning_evidence
-            if event.knowledge_point_id == kp_id
-            and event.result == "correct"
-            and event.visual_context.get("task")
-            and event.visual_context.get("key_status") == "verified"
-            and not event.hints_used
+            if event.knowledge_point_id == kp_id and (task := _verified_visual_task(event))
         }
     )
+
+
+def first_mastery_times(progress: LearningProgress) -> dict[str, float]:
+    """Dated passes for the current outline. Legacy scores alone have no known date.
+
+    Derive these from the same snapshot as the map so resets, corrections and
+    withdrawn claims take effect without a second log or a database migration.
+    """
+    attempts: dict[str, list[QuizAttempt]] = defaultdict(list)
+    for attempt in progress.quiz_attempts:
+        attempts[attempt.knowledge_point_id].append(attempt)
+    qualitative: dict[str, float] = {}
+    visual: dict[str, dict[str, float]] = defaultdict(dict)
+    for event in progress.learning_evidence:
+        key = event.knowledge_point_id
+        if event.assessment_type == "qualitative" and event.result == "correct":
+            qualitative.setdefault(key, event.timestamp)
+        if task := _verified_visual_task(event):
+            visual[key].setdefault(task, event.timestamp)
+
+    dates: dict[str, float] = {}
+    for module in progress.modules:
+        for kp in module.knowledge_points:
+            if kp.project:
+                continue
+            key = kp.id
+            if kp.type in QUALITATIVE_TYPES:
+                passed = qualitative.get(key) if progress.qualitative_mastery.get(key) else None
+            else:
+                passing = _first_passing_attempt(kp, attempts.get(key, ()))
+                passed = passing.timestamp if passing else None
+            if passed is not None and kp.required_visual_tasks:
+                tasks = visual.get(key, {})
+                if all(task in tasks for task in kp.required_visual_tasks):
+                    passed = max(passed, *(tasks[task] for task in kp.required_visual_tasks))
+                else:
+                    passed = None
+            claim = progress.learner_mastery_overrides.get(key)
+            if claim and (passed is None or claim.created_at < passed):
+                passed = claim.created_at
+            if passed is not None and math.isfinite(passed) and passed > 0:
+                dates[key] = passed
+    return dates
 
 
 def learning_stage(progress: LearningProgress, kp_id: str) -> str:
@@ -684,6 +754,7 @@ __all__ = [
     "NextStep",
     "gate_kind",
     "gate_threshold",
+    "first_mastery_times",
     "is_assessed_mastered",
     "is_mastered",
     "mastery_source",

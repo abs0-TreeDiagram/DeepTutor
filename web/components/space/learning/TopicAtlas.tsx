@@ -1,6 +1,7 @@
 'use client'
 
 import { NotebookButton } from './StudyNotebook'
+import { useStudyProgress } from './StudyProgress'
 import { pageGridClass } from '@/components/layout/FeaturePage'
 import {
   LearningShell,
@@ -77,6 +78,7 @@ export function TopicAtlas({
   )
   const dueTopics = activeTopics.filter(topic => topic.reviews.some(review => review.due))
   const firstDueTopic = dueTopics[0]
+  const stats = useStudyProgress({ topics: activeTopics.filter(topic => topic.map.counts.total > 0) })
 
   return (
     <LearningShell
@@ -109,7 +111,8 @@ export function TopicAtlas({
         </div>
       }
       action={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+        {status === 'active' && stats.button}
         <NotebookButton />
         <button
           type="button"
@@ -122,6 +125,7 @@ export function TopicAtlas({
         </div>
       }
     >
+      {stats.dialog}
       {status === 'active' && dueCount > 0 && (
         <section className="mb-6 flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--muted-foreground)]/[0.07] px-4 py-3.5 text-sm text-[var(--foreground)] sm:flex-row sm:items-center">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--muted-foreground)]/15 text-[var(--muted-foreground)]">

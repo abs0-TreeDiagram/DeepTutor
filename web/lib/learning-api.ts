@@ -546,6 +546,8 @@ export interface ReviewStrategyInput {
 }
 
 export interface MasteryTopic extends LearningOrigin {
+  /** First valid main-path completion by point, as Unix seconds. Undated passes are omitted. */
+  first_mastered_at?: Record<string, number>;
   retired_project_ids?: string[];
   project_policy?: ProjectPolicy | null;
   tutorial_projects?: TutorialProjectSpec[];
@@ -935,7 +937,7 @@ export function setMasteryObjectiveOverride(
   objectiveId: string,
   mastered: boolean,
   note = "",
-): Promise<{ status: string; path_revision: number; map: MasteryMap }> {
+): Promise<{ status: string } & Pick<MasteryTopic, "path_revision" | "map" | "first_mastered_at">> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/objectives/${encodeURIComponent(objectiveId)}/override`,
     {

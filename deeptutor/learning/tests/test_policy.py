@@ -20,9 +20,11 @@ from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
     LearnerMasteryOverride,
+    LearningEvidence,
     LearningModule,
     LearningProgress,
     PendingQuestion,
+    ProjectSpec,
     QuizAttempt,
     RepetitionState,
     ReviewTask,
@@ -40,6 +42,93 @@ def _progress(*kps: KnowledgePoint) -> LearningProgress:
 
 def _kp(kp_id: str, kp_type: KnowledgeType, name: str = "") -> KnowledgePoint:
     return KnowledgePoint(id=kp_id, name=name or kp_id, type=kp_type, module_id="m1")
+
+
+def test_first_mastery_replays_original_capacities_and_corrected_attempts():
+    point = _kp("p", KnowledgeType.PROCEDURE)
+    point.assessment_capacity = 1
+    progress = _progress(point)
+    progress.quiz_attempts = [
+        QuizAttempt(
+            question_id=str(index),
+            knowledge_point_id="p",
+            timestamp=index,
+            assessment_capacity=2,
+            is_correct=index != 6,
+            independent=index != 2,
+            voided=index == 1,
+            result="partial" if index == 3 else None,
+        )
+        for index in range(1, 9)
+    ]
+    before = progress.model_dump()
+    assert policy.first_mastery_times(progress) == {"p": 5}
+    assert progress.model_dump() == before
+    progress.quiz_attempts[3].voided = True
+    assert policy.first_mastery_times(progress) == {"p": 8}
+    progress.quiz_attempts.pop()
+    assert policy.first_mastery_times(progress) == {}
+    assert not policy.is_mastered(progress, point)
+
+
+def test_first_mastery_uses_first_valid_claim_or_assessment_and_current_outline():
+    point = _kp("p", KnowledgeType.MEMORY)
+    project = _kp("project", KnowledgeType.PROCEDURE)
+    project.project = ProjectSpec(review=True)
+    progress = _progress(point, project, _kp("undated", KnowledgeType.MEMORY))
+    progress.mastery_levels["undated"] = 1.0
+    for key in ("p", "removed", "project"):
+        progress.learner_mastery_overrides[key] = LearnerMasteryOverride(
+            knowledge_point_id=key, created_at=12
+        )
+        progress.quiz_attempts.extend(
+            QuizAttempt(question_id=str(t), knowledge_point_id=key, timestamp=t, is_correct=True)
+            for t in (10, 20, 30, 40)
+        )
+    assert policy.first_mastery_times(progress) == {"p": 12}
+    progress.learner_mastery_overrides["p"].created_at = 50
+    assert policy.first_mastery_times(progress) == {"p": 30}
+    progress.learner_mastery_overrides.clear()
+    assert policy.first_mastery_times(progress) == {"p": 30}
+    assert policy.map_summary(progress)["counts"]["mastered"] == 2
+
+
+def test_first_mastery_waits_for_required_visual_tasks_and_tracks_legacy_passes():
+    point = _kp("p", KnowledgeType.MEMORY)
+    point.required_visual_tasks = ["identification", "comparison"]
+    progress = _progress(point, _kp("q", KnowledgeType.CONCEPT))
+    progress.quiz_attempts = [
+        QuizAttempt(
+            question_id="a",
+            knowledge_point_id="p",
+            timestamp=50,
+            assessment_capacity=1,
+            is_correct=True,
+        )
+    ]
+    progress.qualitative_mastery["q"] = True
+    progress.learning_evidence = [
+        LearningEvidence(
+            knowledge_point_id="q",
+            timestamp=t,
+            assessment_type="qualitative",
+            result="correct" if t > 10 else "partial",
+        )
+        for t in (10, 20, 30)
+    ]
+    for t, task in [(40, "identification"), (60, "comparison")]:
+        progress.learning_evidence.append(
+            LearningEvidence(
+                knowledge_point_id="p",
+                timestamp=t,
+                result="correct",
+                hints_used=int(t == 60),
+                visual_context={"task": task, "key_status": "verified"},
+            )
+        )
+    assert policy.first_mastery_times(progress) == {"q": 20}
+    progress.learning_evidence[-1].hints_used = 0
+    assert policy.first_mastery_times(progress) == {"q": 20, "p": 60}
 
 
 # ── per-type gate ──────────────────────────────────────────────────────────

@@ -228,6 +228,25 @@ class TestListProgress:
 
 
 class TestTopicProductApi:
+    def test_completion_times_agree_across_topic_list_and_study_and_follow_revocation(self, client):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        assert topic["first_mastered_at"] == {}
+        key = topic["map"]["modules"][0]["knowledge_points"][0]["id"]
+        override = f"{url}/objectives/{key}/override"
+        start = time.time()
+        marked = client.post(override, json={"mastered": True}).json()
+        dates = marked["first_mastered_at"]
+        assert start <= dates[key] <= time.time()
+        assert client.get(url + "?mode=study").json()["first_mastered_at"] == dates
+        row = client.get("/api/mastery-paths/topics").json()["topics"][0]
+        assert row["first_mastered_at"] == dates
+        assert row["path_revision"] == marked["path_revision"]
+        assert client.post(override, json={"mastered": False}).json()["first_mastered_at"] == {}
+
     def test_stale_editor_cannot_remove_a_new_waypoint_and_its_mastery(self, client):
         topic = client.post(
             "/api/mastery-paths/topics",

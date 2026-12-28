@@ -532,6 +532,7 @@ def _topic_payload_from_snapshot(
         "path_revision": progress.version,
         "next": step.to_dict(),
         "map": learning_policy.map_summary(projected, now=moment),
+        "first_mastered_at": learning_policy.first_mastery_times(projected),
         "reviews": _review_queue(projected, now=moment),
         "review_settings": _review_settings_payload(progress),
         # Who this goal is for. Null until intake has happened, which is also
@@ -1195,6 +1196,7 @@ async def set_learner_override(
         "status": "ok",
         "path_revision": progress.version,
         "map": learning_policy.map_summary(progress),
+        "first_mastered_at": learning_policy.first_mastery_times(progress),
     }
 
 

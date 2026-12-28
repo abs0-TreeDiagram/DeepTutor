@@ -35,6 +35,7 @@ import { LearnerProfileCard } from "@/components/space/learning/LearnerProfileCa
 import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
 import { NotebookButton } from "@/components/space/learning/StudyNotebook";
+import { useStudyProgress } from "@/components/space/learning/StudyProgress";
 import { EditTopicRouteDialog } from "@/components/space/learning/EditTopicRouteDialog";
 import { EditTopicMaterialsDialog } from "@/components/space/learning/EditTopicMaterialsDialog";
 import { LearningBoard } from "@/components/space/learning/LearningBoard";
@@ -78,6 +79,7 @@ export default function MasteryTopicPage() {
   const { t, i18n } = useTranslation();
   const zh = Boolean(i18n.language?.toLowerCase().startsWith("zh"));
   const [topic, setTopic] = useState<MasteryTopic | null>(null);
+  const stats = useStudyProgress({ topic });
   const archived = topic?.metadata.status === "archived";
   const [sessions, setSessions] = useState<TopicSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -241,7 +243,12 @@ export default function MasteryTopicPage() {
     );
     setTopic((previous) =>
       previous
-        ? { ...previous, map: result.map, path_revision: result.path_revision }
+        ? {
+            ...previous,
+            map: result.map,
+            path_revision: result.path_revision,
+            first_mastered_at: result.first_mastered_at,
+          }
         : previous,
     );
     await refresh();
@@ -617,9 +624,11 @@ export default function MasteryTopicPage() {
                 {progress}%
               </span>
             </div>
+            {stats.button}
           </div>
         </header>
 
+        {stats.dialog}
         {statusError && (
           <p role="alert" className="mb-2 text-sm text-[var(--destructive)]">
             {t("mastery.archive.error")}
