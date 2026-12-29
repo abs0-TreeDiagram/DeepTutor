@@ -71,7 +71,8 @@ def prepare(db):
 
 
 def test_interview_consent_and_undo(client, monkeypatch):
-    async def answer(system, inputs):
+    async def answer(system, inputs, *, selection=None):
+        assert selection is None
         assert "turns" not in inputs
         return {
             "reply": "是否保留？",
@@ -189,6 +190,72 @@ def test_history_model_cannot_author_private_details_or_fake_dates(client, tmp_p
     assert not forest_model.read()["activities"]
 
 
+def test_interview_model_persists_and_does_not_change_history_import(client, tmp_path, monkeypatch):
+    from deeptutor.multi_user import model_access
+    from deeptutor.services.llm import factory
+    from deeptutor.services.model_selection import runtime
+
+    prepare(tmp_path / "chat.db")
+    choice = {"profile_id": "private", "model_id": "interview"}
+    catalog = {"active": None, "options": [{**choice, "model": "example"}]}
+    monkeypatch.setattr(model_access, "allowed_llm_options", lambda: catalog)
+    calls = []
+    config = object()
+
+    def resolve(selection):
+        assert selection == choice
+        return config
+
+    async def chosen(actual, prompt, system_prompt, **kwargs):
+        assert actual is config and system_prompt == forest.INTERVIEW
+        assert "profile_id" not in prompt
+        calls.append(("chosen", json.loads(prompt)["message"]))
+        return json.dumps({"reply": "可以直接使用吗？", "changes": [], "follow_up": "scope"})
+
+    async def default(prompt, system_prompt, **kwargs):
+        calls.append(("default", system_prompt))
+        return json.dumps({"reply": "好的", "changes": []})
+
+    monkeypatch.setattr(runtime, "resolve_llm_config_for_selection", resolve)
+    monkeypatch.setattr(factory, "complete_with_config", chosen)
+    monkeypatch.setattr(factory, "complete", default)
+    assert client.get("/forest").json()["interview_model"] is None
+    state = send(client, "set_interview_model", llm_selection=choice)
+    assert not calls and not state["conversation"]
+    assert client.get("/forest").json()["interview_model"] == choice
+    assert "interview_model" not in forest_model.recall()
+    send(client, "chat", message="学过分析")
+    send(client, "organize")
+    previous = send(client, "chat", message="可直接使用")
+    reset = send(client, "set_interview_model", llm_selection=None)
+    assert reset["interview_model"] is None
+    assert reset["conversation"] == previous["conversation"] and reset["follow_up"] == "scope"
+    send(client, "chat", message="新的补充")
+    assert calls == [
+        ("chosen", "学过分析"),
+        ("default", forest.ORGANIZE),
+        ("chosen", "可直接使用"),
+        ("default", forest.INTERVIEW),
+    ]
+
+
+def test_unavailable_interview_model_cannot_fall_back_or_change_records(client, monkeypatch):
+    from deeptutor.multi_user import model_access
+    from deeptutor.services.llm import factory
+
+    choice = {"profile_id": "p", "model_id": "m"}
+    options = [choice]
+    monkeypatch.setattr(model_access, "allowed_llm_options", lambda: {"options": options})
+    monkeypatch.setattr(factory, "complete", lambda *a, **kw: pytest.fail("unexpected fallback"))
+    state = send(client, "set_interview_model", llm_selection=choice)
+    for invalid in [{}, "m", {**choice, "api_key": "ignored"}, {**choice, "profile_id": "other"}]:
+        send(client, "set_interview_model", 422, llm_selection=invalid)
+    options.clear()
+    assert "重新选择" in send(client, "chat", 422, message="私人信息")["detail"]
+    assert client.get("/forest").json() == state
+    assert send(client, "set_interview_model", llm_selection=None)["interview_model"] is None
+
+
 def test_failure_and_repair_preserve_interview(client, monkeypatch):
     from deeptutor.services.llm import factory
 
@@ -281,7 +348,7 @@ def test_confirmed_layers_project_only_approved_data_and_one_entry_per_topic(
     send(client, "create_node", name="分析", region="应用", topic_id=topic)
     send(client, "update_profile", kind="personal", text="个人资料")
 
-    async def propose(system, inputs):
+    async def propose(system, inputs, *, selection=None):
         if "turns" in inputs:
             return _activities(inputs)
         return dict(reply="待确认", changes=[dict(type="profile", kind="habit", text="草案")])
@@ -380,7 +447,7 @@ def test_scope_consent_editing_and_history_review_are_separate(client, tmp_path,
     prepare(tmp_path / "chat.db")
     calls = []
 
-    async def propose(system, inputs):
+    async def propose(system, inputs, *, selection=None):
         if "turns" in inputs:
             return _activities(inputs)
         assert "不要考核" in system and "依测度收敛" in system

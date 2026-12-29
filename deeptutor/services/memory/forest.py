@@ -159,13 +159,36 @@ def _proposal(state, raw, sources):
     return {"command": cmd, "preview": dict(kind=kind, action=action, title=title, detail=detail)}
 
 
-async def _generate(system, inputs):
-    from deeptutor.services.llm.factory import complete
+def _interview_model(selection):
+    """Validate saved choices again before sending any interview content."""
+    from deeptutor.multi_user.context import get_current_user
+    from deeptutor.multi_user.model_access import allowed_llm_options
+
+    if selection is None and get_current_user().is_admin:
+        return None
+    catalog = allowed_llm_options()
+    if selection is None:
+        selection = catalog["active"]
+    if not isinstance(selection, dict) or set(selection) != {"profile_id", "model_id"}:
+        raise ValueError("请为背景了解选择可用的模型。")
+    for item in catalog["options"]:
+        ref = {"profile_id": item["profile_id"], "model_id": item["model_id"]}
+        if selection == ref:
+            return ref
+    raise ValueError("背景了解所选的模型已不可用，请重新选择。")
+
+
+async def _generate(system, inputs, *, selection=None):
+    from deeptutor.services.llm.factory import complete, complete_with_config
+    from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
 
     try:
-        raw = await complete(
-            json.dumps(inputs, ensure_ascii=False), system_prompt=system, max_tokens=6144
-        )
+        prompt = json.dumps(inputs, ensure_ascii=False)
+        if selection is None:
+            raw = await complete(prompt, system_prompt=system, max_tokens=6144)
+        else:
+            config = await asyncio.to_thread(resolve_llm_config_for_selection, selection)
+            raw = await complete_with_config(config, prompt, system_prompt=system, max_tokens=6144)
         result = parse_json_response(raw, fallback=None)
         if isinstance(result, dict) and isinstance(result.get("changes"), list):
             return result
@@ -218,7 +241,8 @@ async def _propose(state, cmd):
             ],
             draft=[p["preview"] for p in interview],
         )
-        result = await _generate(INTERVIEW, inputs)
+        selection = await asyncio.to_thread(_interview_model, state.get("interview_model"))
+        result = await _generate(INTERVIEW, inputs, selection=selection)
         reply = model.clean(result.get("reply"), 16000)
         follow = result.get("follow_up")
         state["follow_up"] = follow if follow in ("offer", "scope") else None
@@ -316,6 +340,11 @@ async def operate(cmd):
         raise ValueError("缺少操作。")
     if action in ("chat", "organize"):
         await _propose(state, cmd)
+    elif action == "set_interview_model":
+        selection = cmd["llm_selection"]
+        state["interview_model"] = (
+            await asyncio.to_thread(_interview_model, selection) if selection is not None else None
+        )
     elif action == "settings":
         options = cmd.get("settings")
         if not isinstance(options, dict) or any(

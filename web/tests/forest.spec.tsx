@@ -15,8 +15,28 @@ import {
 import { layoutForest, connections } from '@/features/forest/layout'
 import { requestJson } from '@/shared/api/client'
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'zh' } }) }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ i18n: { language: 'zh' }, t: (value: string) => value }),
+}))
 vi.mock('@/shared/api/client', () => ({ requestJson: vi.fn() }))
+vi.mock('@/hooks/useLLMOptions', () => ({
+  useLLMOptions: () => ({
+    options: [
+      {
+        profile_id: 'p1',
+        model_id: 'm2',
+        model: 'sample-model',
+        model_name: 'Sample',
+        profile_name: 'Personal',
+        provider: 'openai',
+      },
+    ],
+    activeDefault: null,
+    loading: false,
+    error: false,
+    refresh: vi.fn(),
+  }),
+}))
 
 const fetchData = vi.mocked(requestJson)
 const node = (
@@ -331,6 +351,56 @@ describe('settings-only background interview', () => {
       revision: 7,
       action: 'verify',
     })
+  })
+
+  it('changes the interview model without sending the typed message and can reset to default', async () => {
+    const data = fixture()
+    const selection = { profile_id: 'p1', model_id: 'm2' }
+    const selected = { ...data, revision: 8, interview_model: selection }
+    fetchData
+      .mockResolvedValueOnce(data)
+      .mockResolvedValueOnce(selected)
+      .mockResolvedValueOnce({ ...data, revision: 9, interview_model: null })
+    render(<BackgroundManager onClose={() => {}} />)
+    const input = await screen.findByLabelText('补充背景')
+    fireEvent.change(input, { target: { value: '还没输入完' } })
+    const picker = within(screen.getByRole('group', { name: '背景了解模型' }))
+    fireEvent.click(picker.getByRole('button', { name: 'Select model' }))
+    // jsdom treats the native popover as hidden even after opening it.
+    fireEvent.click(picker.getByRole('button', { name: 'Sample | Personal', hidden: true }))
+    expect(await picker.findByText('sample-model')).toBeInTheDocument()
+    expect(input).toHaveValue('还没输入完')
+    fireEvent.click(picker.getByRole('button', { name: 'Select model' }))
+    fireEvent.click(
+      picker.getByRole('button', {
+        name: 'Use the active default model from Settings',
+        hidden: true,
+      })
+    )
+    expect(await picker.findByText('System default')).toBeInTheDocument()
+    expect(fetchData.mock.calls.slice(1).map(([, args]) => JSON.parse(String(args?.body)))).toEqual(
+      [
+        { revision: 7, action: 'set_interview_model', llm_selection: selection },
+        { revision: 8, action: 'set_interview_model', llm_selection: null },
+      ]
+    )
+  })
+
+  it('holds text and quick replies when a saved interview model disappears', async () => {
+    fetchData.mockResolvedValueOnce({
+      ...fixture(),
+      follow_up: 'scope',
+      interview_model: { profile_id: 'p1', model_id: 'gone' },
+    })
+    render(<BackgroundManager onClose={() => {}} />)
+    const input = await screen.findByLabelText('补充背景')
+    fireEvent.change(input, { target: { value: '未发送' } })
+    expect(screen.getByText('原模型已不可用，请重新选择。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '需要讲解' })).toBeDisabled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(fetchData).toHaveBeenCalledTimes(1)
+    expect(input).toHaveValue('未发送')
   })
 
   it('sends a conversation separately, discards one change and confirms with the new revision', async () => {

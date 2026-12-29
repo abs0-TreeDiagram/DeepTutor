@@ -220,6 +220,14 @@
 .compose:focus-within {
   border-color: var(--accent-forest);
 }
+.model {
+  min-width: 0;
+  max-width: 100%;
+  margin-right: auto;
+}
+.model button[aria-expanded] {
+  max-width: 100%;
+}
 .panel {
   display: flex;
   flex-direction: column;

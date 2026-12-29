@@ -2,6 +2,9 @@
 
 import { ArrowUp, Check, History, MessagesSquare, Plus, RefreshCw, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import ModelSelector from '@/components/chat/home/ModelSelector'
+import { useLLMOptions } from '@/hooks/useLLMOptions'
+import { sameLLMSelection } from '@/lib/llm-options'
 import { dateBoundary, type Entry, type Forest, type ForestSettings, type Submit } from './forest'
 import { useForest, useForestText } from './useForest'
 import { Feedback } from './Feedback'
@@ -369,6 +372,13 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
   const l = useForestText()
   const state = useForest()
   const { data, submit, busy } = state
+  const models = useLLMOptions()
+  const selected = data?.interview_model ?? null
+  const unavailable =
+    selected !== null &&
+    !models.loading &&
+    !models.error &&
+    !models.options.some(option => sameLLMSelection(option, selected))
   const [tab, setTab] = useState<'draft' | 'profile' | 'access'>('draft')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState('')
@@ -386,7 +396,7 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
 
   async function send(choice?: string) {
     const text = (choice ?? message).trim()
-    if (!text || busy) return
+    if (!text || busy || unavailable) return
     setPending(text)
     if (!choice) setMessage('')
     setTab('draft')
@@ -473,7 +483,12 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
             {data.follow_up && !pending && (
               <fieldset className={s.row + ' pb-2'} disabled={busy}>
                 {choices.map(choice => (
-                  <button key={choice} className={s.button} onClick={() => void send(choice)}>
+                  <button
+                    key={choice}
+                    disabled={unavailable}
+                    className={s.button}
+                    onClick={() => void send(choice)}
+                  >
                     {choice}
                   </button>
                 ))}
@@ -517,13 +532,44 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
                   }
                 }}
               />
-              <div className={s.row} style={{ justifyContent: 'space-between' }}>
+              {unavailable && (
+                <p role="alert" className={s.warning}>
+                  {l(
+                    '原模型已不可用，请重新选择。',
+                    'The previous model is unavailable. Choose another model.'
+                  )}
+                </p>
+              )}
+              <div className={s.row}>
+                <fieldset
+                  className={s.model}
+                  disabled={busy}
+                  aria-label={l('背景了解模型', 'Interview model')}
+                >
+                  <ModelSelector
+                    options={models.options}
+                    activeDefault={models.activeDefault}
+                    loading={models.loading}
+                    error={models.error}
+                    onRefresh={() => void models.refresh({ force: true })}
+                    value={selected}
+                    onChange={selection => {
+                      if (!sameLLMSelection(selection, selected))
+                        void submit({ action: 'set_interview_model', llm_selection: selection })
+                    }}
+                    helperText={l('仅用于背景了解对话', 'Only for this background interview')}
+                    allowSystemDefault
+                    placement="dialog"
+                    pinned
+                    compact
+                  />
+                </fieldset>
                 <small className={s.hint}>
                   {l('Shift + Enter 换行', 'Shift + Enter for a new line')}
                 </small>
                 <button
                   className={s.primary}
-                  disabled={!message.trim() || busy}
+                  disabled={!message.trim() || busy || unavailable}
                   onClick={() => void send()}
                 >
                   <ArrowUp size={14} />

@@ -30,7 +30,7 @@ def recall():
     with read_db(database()) as db:
         row = db.execute(
             "SELECT json_remove(content, '$.conversation', '$.pending', '$.batch', "
-            "'$.processed', '$.undo') FROM forest WHERE id=1"
+            "'$.processed', '$.undo', '$.interview_model') FROM forest WHERE id=1"
         ).fetchone()
     return json.loads(row[0]) if row else read()
 
@@ -273,6 +273,7 @@ def public(state):
         for item in state["pending"]
     ] or None
     result["follow_up"] = state.get("follow_up")
+    result["interview_model"] = state.get("interview_model")
     result["maintenance"] = dict(
         **state.get("maintenance", {}),
         processed=len(state["processed"]),

@@ -1,3 +1,5 @@
+import type { LLMSelection } from '@/features/chat/model/protocol'
+
 export interface ForestNode {
   id: string
   name: string
@@ -57,6 +59,7 @@ export interface Forest {
   profile: Entry[]
   activities: Activity[]
   conversation: { role: 'user' | 'assistant'; content: string }[]
+  interview_model?: LLMSelection | null
   draft: Change[] | null
   settings: ForestSettings
   can_undo: boolean
@@ -75,6 +78,7 @@ export interface Forest {
 
 export type Command =
   | { action: 'chat'; message: string }
+  | { action: 'set_interview_model'; llm_selection: LLMSelection | null }
   | { action: 'organize'; query?: string; since?: number; until?: number }
   | { action: 'confirm'; scope?: 'interview' | 'history' }
   | { action: 'undo' | 'verify' | 'finish_scope' }
