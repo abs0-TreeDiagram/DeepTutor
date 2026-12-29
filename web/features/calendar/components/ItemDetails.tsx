@@ -302,7 +302,9 @@ export function AutomationDetails({
         </Row>
       )}
       <p className="dt-cal-detail-hint">
-        {t('Dito set this up in a conversation and runs it at that time.')}
+        {run.project_id
+          ? '这项计划将在所属项目中运行。'
+          : t('Dito set this up in a conversation and runs it at that time.')}
       </p>
       <div className="dt-cal-detail-buttons">
         {run.session_id && (
@@ -315,7 +317,14 @@ export function AutomationDetails({
             {t('Open conversation')}
           </Link>
         )}
-        {confirming ? (
+        {run.project_id ? (
+          <Link
+            href={'/projects?project=' + encodeURIComponent(run.project_id)}
+            className="dt-cal-text-button"
+          >
+            打开项目管理计划
+          </Link>
+        ) : confirming ? (
           <button type="button" className="dt-cal-text-button dt-cal-danger" onClick={onCancel}>
             {t('Stop it for good')}
           </button>

@@ -162,6 +162,8 @@ class SQLiteCronRepository:
         owner = payload.get("owner") or {}
         if owner.get("kind") == "partner":
             return f"partner:{owner.get('partner_id') or ''}"
+        if owner.get("kind") == "project":
+            return f"project:{owner.get('user_id') or 'local-admin'}"
         return f"chat:{owner.get('user_id') or 'local-admin'}"
 
     @classmethod

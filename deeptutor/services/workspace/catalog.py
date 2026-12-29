@@ -143,7 +143,7 @@ class WorkspaceCatalogMixin:
         return WorkspaceBinding(row["workspace_id"], root, row["display_name"])
 
     def registered_bindings(self) -> list[WorkspaceBinding]:
-        """All non-default workspaces registered for the current owner.
+        """Active non-default workspaces registered for the current owner.
 
         Read-only enumeration for account-level aggregation (e.g. Memory L1
         snapshots, #1799). Bindings whose storage moved or grew symlinks are
@@ -152,6 +152,8 @@ class WorkspaceCatalogMixin:
         """
         out: list[WorkspaceBinding] = []
         for row in self._catalog():
+            if row.get("archived"):
+                continue
             try:
                 binding = self._registered_binding(row)
             except WorkspaceError:
@@ -402,6 +404,14 @@ class WorkspaceCatalogMixin:
                 row["display_name"] = name.strip()
             if archived is not None:
                 row["archived"] = archived
+                if archived:
+                    # Restoring a workspace must not automatically replay its project plans.
+                    from deeptutor.modules.catalog import module_enabled
+
+                    if module_enabled("calendar"):
+                        from deeptutor.services.projects.schedule import pause_jobs
+
+                        pause_jobs(workspace_id=workspace_id)
             conn.execute(
                 "UPDATE workspaces SET payload = ? WHERE id = ?",
                 (json.dumps(row, ensure_ascii=False), workspace_id),

@@ -2489,10 +2489,11 @@ class CronTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="cron",
             description=(
-                "Schedule a task to run later, list scheduled tasks, or "
-                "cancel one. When a task is due, its message is executed "
-                "as a new instruction in this same conversation and the "
-                "result is delivered here. action='schedule' needs "
+                "Schedule reminders or propose recurring project work. For daily/weekly "
+                "work in web chat use delivery='project' and a fixed cron_expr. Return the "
+                "tool's Markdown link verbatim so the learner can authorize files, choose a "
+                "project and enable the plan. A proposal alone schedules nothing. For simple "
+                "reminders use delivery='reminder' to notify here. action='schedule' needs "
                 "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
                 "`cron_expr`; 'list' shows this conversation's tasks; "
                 "'cancel' needs `job_id`. Times without a timezone are "
@@ -2505,6 +2506,16 @@ class CronTool(_PromptHintsMixin, BaseTool):
                     description="What to do.",
                     required=True,
                     enum=["schedule", "list", "cancel"],
+                ),
+                ToolParameter(
+                    name="delivery",
+                    type="string",
+                    description=(
+                        "project prepares a daily or weekly work plan in web chat, "
+                        "e.g. '0 9 * * *' or '0 9 * * 1'. reminder sends a short reminder."
+                    ),
+                    enum=["project", "reminder"],
+                    required=False,
                 ),
                 ToolParameter(
                     name="message",

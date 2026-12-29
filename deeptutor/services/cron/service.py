@@ -1,14 +1,11 @@
-"""Built-in cron service — scheduled tasks for chat and partners.
+"""Built-in cron service for chat, partners, and managed projects.
 
 A trimmed-down take on nanobot's CronService (docs/ref/nanobot): same job
 semantics (``at`` / ``every`` / ``cron`` schedules) with a WAL SQLite
 repository shared by every backend worker. Only the elected background leader
 runs the scheduler; any worker may safely create, inspect, or cancel jobs.
 
-Jobs carry an *owner*: a chat session (the reply is appended to that
-session) or a partner conversation (the prompt is injected into the
-partner's message bus and the reply rides the original IM channel). The
-executor lives in :mod:`deeptutor.services.cron.executor`.
+Each owner routes results to a chat, a partner channel, or a private project.
 """
 
 from __future__ import annotations
@@ -30,6 +27,7 @@ logger = logging.getLogger(__name__)
 # cheap, and it picks up externally-edited stores within a minute.
 _MAX_SLEEP_SECONDS = 60.0
 _MAX_RUN_HISTORY = 10
+_MAX_PROJECTS_IN_FLIGHT = 3
 
 
 def _now_ms() -> int:
@@ -51,7 +49,7 @@ class CronSchedule:
 class CronOwner:
     """Who scheduled the job and where its output goes."""
 
-    kind: str  # "chat" | "partner"
+    kind: str  # "chat" | "partner" | "project"
     user_id: str = ""  # chat: owning user
     is_admin: bool = True  # chat: scope restore
     session_id: str = ""  # chat: reply lands in this session
@@ -62,11 +60,15 @@ class CronOwner:
     chat_id: str = ""  # partner: originating chat
     session_key: str = ""  # partner: conversation key
     channel_meta: dict[str, Any] = field(default_factory=dict)  # partner: thread/reply metadata
+    project_id: str = ""
+    project_options: dict[str, Any] = field(default_factory=dict)
 
     @property
     def key(self) -> str:
         if self.kind == "partner":
             return f"partner:{self.partner_id}"
+        if self.kind == "project":
+            return f"project:{self.user_id or 'local-admin'}"
         return f"chat:{self.user_id or 'local-admin'}"
 
 
@@ -203,6 +205,7 @@ class CronService:
         self._loaded = False
         self._loaded_revision = -1
         self._timer_task: asyncio.Task | None = None
+        self._project_tasks: dict[tuple[str, str, str], asyncio.Task] = {}
         self._wake = asyncio.Event()
         self._running = False
 
@@ -322,6 +325,42 @@ class CronService:
             self._changed()
         return removed
 
+    def change_project_job(
+        self,
+        job_id: str,
+        owner: CronOwner,
+        *,
+        enabled: bool | None = None,
+        schedule: CronSchedule | None = None,
+        name: str = "",
+        message: str = "",
+    ) -> None:
+        if schedule is not None:
+            validate_schedule(schedule)
+
+        def edit(raw):
+            job = CronJob.from_dict(raw)
+            if (
+                job.owner.kind != "project"
+                or job.owner.key != owner.key
+                or job.owner.workspace_id != owner.workspace_id
+                or job.owner.project_id != owner.project_id
+            ):
+                raise KeyError(job_id)
+            if schedule is not None:
+                job.owner, job.schedule = owner, schedule
+                job.name, job.message = name, message
+            if enabled is not None:
+                job.enabled = enabled
+            job.state.next_run_at_ms = (
+                compute_next_run(job.schedule, _now_ms()) if job.enabled else None
+            )
+            return asdict(job)
+
+        self.repository.change(job_id, edit)
+        self.reload()
+        self._changed()
+
     def remove_owner_jobs(self, owner_key: str) -> int:
         """Drop every job belonging to *owner_key* (e.g. a destroyed partner)."""
         self._load()
@@ -364,6 +403,12 @@ class CronService:
             except asyncio.CancelledError:
                 pass
             self._timer_task = None
+        tasks = list(self._project_tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._project_tasks.clear()
 
     async def _loop(self) -> None:
         while self._running:
@@ -384,12 +429,31 @@ class CronService:
         due_times = [
             job.state.next_run_at_ms
             for job in self._jobs.values()
-            if job.enabled and job.state.next_run_at_ms
+            if job.enabled and job.state.next_run_at_ms and not self._project_busy(job)
         ]
         if not due_times:
             return _MAX_SLEEP_SECONDS
         delta_s = (min(due_times) - _now_ms()) / 1000
         return max(0.05, min(delta_s, _MAX_SLEEP_SECONDS))
+
+    @staticmethod
+    def _project_key(job: CronJob) -> tuple[str, str, str]:
+        return job.owner.key, job.owner.workspace_id, job.owner.project_id
+
+    def _project_busy(self, job: CronJob) -> bool:
+        return job.owner.kind == "project" and (
+            len(self._project_tasks) >= _MAX_PROJECTS_IN_FLIGHT
+            or self._project_key(job) in self._project_tasks
+        )
+
+    async def _run_project(self, job: CronJob) -> None:
+        try:
+            await self._run_job(job)
+        except Exception:
+            logger.exception("Project scheduler failed for %s", job.id)
+        finally:
+            self._project_tasks.pop(self._project_key(job), None)
+            self._wake.set()
 
     async def _tick(self) -> None:
         now = _now_ms()
@@ -410,7 +474,15 @@ class CronService:
                 continue
             if job.state.next_run_at_ms > now:
                 continue
-            await self._run_job(job)
+            # A long project draft should not block ordinary reminders. Re-read
+            # queued plans on the next tick, including any changes during the wait.
+            if self._running and job.owner.kind == "project":
+                if not self._project_busy(job):
+                    self._project_tasks[self._project_key(job)] = asyncio.create_task(
+                        self._run_project(job), name=f"cron:project:{job.id}"
+                    )
+            else:
+                await self._run_job(job)
 
     async def _run_job(self, job: CronJob) -> None:
         started = _now_ms()
@@ -433,7 +505,7 @@ class CronService:
                 )
             )
             latest.state.run_history = latest.state.run_history[-_MAX_RUN_HISTORY:]
-            if latest.schedule == job.schedule:
+            if latest.enabled and latest.schedule == job.schedule:
                 if latest.delete_after_run or latest.schedule.kind == "at":
                     return None
                 latest.state.next_run_at_ms = compute_next_run(latest.schedule, _now_ms())

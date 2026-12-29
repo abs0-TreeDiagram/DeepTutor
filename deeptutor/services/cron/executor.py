@@ -1,4 +1,4 @@
-"""Run a due cron job for its owner (chat session or partner conversation)."""
+"""Run a due job in its original account and workspace."""
 
 from __future__ import annotations
 
@@ -127,8 +127,7 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
 
 
 async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
-    """Run one chat turn in the owner's scope and append the exchange to the
-    originating session, so the result is waiting in their chat history."""
+    """Restore the owner's scope before dispatching chat reminders or project work."""
     from deeptutor.multi_user.models import CurrentUser
     from deeptutor.multi_user.paths import local_admin_user, scope_for_user, user_context
     from deeptutor.services.workspace.context import resolve_workspace_scope, workspace_context
@@ -136,6 +135,8 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
 
     if job.owner.is_admin:
         user = local_admin_user()
+        if job.owner.kind == "project" and job.owner.user_id and job.owner.user_id != user.id:
+            user = CurrentUser(job.owner.user_id, job.owner.user_id, "admin", user.scope)
     else:
         user = CurrentUser(
             id=job.owner.user_id,
@@ -144,15 +145,20 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
             scope=scope_for_user(job.owner.user_id, is_admin=False),
         )
 
-    prompt = _reminder_prompt(job)
     with user_context(user):
         # The session lives in the store of the workspace it was scheduled from.
         try:
             scope = resolve_workspace_scope(job.owner.workspace_id)
         except WorkspaceError:
             return "error", "workspace no longer exists"
+        if scope.archived:
+            return "skipped", "workspace archived"
         with workspace_context(scope):
-            return await _run_chat_turn(job, prompt)
+            if job.owner.kind == "project":
+                from deeptutor.services.projects.runner import execute_project_job
+
+                return await execute_project_job(job)
+            return await _run_chat_turn(job, _reminder_prompt(job))
 
 
 async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:

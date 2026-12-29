@@ -1,0 +1,212 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { TaskEditor, FileEditor } from '@/features/projects/Editors'
+import { api, type ProjectFile, type Overview } from '@/features/projects/api'
+import type { Save } from '@/features/projects/Editors'
+import ProjectsPage from '@/features/projects/ProjectsPage'
+import { selectWorkspace } from '@/lib/workspace-scope'
+import { saveWorkspace } from '@/lib/workspaces-api'
+
+const query = new URLSearchParams()
+vi.mock('next/navigation', () => ({ useSearchParams: () => query }))
+vi.mock('@/hooks/useActiveWorkspaceId', () => ({ useActiveWorkspaceId: () => '' }))
+vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: vi.fn() }))
+vi.mock('@/lib/workspaces-api', () => ({
+  listWorkspaces: async () => [
+    { workspace_id: 'general', kind: 'general', display_name: '通用' },
+    { workspace_id: 'internal', kind: 'workspace', display_name: '课程', follows_root: true },
+    { workspace_id: 'external', kind: 'workspace', display_name: '外部绑定', follows_root: false },
+  ],
+  saveWorkspace: vi.fn(async () => ({ workspace_id: 'created' })),
+}))
+vi.mock('@/lib/learning-api', () => ({ fetchMasteryTopicIndex: async () => [] }))
+vi.mock('@/lib/english', () => ({ listEnglish: async () => [] }))
+
+vi.mock('@/features/projects/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/projects/api')>()),
+  api: vi.fn(),
+}))
+
+const save: Save = async work => {
+  await work()
+}
+const shared: ProjectFile = {
+  id: 'shared',
+  name: '课堂讲义.md',
+  project: null,
+  kind: 'file',
+  size: 10,
+  editable: 1,
+  readable: 1,
+  archived: 0,
+  version: 1,
+  updated: 1,
+}
+const data: Overview = {
+  projects: [
+    { id: 'math', name: '数学', goal: '', revision: 1, source: '', archived: 0, updated: 1 },
+  ],
+  files: [
+    shared,
+    { ...shared, id: 'private', name: '笔记.md', project: 'math' },
+    { ...shared, id: 'hidden', name: '已归档.md', archived: 1 },
+  ],
+  plans: [],
+  archived: false,
+}
+beforeEach(() => {
+  // jsdom has no native modal dialog implementation.
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function () {
+    this.open = false
+  }
+  vi.mocked(api).mockResolvedValue({ id: 'new' })
+})
+
+it('shows a cron draft with the suggested wall time and consumes its token on confirmation', async () => {
+  render(
+    <TaskEditor
+      data={data}
+      busy={false}
+      save={save}
+      draft={{
+        id: 'opaque',
+        project: null,
+        name: '检查',
+        instruction: '核对资料',
+        clock: '08:30',
+        timezone: 'Asia/Shanghai',
+        weekday: 1,
+        source: 'chat:main',
+      }}
+    />
+  )
+  expect(screen.getByDisplayValue('08:30')).toBeTruthy()
+  expect(screen.getByDisplayValue('每周一')).toBeTruthy()
+  expect(api).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '创建项目并启用计划' }))
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '',
+      'POST',
+      expect.objectContaining({
+        source: 'chat:main',
+        plan: expect.objectContaining({ draft: 'opaque', weekday: 1, clock: '08:30' }),
+      })
+    )
+  )
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  Array.from(query.keys()).forEach(key => query.delete(key))
+})
+
+it('only switches to internal workspaces and creates one from its name', async () => {
+  vi.mocked(api).mockImplementation(async (path: string) => (path.includes('/runs') ? [] : data))
+  render(<ProjectsPage />)
+  expect(await screen.findByRole('heading', { name: '数学' })).toBeTruthy()
+  expect(screen.queryByText('外部绑定')).toBeNull()
+  fireEvent.change(screen.getByLabelText('当前工作区'), { target: { value: 'internal' } })
+  expect(selectWorkspace).toHaveBeenCalledWith('internal', '/projects')
+  fireEvent.click(screen.getByRole('button', { name: '新建工作区' }))
+  fireEvent.change(screen.getByLabelText('工作区名称'), { target: { value: '新课程' } })
+  fireEvent.click(screen.getByRole('button', { name: '创建并进入' }))
+  await waitFor(() => expect(saveWorkspace).toHaveBeenCalledWith({ name: '新课程' }))
+  await waitFor(() => expect(selectWorkspace).toHaveBeenCalledWith('created', '/projects'))
+})
+
+it('loads a saved plan link without creating a duplicate, and archived projects stay read-only', async () => {
+  query.set('plan', '1')
+  query.set('draft', 'used')
+  const archived = {
+    ...data,
+    projects: data.projects.map(p => ({ ...p, archived: 1 })),
+    draft: { project: 'math' },
+  }
+  vi.mocked(api).mockImplementation(async (path: string) =>
+    path.includes('/runs') ? [] : archived
+  )
+  render(<ProjectsPage />)
+  expect(await screen.findByRole('button', { name: '恢复项目' })).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: '添加计划' })).toBeNull()
+  expect(api).toHaveBeenCalledWith('?draft=used')
+})
+
+it('prepares a daily project from a main thread only after confirmation', async () => {
+  render(
+    <TaskEditor data={data} initialTask="核对课件" source="branch-a" busy={false} save={save} />
+  )
+  expect(api).not.toHaveBeenCalled()
+  expect(screen.queryByText(/笔记\.md/)).toBeNull()
+  expect(screen.queryByText(/已归档\.md/)).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: '创建项目并启用计划' }))
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '',
+      'POST',
+      expect.objectContaining({
+        name: '核对课件',
+        source: 'branch-a',
+        plan: expect.objectContaining({
+          files: ['shared'],
+          clock: '09:00',
+          gap_hours: 4,
+          weekday: null,
+        }),
+      })
+    )
+  )
+})
+
+it('allows weekly plans and drops private attachments on reassignment', async () => {
+  render(
+    <TaskEditor data={data} initialProject="math" initialTask="检查" busy={false} save={save} />
+  )
+  fireEvent.click(screen.getByLabelText(/笔记\.md/))
+  fireEvent.change(screen.getByLabelText(/所属项目/), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText(/所属项目/), { target: { value: 'math' } })
+  fireEvent.change(screen.getByLabelText(/周期/), { target: { value: '1' } })
+  fireEvent.click(screen.getByRole('button', { name: '启用计划' }))
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/items/math/plans',
+      'POST',
+      expect.objectContaining({
+        files: [],
+        weekday: 1,
+      })
+    )
+  )
+})
+
+it('retains an edited draft for save-as and sends its original revision', async () => {
+  vi.mocked(api).mockResolvedValueOnce({
+    ...shared,
+    body: '旧稿',
+    selected: 1,
+    history: [{ version: 1, created: 1, author: 'user' }],
+  })
+  render(<FileEditor project={null} original={shared} readOnly={false} busy={false} save={save} />)
+  const editor = await screen.findByRole('textbox', { name: '文档内容' })
+  fireEvent.change(editor, { target: { value: '我的修订' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存新版' }))
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/files',
+      'PUT',
+      expect.objectContaining({
+        file_id: 'shared',
+        version: 1,
+        body: '我的修订',
+      })
+    )
+  )
+  fireEvent.click(screen.getByRole('button', { name: '另存为' }))
+  expect(screen.getByDisplayValue('我的修订')).toBeTruthy()
+  expect(screen.getByDisplayValue('副本-课堂讲义.md')).toBeTruthy()
+})

@@ -89,6 +89,7 @@ export interface AutomationRun {
   expr: string | null
   every_seconds: number | null
   session_id: string | null
+  project_id?: string | null
   enabled: boolean
 }
 

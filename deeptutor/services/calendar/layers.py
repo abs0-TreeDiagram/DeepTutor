@@ -27,6 +27,7 @@ def read_layers(workspace_id, start, end, tzid):
     from deeptutor.modules.catalog import module_enabled
     from deeptutor.services.cron.service import compute_next_run, get_cron_service
     from deeptutor.services.practice.storage import _DUE_AT_SQL, PracticeStore
+    from deeptutor.services.projects.schedule import owner as project_owner
     from deeptutor.services.session import get_sqlite_session_store
 
     tz = zone(tzid)
@@ -103,8 +104,13 @@ def read_layers(workspace_id, start, end, tzid):
             ]
 
     automations = []
-    for job in get_cron_service().list_jobs(owner_key()):
-        if job.owner.kind != "chat" or job.owner.workspace_id != workspace_id or not job.enabled:
+    service = get_cron_service()
+    for job in service.list_jobs(owner_key()) + service.list_jobs(project_owner("").key):
+        if (
+            job.owner.kind not in {"chat", "project"}
+            or job.owner.workspace_id != workspace_id
+            or not job.enabled
+        ):
             continue
         at = job.state.next_run_at_ms
         if at is None:
@@ -130,7 +136,8 @@ def read_layers(workspace_id, start, end, tzid):
                     kind=job.schedule.kind,
                     expr=job.schedule.expr,
                     every_seconds=job.schedule.every_seconds,
-                    session_id=job.owner.session_id,
+                    session_id=job.owner.session_id or None,
+                    project_id=job.owner.project_id or None,
                 )
             )
             at = compute_next_run(job.schedule, at)

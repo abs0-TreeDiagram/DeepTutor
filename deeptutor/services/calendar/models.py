@@ -284,6 +284,7 @@ class AutomationRun(BaseModel):
     expr: str | None = None
     every_seconds: int | None = None
     session_id: str | None = None
+    project_id: str | None = None
     enabled: bool = True
 
 

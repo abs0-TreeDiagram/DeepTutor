@@ -10,6 +10,8 @@
   "paths": [
     "deeptutor/services/calendar",
     "deeptutor/services/cron",
+    "deeptutor/services/projects",
+    "deeptutor/api/routers/projects.py",
     "deeptutor/api/routers/calendar.py",
     "deeptutor/tools/cron_tool.py"
   ],
@@ -32,11 +34,23 @@
       },
       "auth": "learning",
       "order": 640
+    },
+    {
+      "reference": "deeptutor.api.routers.projects:router",
+      "options": {
+        "prefix": "/api/projects",
+        "tags": [
+          "projects"
+        ]
+      },
+      "auth": "learning",
+      "order": 641
     }
   ],
   "commands": [],
   "navigation": [
-    "/calendar"
+    "/calendar",
+    "/projects"
   ],
   "services": [
     {

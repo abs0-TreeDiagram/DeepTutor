@@ -116,6 +116,26 @@ def run_cron_action(kwargs: dict[str, Any]) -> CronActionOutcome:
             )
         try:
             schedule = _build_schedule(kwargs)
+            delivery = kwargs.get("delivery")
+            if owner.kind == "chat" and (
+                delivery == "project" or (
+                    not delivery and (
+                        schedule.kind == "cron" or schedule.every_seconds in {86400, 604800}
+                    )
+                )
+            ):
+                from deeptutor.services.projects.schedule import prepare_draft
+
+                link = prepare_draft(owner, str(kwargs.get("name") or "").strip(), message, schedule)
+                return CronActionOutcome(
+                    ok=True,
+                    text=(
+                        f"[确认项目计划]({link})\n"
+                        "请将上述链接原样提供给学习者。草案保留七天，"
+                        "须由学习者确认所属项目、资料与时间后才会启用。"
+                    ),
+                    meta={"project_draft": link},
+                )
             delete_after_run = kwargs.get("delete_after_run")
             job = service.add_job(
                 name=str(kwargs.get("name") or "").strip(),
