@@ -87,6 +87,7 @@ import {
 import { extractVisualizeResult } from "@/lib/visualize-types";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
+import { TopicMarker } from "../components/TopicMarker";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
@@ -2261,6 +2262,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                   ? () => onOpenConsultation(consultationEvents)
                   : undefined}
               />
+              {sessionId?.startsWith("life_") && <TopicMarker id={msg.id} />}
               {orphanedFailure ? (
                 <div
                   role="alert"
@@ -2528,6 +2530,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 )}
               </div>
             )}
+            {sessionId?.startsWith("life_") && <TopicMarker id={msg.id} />}
             {(() => {
               const threads = threadsForMessage(msg.id);
               return threads?.length && onOpenThread && onDeleteThread ? (

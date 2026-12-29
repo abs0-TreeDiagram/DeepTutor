@@ -212,6 +212,9 @@ class TurnRequestPreparer:
 
             payload = {**payload, "language": get_response_language(default="en")}
         raw_config = dict(payload.get("config", {}) or {})
+        expected_head = raw_config.pop("_lifelong_head", None)
+        if expected_head is not None:
+            payload["_lifelong_head"] = expected_head
         linked_task_ids = raw_config.pop("linked_task_ids", None)
         resource_reuse = raw_config.pop("_resource_reuse", None)
         persistent_kbs = raw_config.pop("_persistent_knowledge_bases", None)

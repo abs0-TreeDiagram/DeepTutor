@@ -1,5 +1,5 @@
 {
-  "fingerprint": "2993adef441618b7e984d68b0ffac60af3bdb578d48e5eb192a5f6cb1831d9e0",
+  "fingerprint": "b374a904bafd520f3549bd917e4103acd0d0e2ed642ef90781b08131b8717acf",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2204,6 +2204,64 @@
         ]
       }
     ],
+    "deeptutor.api.routers.lifelong:router": [
+      {
+        "path": "",
+        "name": "open_main",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "",
+        "name": "graph",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{sid}/history",
+        "name": "history",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{sid}/fork",
+        "name": "fork",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{sid}/draft",
+        "name": "draft",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{sid}/close",
+        "name": "close",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{sid}/version",
+        "name": "switch_version",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
     "deeptutor.api.routers.calendar:router": [
       {
         "path": "/export.ics",
@@ -2323,6 +2381,120 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.projects:router": [
+      {
+        "path": "",
+        "name": "overview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "",
+        "name": "create",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/items/{pid}",
+        "name": "update",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/files",
+        "name": "save_file",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/files",
+        "name": "import_file",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/files/{fid}",
+        "name": "read_file",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/files/{fid}",
+        "name": "archive_file",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/files/{fid}",
+        "name": "remove_file",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/items/{pid}/runs",
+        "name": "runs",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/items/{pid}/runs/{rid}",
+        "name": "suggestion",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/items/{pid}/run",
+        "name": "run_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/items/{pid}/plans",
+        "name": "create_plan",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/items/{pid}/plans/{job_id}",
+        "name": "update_plan",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/items/{pid}/plans/{job_id}/{action}",
+        "name": "plan_action",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
@@ -3120,6 +3292,14 @@
       {
         "path": "/forest",
         "name": "knowledge_forest",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/forest/layers",
+        "name": "confirmed_memory",
         "kind": "http",
         "methods": [
           "GET"
@@ -5063,6 +5243,22 @@
       }
     ],
     "deeptutor.api.routers.personas:router": [
+      {
+        "path": "/personas/companion/default",
+        "name": "read_companion",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/personas/companion/default",
+        "name": "update_companion",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
       {
         "path": "/personas",
         "name": "list_personas",

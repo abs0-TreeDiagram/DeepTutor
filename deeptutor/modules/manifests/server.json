@@ -111,6 +111,15 @@
       "order": 634
     },
     {
+      "reference": "deeptutor.api.routers.lifelong:router",
+      "options": {
+        "prefix": "/api/lifelong",
+        "tags": ["lifelong"]
+      },
+      "auth": "learning",
+      "order": 636
+    },
+    {
       "reference": "deeptutor.api.routers.learning_journal:router",
       "options": {
         "prefix": "/api/learning-journal",

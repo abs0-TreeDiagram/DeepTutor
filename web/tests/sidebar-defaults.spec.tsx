@@ -12,7 +12,7 @@ import {
 
 beforeEach(() => localStorage.clear());
 
-it("new profiles see five primary entries and two folded features", () => {
+it("new profiles see main chat, timeline and projects, with archives folded", () => {
   expect(readNavLayout()).toBeNull();
   const resolved = resolveNavLayout(
     PRIMARY_NAV_HREFS,
@@ -21,13 +21,15 @@ it("new profiles see five primary entries and two folded features", () => {
   );
   expect(resolved.visible).toEqual([
     "/chat",
+    "/lifelong",
+    "/projects",
     "/partners",
     "/learning",
     "/space",
     "/calendar",
     "/kanban",
   ]);
-  expect(resolved.collapsed).toEqual(["/co-writer", "/agents"]);
+  expect(resolved.collapsed).toEqual(["/projects?archive=1", "/co-writer", "/agents"]);
   expect(resolved.customized).toBe(false);
   expect(SECONDARY_NAV.map(item => item.href)).toEqual(["/settings"]);
 });

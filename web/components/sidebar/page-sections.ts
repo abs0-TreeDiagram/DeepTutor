@@ -1,4 +1,4 @@
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, GitBranch, FolderKanban, Archive } from 'lucide-react'
 import { Columns3, LayoutGrid, MessageCircle, PenLine, Plus, type LucideIcon } from 'lucide-react'
 import {
   HomeShelfIcon,
@@ -66,6 +66,9 @@ export function pageSections({
       icon: HomeShelfIcon,
       pages: [
         { href: '/chat', label: t('Chat'), icon: MessageCircle },
+        { href: '/lifelong', label: t('Learning timeline'), icon: GitBranch, account: true },
+        { href: '/projects', label: t('Study projects'), icon: FolderKanban },
+        { href: '/projects?archive=1', label: t('Archive'), icon: Archive },
         { href: '/calendar', label: t('Calendar'), icon: CalendarDays, account: true },
         { href: '/kanban', label: t('Task Board'), icon: Columns3 },
         { href: '/co-writer', label: t('Co-Writer'), icon: PenLine },

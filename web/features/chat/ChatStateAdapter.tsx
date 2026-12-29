@@ -112,6 +112,7 @@ import {
   type LLMOption,
 } from "@/lib/llm-options";
 import { notify } from "@/lib/notifications";
+import { timeline } from "@/lib/lifelong";
 import { forwardReaderAction } from "@/lib/reading-reader-action";
 import {
   normalizeReadingMaterialId,
@@ -3628,7 +3629,9 @@ export function ChatStateAdapterProvider({
         persona: effectivePersona,
         memoryReferences: effectiveMemoryReferences,
         llmSelection: effectiveLLMSelection,
-        capabilityConfig: finalTurnConfig,
+        capabilityConfig: session.sessionId?.startsWith("life_") && (tipId == null || isPersistedMessageId(tipId))
+          ? { ...finalTurnConfig, _lifelong_head: tipId ?? 0 }
+          : finalTurnConfig,
         // Send ``parent_message_id`` only when we have a persisted
         // server id to chain under, or when the caller explicitly pinned
         // a parent (incl. ``null`` for editing the session's first
@@ -4390,6 +4393,16 @@ export function ChatStateAdapterProvider({
       if (!session) return;
       const parentKey =
         parentMessageId == null ? "null" : String(parentMessageId);
+      const sid = session.sessionId;
+      if (sid?.startsWith("life_") && isPersistedMessageId(childId)) {
+        const visible = buildVisiblePath(session.messages, session.selectedBranches).messages;
+        const mid = visible.find(m => (m.parentMessageId ?? null) === parentMessageId)?.id;
+        if (!mid || mid === childId) return;
+        void timeline("/" + sid + "/version", { mid, selected: childId })
+          .then(() => loadSession(sid, { revalidate: true }))
+          .catch(error => notify(error.message, { tone: "error" }));
+        return;
+      }
       dispatch({
         type: "SET_SELECTED_BRANCH",
         key,
@@ -4409,7 +4422,7 @@ export function ChatStateAdapterProvider({
         console.warn("Failed to persist branch selection:", err);
       });
     },
-    [],
+    [loadSession],
   );
 
   const deleteTurn = useCallback(

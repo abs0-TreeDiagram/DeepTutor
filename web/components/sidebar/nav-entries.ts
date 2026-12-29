@@ -1,4 +1,4 @@
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, GitBranch, FolderKanban, Archive } from 'lucide-react'
 import { LEARNING_HUB } from '@/lib/learning-routes'
 import {
   Bot,
@@ -47,6 +47,9 @@ export const PRIMARY_NAV: NavEntry[] = [
     requires: 'llm',
     surfaces: ['chat'],
   },
+  { href: '/lifelong', label: 'Learning timeline', icon: GitBranch, surfaces: ['chat'] },
+  { href: '/projects', label: 'Study projects', icon: FolderKanban, surfaces: ['chat'] },
+  { href: '/projects?archive=1', label: 'Archive', icon: Archive, surfaces: ['chat'], defaultCollapsed: true },
   {
     href: '/partners',
     label: 'Partners',

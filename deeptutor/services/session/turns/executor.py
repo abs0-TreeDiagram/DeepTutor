@@ -330,6 +330,30 @@ class TurnExecutor:
             persist_user_message = bool(payload.get("persist_user_message", True))
             is_regenerate = bool(payload.get("regenerate", False))
             raw_user_content = str(payload.get("content", "") or "")
+            topic_background = ""
+            private_memory = bool(side_chat_context)
+            allowed_builtins = [] if side_chat_context else None
+            if session_id.startswith("life_"):
+                from deeptutor.agents._shared.tool_composition import AUTO_MOUNTED_TOOLS
+                from deeptutor.services.session.lifelong import background
+
+                session = await self.store.get_session(session_id)
+                prefs = (session or {}).get("preferences") or {}
+                if prefs.get("lifelong_kind") == "branch":
+                    private_memory = True
+                    if not side_chat_context:
+                        allowed_builtins = sorted(AUTO_MOUNTED_TOOLS - {"write_memory", "learning_update"})
+                if prefs.get("lifelong_kind"):
+                    topic_background = await asyncio.to_thread(
+                        background, self.store, session_id, raw_user_content, payload.get("_lifelong_head")
+                    )
+            if private_memory:
+                from deeptutor.modules.catalog import module_enabled
+
+                if module_enabled("memory"):
+                    from deeptutor.services.memory.store import private_memory_turn
+
+                    resource_scope.enter_context(private_memory_turn())
             # Edit-branching tip: when the FE includes ``parent_message_id``
             # (even as ``null``), the new user message attaches at that
             # exact parent — creating a sibling of any existing children
@@ -1017,6 +1041,8 @@ class TurnExecutor:
                     if background:
                         memory_context = "\n\n".join(filter(None, (memory_context, background)))
 
+            if topic_background:
+                memory_context = "\n\n".join(filter(None, (memory_context, topic_background)))
             conversation_history = list(history_result.conversation_history)
             conversation_context_text = history_result.context_text
 
@@ -1067,7 +1093,7 @@ class TurnExecutor:
             # searches. Side chats stay isolated from global memory, regenerate
             # turns do not persist a user row, and trace capture must never
             # break the turn.
-            if new_user_message_id is not None and not side_chat_context:
+            if new_user_message_id is not None and not private_memory:
                 trace_text = raw_user_content.strip()
                 if trace_text:
                     try:
@@ -1110,7 +1136,7 @@ class TurnExecutor:
                 enabled_tools=payload.get("tools"),
                 # A side chat stays isolated from global memory and every
                 # other auto-mounted built-in.
-                allowed_builtin_tools=[] if side_chat_context else None,
+                allowed_builtin_tools=allowed_builtins,
                 active_capability=payload.get("capability"),
                 knowledge_bases=payload.get("knowledge_bases", []),
                 attachments=attachments,

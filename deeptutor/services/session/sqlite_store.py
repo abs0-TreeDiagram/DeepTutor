@@ -247,6 +247,12 @@ class QuestionBankQuery:
         )
 
 
+def _is_lifelong(conn: sqlite3.Connection, sid: str) -> bool:
+    return sid.startswith("life_") and conn.execute(
+        "SELECT 1 FROM lifelong_lines WHERE session_id=?", (sid,)
+    ).fetchone() is not None
+
+
 class SQLiteSessionStore:
     """Persist unified chat sessions and messages in a SQLite database."""
 
@@ -312,6 +318,20 @@ class SQLiteSessionStore:
 
                 CREATE INDEX IF NOT EXISTS idx_messages_session_created
                     ON messages(session_id, created_at, id);
+                CREATE TABLE IF NOT EXISTS lifelong_lines (
+                    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
+                    source TEXT, anchor INTEGER, quote TEXT DEFAULT '',
+                    closed REAL, merged_at INTEGER, summary TEXT DEFAULT '', questions TEXT DEFAULT ''
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS lifelong_single_main
+                    ON lifelong_lines(kind) WHERE kind='main';
+                CREATE TABLE IF NOT EXISTS lifelong_path (
+                    session_id TEXT NOT NULL REFERENCES lifelong_lines(session_id) ON DELETE CASCADE,
+                    pos INTEGER NOT NULL,
+                    message_id INTEGER UNIQUE NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                    PRIMARY KEY(session_id, pos)
+                );
                 -- ``idx_messages_parent`` is created after the
                 -- parent_message_id migration runs (see below). Putting it
                 -- in this script would fail on legacy DBs where the column
@@ -1531,6 +1551,10 @@ class SQLiteSessionStore:
             with self._connect() as conn:
                 # Serialize the active-turn check and insert across processes.
                 conn.execute("BEGIN IMMEDIATE")
+                if _is_lifelong(conn, session_id):
+                    from .lifelong import assert_open
+
+                    assert_open(conn, session_id)
                 session = conn.execute(
                     "SELECT id FROM sessions WHERE id = ?", (session_id,)
                 ).fetchone()
@@ -2125,6 +2149,8 @@ class SQLiteSessionStore:
 
     def _delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
+            if _is_lifelong(conn, session_id):
+                return False
             cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
         return cur.rowcount > 0
@@ -2135,6 +2161,8 @@ class SQLiteSessionStore:
 
     def _soft_delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
+            if _is_lifelong(conn, session_id):
+                return False
             cur = conn.execute(
                 "UPDATE sessions SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
                 (time.time(), session_id),
@@ -2206,6 +2234,13 @@ class SQLiteSessionStore:
                 raise ValueError(f"Session not found: {session_id}")
 
             resolved_parent_id: int | None
+            is_topic = _is_lifelong(conn, session_id)
+            if is_topic:
+                from .lifelong import assert_open, head, index_message
+
+                assert_open(conn, session_id)
+                if isinstance(parent_message_id, _Unset):
+                    parent_message_id = head(conn, session_id)
             if isinstance(parent_message_id, _Unset):
                 # Legacy auto-append path: chain off the latest row in the
                 # session so the linear thread stays connected.
@@ -2254,6 +2289,8 @@ class SQLiteSessionStore:
                     raise ValueError("Previous assistant message no longer exists")
                 self._detach_threads_for_messages_sync(conn, session_id, [old_id])
 
+            if is_topic:
+                index_message(conn, session_id, resolved_parent_id, int(cur.lastrowid))
             # Title is no longer derived from the first user message — the
             # turn runtime calls an LLM to generate a real summary title
             # once the first user+assistant pair is complete. Until then
@@ -2653,6 +2690,11 @@ class SQLiteSessionStore:
             detached_thread_ids = self._detach_threads_for_messages_sync(
                 conn, session_id, ids_to_delete
             )
+            if _is_lifelong(conn, session_id):
+                from .lifelong import assert_open, rebuild
+
+                assert_open(conn, session_id)
+                rebuild(conn, session_id)
 
             session_row = conn.execute(
                 "SELECT summary_up_to_msg_id FROM sessions WHERE id = ?",
@@ -2990,6 +3032,11 @@ class SQLiteSessionStore:
 
         def read() -> list[dict[str, Any]]:
             with self._connect() as conn:
+                is_topic = _is_lifelong(conn, session_id)
+                scope = (
+                    " AND id IN (SELECT message_id FROM lifelong_path"
+                    " WHERE session_id=? ORDER BY pos DESC LIMIT 160)" if is_topic else ""
+                )
                 rows = conn.execute(
                     """
                     SELECT id, parent_message_id, role,
@@ -2997,9 +3044,9 @@ class SQLiteSessionStore:
                            CASE WHEN role = 'user' AND json_valid(metadata_json)
                                 THEN json_quote(json_extract(metadata_json, '$.request_snapshot'))
                            END AS snapshot
-                    FROM messages WHERE session_id = ? ORDER BY id
-                    """,
-                    (session_id,),
+                    FROM messages WHERE session_id = ?
+                    """ + scope + " ORDER BY id",
+                    (session_id, session_id) if is_topic else (session_id,),
                 )
                 return [
                     {
@@ -3158,6 +3205,10 @@ class SQLiteSessionStore:
         self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:
         with self._connect() as conn:
+            if _is_lifelong(conn, session_id):
+                from .lifelong import context_rows
+
+                return context_rows(conn, self, session_id, leaf_message_id)
             if leaf_message_id is None:
                 rows = conn.execute(
                     """
@@ -3335,6 +3386,7 @@ class SQLiteSessionStore:
             + """
             AND COALESCE(json_extract(s.preferences_json, '$.workspace_id'), '') = ?
             AND COALESCE(json_extract(s.preferences_json, '$.archived'), 0) = 0
+            AND json_extract(s.preferences_json, '$.lifelong_kind') IS NULL
             AND COALESCE(json_extract(s.preferences_json, '$.parent_session_id'), '') = ''
         """
         )
@@ -3537,6 +3589,10 @@ class SQLiteSessionStore:
                 **(preferences or {}),
             }
             merged = upgrade_workspace_preferences(merged)
+            if _is_lifelong(conn, session_id):
+                from .lifelong import protect_preferences
+
+                protect_preferences(conn, session_id, merged, preferences)
             # ``touch=False`` records metadata (a link, a migration) without
             # making the conversation look recently used.
             cur = conn.execute(
@@ -3607,7 +3663,17 @@ class SQLiteSessionStore:
         session = await self.get_session(session_id)
         if session is None:
             return None
-        session["messages"] = await self.get_messages(session_id)
+        if session.get("preferences", {}).get("lifelong_kind"):
+            from .lifelong import live_messages
+
+            def read_tail():
+                with self._connect() as conn:
+                    return live_messages(conn, self, session_id)
+
+            session["messages"] = await self._run(read_tail)
+            session["lifelong_head"] = session["messages"][-1]["id"] if session["messages"] else None
+        else:
+            session["messages"] = await self.get_messages(session_id)
         redact_private_message_metadata(session["messages"])
         session["active_turns"] = await self.list_active_turns(session_id)
         return session

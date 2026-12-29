@@ -149,6 +149,7 @@ import {
 import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatalog";
 import { browserStorage } from "@/shared/storage";
 import { downloadChatMarkdown } from "@/lib/chat-export";
+import { LifelongFrame } from "./LifelongFrame";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
@@ -372,6 +373,7 @@ export default function ChatWorkspace() {
   } = useChatStateAdapter();
 
   const entrySessionId = useRef(state.sessionId);
+  const [closedTopic, setClosedTopic] = useState("");
   const [replyLanguageSavingKey, setReplyLanguageSavingKey] = useState<string | null>(null);
   const replyLanguageSaveRef = useRef<{ key: string; pending: Promise<void> } | null>(null);
   const handleReplyLanguageChange = useCallback((value: string) => {
@@ -2835,7 +2837,7 @@ export default function ChatWorkspace() {
                   label={t("Activity")}
                   title={t("Session activity, attachments & previews")}
                 />
-                <ChatSessionMenu
+                {!state.sessionId?.startsWith("life_") && <ChatSessionMenu
                   sessionId={state.sessionId}
                   workspaceId={sessionStoreId}
                   row={sessionOrganization}
@@ -2850,10 +2852,18 @@ export default function ChatWorkspace() {
                   onOrganized={applySessionOrganization}
                   onMoved={handleSessionMoved}
                   onDeleted={handleSessionDeleted}
-                />
+                />}
               </PageBarSlot>
             </div>
             <div className="flex w-full flex-1 min-h-0 flex-col">
+              <LifelongFrame
+                sid={state.sessionId}
+                selection={selectedPassage}
+                streaming={state.isStreaming}
+                count={state.messages.length}
+                onClosed={setClosedTopic}
+                onReload={loadSession}
+              >
               {sessionLoading || sessionLoadFailed ? (
                 <div className="flex w-full flex-1 min-h-0 justify-center px-6">
                   <div className="h-full w-full max-w-[960px]">
@@ -2930,6 +2940,7 @@ export default function ChatWorkspace() {
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList
                         readRanges
+                        readOnly={Boolean(closedTopic && closedTopic === state.sessionId)}
                         masteryStudy={state.workspaceMode === "mastery_path"}
                         messages={state.messages}
                         isStreaming={state.isStreaming}
@@ -3006,6 +3017,7 @@ export default function ChatWorkspace() {
                 </div>
               )}
 
+              </LifelongFrame>
               {/* Submission failure banner (#1594): the server never received
                  the message, so the error belongs next to the composer — not
                  rendered as an assistant reply — with the message's text kept
@@ -3056,7 +3068,7 @@ export default function ChatWorkspace() {
               ) : null}
               <ChatComposer
                 customizable
-                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || Boolean(closedTopic && closedTopic === state.sessionId)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}

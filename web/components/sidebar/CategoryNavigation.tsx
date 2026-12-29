@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, GitBranch, FolderKanban, Archive } from 'lucide-react'
 
 import { useId, useState, startTransition, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
@@ -235,6 +235,9 @@ export function CategoryBody({
           )}
           <Section title={t('navigation.workspace')}>
             {[
+              { href: '/lifelong', label: 'Learning timeline', icon: GitBranch },
+              { href: '/projects', label: 'Study projects', icon: FolderKanban },
+              { href: '/projects?archive=1', label: 'Archive', icon: Archive },
               { href: '/calendar', label: 'Calendar', icon: CalendarDays },
               { href: '/kanban', label: 'Task Board', icon: Columns3 },
               { href: '/co-writer', label: 'Co-Writer', icon: PenLine },

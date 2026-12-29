@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, GitBranch, FolderKanban, Archive } from 'lucide-react'
 
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -82,6 +82,9 @@ export function CommandPalette({
       { id: 'new-chat', label: t('navigation.newChat'), icon: glyph(PenLine), run: onNewChat },
       ...categories.map(item => ({ id: `category:${item.id}`, label: t(item.label), icon: glyph(item.icon), run: go(item.href) })),
       ...[
+        { href: '/lifelong', label: 'Learning timeline', icon: GitBranch },
+        { href: '/projects', label: 'Study projects', icon: FolderKanban },
+        { href: '/projects?archive=1', label: 'Archive', icon: Archive },
         { href: '/calendar', label: 'Calendar', icon: CalendarDays },
               { href: '/kanban', label: 'Task Board', icon: Columns3 },
         { href: '/co-writer', label: 'Co-Writer', icon: PenLine },
