@@ -12,12 +12,18 @@ export const TopicContext = createContext<{
   inspect: (mid: number) => void
 } | null>(null)
 
-export function MergeRecord({ item }: { item: Topic }) {
+export function MergeRecord({ item, compact }: { item: Topic; compact?: boolean }) {
   return (
-    <details className="my-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
+    <details
+      className={
+        compact
+          ? 'mt-1.5 text-xs leading-relaxed'
+          : 'my-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm'
+      }
+    >
       <summary className="cursor-pointer">
-        <GitMerge className="mr-2 inline text-teal-600" size={16} />
-        {item.title} · 已合并
+        <GitMerge className="mr-1 inline text-teal-600" size={compact ? 13 : 16} />
+        {compact ? '合并记录' : item.title + ' · 已合并'}
       </summary>
       <div className="mt-3 whitespace-pre-wrap break-words">{item.summary}</div>
       {item.questions && (
@@ -32,7 +38,7 @@ export function MergeRecord({ item }: { item: Topic }) {
   )
 }
 
-export function TopicMarker({ id }: { id?: number | string }) {
+export function TopicMarker({ id, inHistory }: { id?: number | string; inHistory?: boolean }) {
   const ctx = useContext(TopicContext)
   if (!ctx || !id || !(Number(id) > 0)) return null
   return (
@@ -53,7 +59,7 @@ export function TopicMarker({ id }: { id?: number | string }) {
       >
         <GitBranch size={13} /> 从这里分出
       </button>
-      {ctx.versions.has(Number(id)) && (
+      {!inHistory && ctx.versions.has(Number(id)) && (
         <button className="ml-3 underline" onClick={() => ctx.inspect(Number(id))}>
           查看原文与版本
         </button>
@@ -61,7 +67,7 @@ export function TopicMarker({ id }: { id?: number | string }) {
       {ctx.records
         .filter(r => r.merged_at === Number(id))
         .map(r => (
-          <MergeRecord key={r.session_id} item={r} />
+          <MergeRecord key={r.session_id} item={r} compact={inHistory} />
         ))}
     </div>
   )

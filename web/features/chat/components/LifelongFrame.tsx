@@ -1,13 +1,24 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef, useLayoutEffect, type ReactNode } from 'react'
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  type ReactNode,
+  type KeyboardEvent,
+} from 'react'
 import { useRouter } from 'next/navigation'
 import {
   GitBranch,
   GitMerge,
   History,
   Network,
-  X,
+  ChevronsLeft,
+  Search,
   CalendarPlus,
   ArrowUp,
   ArrowDown,
@@ -28,12 +39,23 @@ type Props = {
   onReload: (id: string, options: { revalidate: true }) => Promise<unknown>
 }
 type Panel = 'graph' | 'archive' | 'history' | 'fork' | 'merge' | 'abandon' | 'plan' | ''
+type Control = Exclude<Panel, 'archive' | ''>
+const labels = {
+  fork: '新建话题分支',
+  merge: '结束并合并',
+  abandon: '放弃分支',
+  plan: '安排项目任务',
+  graph: '话题关系',
+  archive: '已结束的话题',
+  history: '回看历史',
+}
 const button =
-  'inline-flex shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[var(--muted)] disabled:opacity-50'
+  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[var(--muted)] aria-expanded:bg-[var(--muted)] aria-expanded:font-medium disabled:opacity-50'
 const primary =
   button +
   ' bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 hover:!bg-[var(--foreground)]'
-const field = 'min-w-0 rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm'
+const field =
+  'min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-[13px]'
 const when = (ts: number) =>
   new Date(ts * 1000).toLocaleString(undefined, {
     year: 'numeric',
@@ -64,6 +86,7 @@ function Frame({
   const [anchor, setAnchor] = useState<number>()
   const [quote, setQuote] = useState('')
   const [title, setTitle] = useState('')
+  const [task, setTask] = useState('')
   const [thread, setThread] = useState<string>()
   const [summary, setSummary] = useState('')
   const [questions, setQuestions] = useState('')
@@ -82,6 +105,63 @@ function Frame({
     [main, topics]
   )
   const reader = useRef<HTMLDivElement>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const sidebar = useRef<HTMLElement>(null)
+  const panelId = useId()
+  const [drawer, setDrawer] = useState(false)
+  const isOpen = panel !== ''
+  const active = panel === 'archive' ? 'graph' : panel
+  const pin = useRef<{ root: HTMLElement; node: HTMLElement; top: number } | null>(null)
+
+  // The app sidebar and Dito can both be open, so the viewport is not a
+  // reliable measure of the space still available for the conversation.
+  useLayoutEffect(() => {
+    const host = reader.current
+    if (!host) return
+    const measure = () => setDrawer(host.clientWidth > 0 && host.clientWidth < 840)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+
+  // The chat disables browser scroll anchoring for streaming. Keep the same
+  // visible paragraph when docking the panel rewraps earlier replies.
+  const rememberReadingPosition = useCallback(() => {
+    const root = reader.current?.querySelector<HTMLElement>('[data-chat-scroll-root]')
+    if (
+      !root ||
+      root.scrollTop === 0 ||
+      root.scrollHeight - root.clientHeight - root.scrollTop < 80
+    )
+      return
+    const line = root.getBoundingClientRect().top + 48
+    const visible = (parent: HTMLElement, selector: string) =>
+      Array.from(parent.querySelectorAll<HTMLElement>(selector)).find(
+        el => el.getBoundingClientRect().bottom > line
+      )
+    const message = visible(root, '[data-chat-message-id]')
+    if (message) {
+      const node = visible(message, 'p, pre, li, tr, h1, h2, h3') ?? message
+      pin.current = { root, node, top: node.getBoundingClientRect().top }
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const saved = pin.current
+    pin.current = null
+    if (saved?.node.isConnected) {
+      saved.root.scrollTop += saved.node.getBoundingClientRect().top - saved.top
+    }
+  }, [isOpen])
+
+  useLayoutEffect(() => {
+    const rail = sidebar.current
+    if (!rail) return
+    rail.scrollTop = 0
+    if (drawer && !rail.contains(document.activeElement)) rail.focus({ preventScroll: true })
+  }, [panel, drawer])
 
   useEffect(() => {
     const args = new URLSearchParams(location.search)
@@ -132,28 +212,78 @@ function Frame({
       }
     }
   }, [count, panel, streaming, onReload, sid])
-  function display(next: Panel) {
-    setError('')
-    show(next)
-    if (next === 'graph' || next === 'archive') {
-      refresh(n => n + 1)
-      void listSessionThreads(sid)
-        .then(setThreads)
-        .catch(() => setThreads([]))
+  const display = useCallback(
+    (next: Panel) => {
+      if (!drawer && Boolean(next) !== isOpen) rememberReadingPosition()
+      setError('')
+      show(next)
+      if (next === 'graph' || next === 'archive') {
+        refresh(n => n + 1)
+        void listSessionThreads(sid)
+          .then(setThreads)
+          .catch(() => setThreads([]))
+      }
+      if (next === 'history') setStamp(count)
+      if (next === 'merge' || next === 'abandon') setExpected(current?.head ?? null)
+    },
+    [drawer, isOpen, rememberReadingPosition, sid, count, current?.head]
+  )
+  const fork = useCallback(
+    (mid?: number, text = '', side?: SessionSummary) => {
+      if (busy) return
+      setAnchor(mid)
+      setThread(side?.session_id)
+      setQuote(text.slice(0, 8000))
+      setTitle(side?.title ?? '')
+      display('fork')
+    },
+    [busy, display]
+  )
+  const inspect = useCallback(
+    (mid?: number) => {
+      if (busy) return
+      setTarget(mid)
+      display('history')
+    },
+    [busy, display]
+  )
+  const topicActions = useMemo(
+    () => ({ fork, records, versions, inspect }),
+    [fork, records, versions, inspect]
+  )
+  function collapse() {
+    if (busy) return
+    toolbar.current
+      ?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')
+      ?.focus({ preventScroll: true })
+    display('')
+  }
+  function dismiss(event: KeyboardEvent) {
+    if (
+      isOpen &&
+      !busy &&
+      event.key === 'Escape' &&
+      !event.nativeEvent.isComposing &&
+      !event.defaultPrevented
+    ) {
+      event.stopPropagation()
+      collapse()
     }
-    if (next === 'history') setStamp(count)
-    if (next === 'merge' || next === 'abandon') setExpected(current?.head ?? null)
   }
-  function fork(mid?: number, text = '', side?: SessionSummary) {
-    setAnchor(mid)
-    setThread(side?.session_id)
-    setQuote(text.slice(0, 8000))
-    setTitle(side?.title ?? '')
-    display('fork')
-  }
-  function inspect(mid?: number) {
-    setTarget(mid)
-    display('history')
+  function control(key: Control) {
+    const expanded = active === key
+    return {
+      type: 'button' as const,
+      'aria-expanded': expanded,
+      'aria-controls': expanded ? panelId : undefined,
+      disabled: busy || (streaming && (key === 'merge' || key === 'abandon')),
+      onClick() {
+        if (expanded) collapse()
+        else if (key === 'history') inspect()
+        else if (key === 'fork') fork(Number(selection?.messageId) || undefined, selection?.text)
+        else display(key)
+      },
+    }
   }
   async function act(operation: () => Promise<void>) {
     setBusy(true)
@@ -168,7 +298,7 @@ function Frame({
   }
   async function commit() {
     if (panel === 'plan') {
-      router.push('/projects?' + new URLSearchParams({ plan: '1', task: title, source: sid }))
+      router.push('/projects?' + new URLSearchParams({ plan: '1', task, source: sid }))
       return
     }
     const result = await timeline<{ session_id: string }>(
@@ -181,62 +311,42 @@ function Frame({
   }
   const graph = panel === 'graph' || panel === 'archive'
   const form = panel === 'fork' || panel === 'plan' || panel === 'merge' || panel === 'abandon'
-  const labels = {
-    fork: '新建话题分支',
-    merge: '结束并合并',
-    abandon: '放弃分支',
-    plan: '安排项目任务',
-    graph: '话题关系',
-    archive: '已结束的话题',
-    history: '回看历史',
-    '': '',
-  }
   return (
-    <TopicContext.Provider value={{ fork, records, versions, inspect }}>
-      <div className="relative flex min-h-0 flex-1 flex-col" ref={reader}>
-        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-4 py-1.5">
+    <TopicContext.Provider value={topicActions}>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" ref={reader}>
+        <div
+          ref={toolbar}
+          onKeyDown={dismiss}
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-3 py-1.5"
+        >
           {current && !main && (
             <Link className={button} href={'/chat/' + topics?.main}>
               返回主线
             </Link>
           )}
-          <button className={button} onClick={() => display('graph')}>
+          <button className={button} {...control('graph')}>
             <Network size={14} />
             话题图
           </button>
-          <button className={button} onClick={() => inspect()}>
+          <button className={button} {...control('history')}>
             <History size={14} />
             历史
           </button>
-          <button
-            className={button}
-            onMouseDown={e => e.preventDefault()}
-            onClick={() => fork(Number(selection?.messageId) || undefined, selection?.text)}
-          >
+          <button className={button} onMouseDown={e => e.preventDefault()} {...control('fork')}>
             <GitBranch size={14} />
             {selection ? '从选文分出' : closed ? '从此继续' : '新分支'}
           </button>
-          <button
-            className={button}
-            onClick={() => {
-              setTitle('')
-              display('plan')
-            }}
-          >
+          <button className={button} {...control('plan')}>
             <CalendarPlus size={14} />
             安排任务
           </button>
           {current && !main && !closed && (
             <>
-              <button
-                className={button + ' ml-auto'}
-                disabled={streaming}
-                onClick={() => display('merge')}
-              >
+              <button className={button + ' ml-auto'} {...control('merge')}>
                 <GitMerge size={14} />
                 结束并合并
               </button>
-              <button className={button} disabled={streaming} onClick={() => display('abandon')}>
+              <button className={button} {...control('abandon')}>
                 放弃
               </button>
             </>
@@ -252,20 +362,31 @@ function Frame({
             {error}
           </p>
         )}
-        {!panel &&
-          records
-            .filter(r => !r.merged_at)
-            .map(item => <MergeRecord key={item.session_id} item={item} />)}
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          {children}
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          {panel && drawer && (
+            <div
+              aria-hidden="true"
+              data-topic-backdrop=""
+              className="absolute inset-0 z-30 bg-[var(--overlay)]"
+              onClick={collapse}
+            />
+          )}
           {panel && (
-            <section
-              role="region"
+            <aside
+              id={panelId}
+              ref={sidebar}
+              tabIndex={-1}
+              onKeyDown={dismiss}
               aria-label={labels[panel]}
-              className="absolute inset-0 z-30 flex min-h-0 flex-col overflow-auto bg-[var(--background)]"
+              className={
+                'flex min-h-0 min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-[var(--border)] bg-[var(--background)] text-[13px] outline-none [overflow-wrap:anywhere] ' +
+                (drawer
+                  ? 'absolute inset-y-0 left-0 z-40 w-[368px] max-w-[90%] shadow-xl'
+                  : 'w-[clamp(308px,31%,396px)]')
+              }
             >
-              <div className="mx-auto flex w-full max-w-[960px] shrink-0 items-center gap-2 px-5 py-3">
-                <h2 className="mr-auto font-medium">{labels[panel]}</h2>
+              <div className="sticky top-0 z-10 flex w-full shrink-0 items-center gap-1 bg-[var(--background)] px-4 pb-2 pt-3">
+                <h2 className="mr-auto font-semibold">{labels[panel]}</h2>
                 {graph && (
                   <button
                     className={button}
@@ -274,20 +395,23 @@ function Frame({
                     {panel === 'graph' ? '查看归档' : '全部话题'}
                   </button>
                 )}
-                <button className={button} disabled={busy} onClick={() => display('')}>
-                  <X size={14} />
-                  {panel === 'history'
-                    ? stamp !== count || streaming
-                      ? '有新消息，返回最新'
-                      : '返回对话'
-                    : '关闭'}
+                {panel === 'history' && (stamp !== count || streaming) && (
+                  <span className="mr-2 text-xs text-[var(--muted-foreground)]" role="status">
+                    对话有更新
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className={button + ' text-[var(--muted-foreground)]'}
+                  disabled={busy}
+                  onClick={collapse}
+                  aria-label="收起侧栏"
+                >
+                  <ChevronsLeft size={16} />
                 </button>
               </div>
               {error && (
-                <p
-                  role="alert"
-                  className="mx-auto max-w-[760px] p-3 text-sm text-[var(--destructive)]"
-                >
+                <p role="alert" className="px-4 pb-3 text-[var(--destructive)]">
                   {error}
                 </p>
               )}
@@ -317,34 +441,56 @@ function Frame({
               )}
               {form && (
                 <form
-                  className="mx-auto flex w-full max-w-[660px] flex-col gap-4 px-5 py-3 text-sm"
+                  key={panel}
+                  className="flex w-full flex-col gap-3 px-4 pb-5 pt-1 leading-relaxed"
                   onSubmit={e => {
                     e.preventDefault()
                     void act(commit)
                   }}
                 >
-                  {(panel === 'fork' || panel === 'plan') && (
+                  {panel === 'fork' && (
                     <>
                       {quote && (
-                        <blockquote className="max-h-32 overflow-auto border-l-2 pl-4 whitespace-pre-wrap text-[var(--muted-foreground)]">
+                        <blockquote className="max-h-40 overflow-auto whitespace-pre-wrap border-l-2 border-[var(--border)] pl-3 text-[var(--muted-foreground)]">
                           {quote}
                         </blockquote>
                       )}
-                      <input
-                        autoFocus
-                        required
-                        className={field}
-                        maxLength={panel === 'fork' ? 100 : 500}
-                        placeholder={panel === 'fork' ? '给讨论起个名字' : '希望定期完成什么任务？'}
-                        value={title}
-                        onChange={e => setTitle(e.target.value)}
-                      />
-                      <p>
-                        {panel === 'plan'
-                          ? '进入项目页确认资料、排期和写入范围。'
-                          : thread
-                            ? '沿用这次侧聊的上下文。侧聊原文保留。'
-                            : '只带入分出位置之前的近期上下文。你随时可以回来。'}
+                      <label className="flex flex-col gap-1.5">
+                        话题名称
+                        <input
+                          autoFocus
+                          required
+                          className={field}
+                          maxLength={100}
+                          placeholder="给讨论起个名字"
+                          value={title}
+                          onChange={e => setTitle(e.target.value)}
+                        />
+                      </label>
+                      <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+                        {thread
+                          ? '分支会沿用这次侧聊的上下文。侧聊原文保留。'
+                          : '分支会带入截至分出位置的近期对话。'}
+                      </p>
+                    </>
+                  )}
+                  {panel === 'plan' && (
+                    <>
+                      <label className="flex flex-col gap-1.5">
+                        任务内容
+                        <textarea
+                          autoFocus
+                          required
+                          className={field + ' resize-y'}
+                          rows={4}
+                          maxLength={500}
+                          placeholder="希望定期完成什么任务？"
+                          value={task}
+                          onChange={e => setTask(e.target.value)}
+                        />
+                      </label>
+                      <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+                        在项目页确认资料、排期和写入范围。
                       </p>
                     </>
                   )}
@@ -356,7 +502,7 @@ function Frame({
                       <p>确认后将以下内容附在主线最新位置，原讨论保留在归档区。</p>
                       <button
                         type="button"
-                        className={button + ' self-start border border-[var(--border)]'}
+                        className={button + ' border border-[var(--border)]'}
                         disabled={busy}
                         onClick={() =>
                           act(async () => {
@@ -390,13 +536,27 @@ function Frame({
                       />
                     </>
                   )}
-                  <button className={primary + ' self-end'} disabled={busy}>
+                  <button
+                    type="submit"
+                    className={primary + ' min-h-9'}
+                    disabled={
+                      busy || (panel === 'merge' && streaming) || (panel === 'abandon' && streaming)
+                    }
+                  >
                     {panel === 'plan' ? '前往项目确认' : labels[panel]}
                   </button>
                 </form>
               )}
-            </section>
+            </aside>
           )}
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" inert={isOpen && drawer}>
+            {records
+              .filter(r => !r.merged_at)
+              .map(item => (
+                <MergeRecord key={item.session_id} item={item} />
+              ))}
+            {children}
+          </div>
         </div>
       </div>
     </TopicContext.Provider>
@@ -423,99 +583,146 @@ function Graph({
       (!archive || t.state !== 'open') &&
       (t.title + ' ' + t.summary).toLowerCase().includes(filter.trim().toLowerCase())
   )
-  function jump(id: string, mid: number | null) {
+  function jump(id: string, mid: number | null, text: string) {
+    const style =
+      'text-left text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline'
     return id === sid ? (
-      <button className="underline" onClick={() => inspect(mid ?? undefined)}>
-        原位置
+      <button type="button" className={style} onClick={() => inspect(mid ?? undefined)}>
+        {text}
       </button>
     ) : (
-      <Link className="underline" href={'/chat/' + id + (mid ? '?message=' + mid : '')}>
-        原位置
+      <Link className={style} href={'/chat/' + id + (mid ? '?message=' + mid : '')}>
+        {text}
       </Link>
     )
   }
   return (
-    <div className="mx-auto w-full max-w-[960px] px-5 pb-8 text-sm">
-      <input
-        className={field + ' mb-4 w-full'}
-        placeholder="查找话题或已合并的结论"
-        value={filter}
-        onChange={e => setFilter(e.target.value)}
-      />
-      {!rows.length && <p>没有匹配的话题。</p>}
-      {rows.map(t => {
-        const from = topics.lines.find(p => p.session_id === t.source)
-        const color =
-          t.state === 'abandoned' ? '#928b83' : t.state === 'merged' ? '#0d9488' : '#5486da'
-        return (
-          <div key={t.session_id} className="flex items-stretch gap-3">
-            <svg
-              width="56"
-              viewBox="0 0 56 80"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              className="min-h-20 shrink-0 self-stretch"
-            >
-              <path d="M10 0V80" stroke="currentColor" opacity=".35" strokeWidth="2" />
-              {t.source && (
-                <path
-                  d={
-                    'M10 10 C10 27 42 13 42 40' +
-                    (t.state === 'merged' ? ' C42 65 10 52 10 70' : '')
-                  }
-                  fill="none"
-                  stroke={color}
-                  strokeWidth={2}
-                />
-              )}
-              <circle cx={t.source ? 42 : 10} cy={40} r={5} fill={color} />
-              {t.state === 'merged' && <circle cx="10" cy="70" r="4" fill={color} />}
-            </svg>
-            <div className="my-2 min-w-0 flex-1 self-center rounded-xl border border-[var(--border)] p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Link className="font-medium hover:underline" href={'/chat/' + t.session_id}>
-                  {t.title}
-                </Link>
-                <span className="text-xs text-[var(--muted-foreground)]">
-                  {t.session_id === sid ? '当前 · ' : ''}
-                  {when(t.created_at)}
-                </span>
-                {t.source && (
-                  <span style={{ color }} className="ml-auto text-xs">
-                    {t.state === 'merged'
-                      ? '已合并'
-                      : t.state === 'abandoned'
-                        ? '已放弃'
-                        : '进行中'}
-                  </span>
-                )}
-              </div>
-              {t.source && (
-                <div className="mt-2 flex flex-wrap gap-2 text-xs text-[var(--muted-foreground)]">
-                  <span>
-                    分自 {from?.title ?? '侧聊'} {t.start_pos ? '· 第 ' + t.start_pos + ' 条' : ''}
-                  </span>
-                  {from && jump(t.source, t.anchor)}
-                  {t.closed && (
-                    <span>
-                      {when(t.closed)} {t.state === 'merged' ? '并入主线' : '放弃'}
-                    </span>
+    <>
+      <div className="shrink-0 px-4 pb-3">
+        <input
+          className={field + ' w-full'}
+          aria-label="查找话题或已合并的结论"
+          placeholder="查找话题或已合并的结论"
+          value={filter}
+          onChange={e => setFilter(e.target.value)}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6">
+        {!rows.length && (
+          <p className="p-2 text-[var(--muted-foreground)]">
+            {archive && !filter ? '还没有已结束的话题。' : '没有匹配的话题。'}
+          </p>
+        )}
+        <ul>
+          {rows.map(t => {
+            const from = topics.lines.find(p => p.session_id === t.source)
+            const here = t.session_id === sid
+            const color =
+              t.state === 'abandoned'
+                ? 'var(--muted-foreground)'
+                : t.state === 'merged'
+                  ? '#0d9488'
+                  : 'var(--primary)'
+            const origin =
+              '分自「' +
+              (from?.title ?? '侧聊') +
+              '」' +
+              (t.start_pos ? '第 ' + t.start_pos + ' 条' : '')
+            return (
+              <li
+                key={t.session_id}
+                className={
+                  'relative flex items-start gap-1.5 rounded-lg px-2 py-2.5 before:absolute before:inset-y-0 before:left-[13px] before:w-px before:bg-[var(--border)] first:before:top-5 last:before:bottom-[calc(100%-20px)] ' +
+                  (here ? 'bg-[color-mix(in_srgb,var(--primary)_7%,transparent)]' : '')
+                }
+              >
+                <svg width="27" height="22" aria-hidden="true" className="relative shrink-0">
+                  {t.source && (
+                    <path
+                      d={
+                        t.state === 'merged'
+                          ? 'M5.5 0 C5.5 7 21 1 21 10 S5.5 14 5.5 21'
+                          : 'M5.5 0 C5.5 7 21 1 21 10'
+                      }
+                      stroke={color}
+                      strokeWidth={1.25}
+                      fill="none"
+                    />
                   )}
-                  {t.merged_at && jump(topics.main, t.merged_at)}
+                  <circle
+                    cx={t.source ? 21 : 5.5}
+                    cy="10"
+                    r={here ? 4 : 3}
+                    fill={here ? 'var(--background)' : color}
+                    stroke={color}
+                    strokeWidth="1.5"
+                  />
+                </svg>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-1.5">
+                    <Link
+                      aria-current={here ? 'page' : undefined}
+                      className="min-w-0 flex-1 font-medium leading-5 hover:underline"
+                      href={'/chat/' + t.session_id}
+                    >
+                      {t.title}
+                    </Link>
+                    {(here || t.source) && (
+                      <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
+                        {here
+                          ? '当前'
+                          : t.state === 'merged'
+                            ? '已合并'
+                            : t.state === 'abandoned'
+                              ? '已放弃'
+                              : '进行中'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-col items-start gap-0.5 text-[11.5px] leading-[1.6] text-[var(--muted-foreground)]">
+                    <span>{when(t.created_at)}</span>
+                    {t.source && (from ? jump(t.source, t.anchor, origin) : <span>{origin}</span>)}
+                    {t.closed && (
+                      <span>
+                        {when(t.closed)} {t.state === 'merged' ? '并入主线' : '放弃'}
+                        {t.merged_at && (
+                          <>
+                            　
+                            {jump(
+                              topics.main,
+                              t.merged_at,
+                              t.end_pos ? '第 ' + t.end_pos + ' 条' : '合并位置'
+                            )}
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {t.state === 'merged' && <MergeRecord item={t} compact />}
                 </div>
-              )}
-              {t.state === 'merged' && <MergeRecord item={t} />}
-            </div>
+              </li>
+            )
+          })}
+        </ul>
+        {!archive && threads.length > 0 && (
+          <div className="mt-4 border-t border-[var(--border)] px-2 pt-3">
+            <h3 className="mb-1 text-xs font-medium text-[var(--muted-foreground)]">
+              从侧聊建立分支
+            </h3>
+            {threads.map(t => (
+              <button
+                className={button + ' w-full !justify-start text-left'}
+                key={t.session_id}
+                onClick={() => promote(t)}
+              >
+                <GitBranch className="shrink-0" size={13} />
+                <span className="min-w-0">{t.title}</span>
+              </button>
+            ))}
           </div>
-        )
-      })}
-      {!archive &&
-        threads.map(t => (
-          <button className={button} key={t.session_id} onClick={() => promote(t)}>
-            将侧聊「{t.title}」转为分支
-          </button>
-        ))}
-    </div>
+        )}
+      </div>
+    </>
   )
 }
 
@@ -535,6 +742,9 @@ function HistoryView({
   const [q, setQ] = useState('')
   const [date, setDate] = useState('')
   const [hit, setHit] = useState<number>()
+  // Measure the rows leading to a search result before scrolling to it.
+  // Offscreen height estimates can move the match outside the narrow column.
+  const hitIndex = items.findIndex(row => row.id === hit)
   const [error, setError] = useState('')
   const [waiting, setWaiting] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -625,46 +835,53 @@ function HistoryView({
   return (
     <>
       <form
-        className="mx-auto flex w-full max-w-[960px] flex-wrap items-center gap-2 px-5 pb-2"
+        className="flex w-full shrink-0 flex-col gap-2 px-4 pb-2"
         onSubmit={e => {
           e.preventDefault()
           search()
         }}
       >
         <input
-          aria-label="起始日期"
-          className={field}
-          type="date"
-          value={date}
-          onChange={e => setDate(e.target.value)}
-        />
-        <input
-          className={field + ' flex-1'}
+          className={field + ' w-full'}
+          aria-label="查找历史原文"
           maxLength={200}
           placeholder="查找历史原文"
           value={q}
           onChange={e => setQ(e.target.value)}
         />
-        <button disabled={waiting} className={primary}>
-          定位
-        </button>
-        {q && hit && (
-          <button disabled={waiting} type="button" className={button} onClick={() => search(hit)}>
-            下一处
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            aria-label="起始日期"
+            className={field + ' flex-1 basis-32'}
+            type="date"
+            value={date}
+            onChange={e => setDate(e.target.value)}
+          />
+          <button disabled={waiting} className={primary}>
+            <Search size={13} />
+            定位
           </button>
-        )}
+          {q && hit && (
+            <button disabled={waiting} type="button" className={button} onClick={() => search(hit)}>
+              下一处
+            </button>
+          )}
+        </div>
       </form>
-      <p className="mx-auto w-full max-w-[960px] px-5 pb-2 text-xs text-[var(--muted-foreground)]">
+      <p
+        role="status"
+        className="shrink-0 px-4 pb-2 text-xs leading-relaxed text-[var(--muted-foreground)]"
+      >
         {error ||
           (waiting
             ? '正在读取…'
             : closed
               ? '已结束的话题保留原文。'
-              : '在下方发言仍会接续最新对话。')}
+              : '回看期间发言，仍会接续最新对话。')}
       </p>
       <div
         ref={root}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         onScroll={e => {
           const box = e.currentTarget
           if (box.scrollTop < 220 && edges.older) move(true)
@@ -672,19 +889,22 @@ function HistoryView({
             move(false)
         }}
       >
-        <div className="mx-auto max-w-[960px] px-5 pb-6">
+        <div className="px-2.5 pb-6">
           {edges.older && (
             <button className={button} onClick={() => move(true)}>
               <ArrowUp size={14} />
               更早
             </button>
           )}
-          {items.map(i => (
+          {items.map((i, index) => (
             <article
               key={i.id}
               data-history={i.id}
               className={
-                'my-3 rounded-lg p-3 [content-visibility:auto] [contain-intrinsic-size:auto_160px] ' +
+                'my-1.5 min-w-0 rounded-lg px-2.5 py-2 ' +
+                (index > hitIndex
+                  ? '[content-visibility:auto] [contain-intrinsic-size:auto_160px] '
+                  : '') +
                 (i.id === hit
                   ? 'ring-2 ring-teal-500'
                   : i.role === 'user'
@@ -692,7 +912,7 @@ function HistoryView({
                     : '')
               }
             >
-              <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+              <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[var(--muted-foreground)]">
                 <span>
                   {i.role === 'user' ? '我' : '导师'} · {when(i.created_at)} · 第 {i.pos} 条
                 </span>
@@ -717,18 +937,21 @@ function HistoryView({
                   </select>
                 )}
               </div>
-              <MarkdownRenderer
-                content={i.content}
-                allowHtml={false}
-                enableImages={false}
-                enableMermaid={false}
-              />
+              <div className="min-w-0 overflow-x-auto">
+                <MarkdownRenderer
+                  content={i.content}
+                  variant="compact"
+                  allowHtml={false}
+                  enableImages={false}
+                  enableMermaid={false}
+                />
+              </div>
               {i.truncated && (
                 <button className={button} onClick={() => void expand(i.id)}>
                   展开原文
                 </button>
               )}
-              <TopicMarker id={i.id} />
+              <TopicMarker id={i.id} inHistory />
             </article>
           ))}
           {edges.newer && (

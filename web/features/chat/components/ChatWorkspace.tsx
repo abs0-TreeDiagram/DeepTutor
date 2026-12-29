@@ -3017,7 +3017,6 @@ export default function ChatWorkspace() {
                 </div>
               )}
 
-              </LifelongFrame>
               {/* Submission failure banner (#1594): the server never received
                  the message, so the error belongs next to the composer — not
                  rendered as an assistant reply — with the message's text kept
@@ -3231,6 +3230,7 @@ export default function ChatWorkspace() {
                   transition: "flex-grow 650ms cubic-bezier(0.16, 1, 0.3, 1)",
                 }}
               />
+              </LifelongFrame>
             </div>
             <NotebookRecordPicker
               open={showNotebookPicker}
