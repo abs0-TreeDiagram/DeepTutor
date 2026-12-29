@@ -9,6 +9,8 @@ lazily via context variables.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -30,6 +32,17 @@ logger = logging.getLogger(__name__)
 Layer = Literal["L2", "L3"]
 
 _V1_FILES = ("PROFILE.md", "SOUL.md", "SUMMARY.md")
+_private_turn = ContextVar("private_memory_turn", default=False)
+
+
+@contextmanager
+def private_memory_turn():
+    """Keep direct writes from a private topic and its child tools off the shared account."""
+    token = _private_turn.set(True)
+    try:
+        yield
+    finally:
+        _private_turn.reset(token)
 
 
 def _normalize_pref_text(text: str) -> str:
@@ -75,7 +88,8 @@ class MemoryStore:
     # ── L1 ────────────────────────────────────────────────────────────────
 
     async def emit(self, event: TraceEvent) -> None:
-        await trace.append(event)
+        if not _private_turn.get():
+            await trace.append(event)
 
     # ── L2 / L3 read ──────────────────────────────────────────────────────
 
@@ -204,6 +218,8 @@ class MemoryStore:
         """Write the chat-mode preference signal. The ``write_memory`` tool
         is the only caller; ``trace_id`` is the current chat turn's L1 id
         injected by runtime."""
+        if _private_turn.get():
+            return ApplyReport(accepted=False, reason="Private turns cannot update shared memory.")
         path = paths.l3_file("preferences")
         async with self._lock_for(path):
             doc = (

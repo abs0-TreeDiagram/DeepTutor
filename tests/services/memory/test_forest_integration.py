@@ -206,12 +206,16 @@ def test_failure_and_repair_preserve_interview(client, monkeypatch):
     assert send(client, "chat", message="a")["conversation"][-1]["content"] == "好的"
 
 
-def test_regeneration_cannot_reassign_or_duplicate_a_confirmed_footprint(client, tmp_path, monkeypatch):
+def test_regeneration_cannot_reassign_or_duplicate_a_confirmed_footprint(
+    client, tmp_path, monkeypatch
+):
     db = tmp_path / "chat.db"
     prepare(db)
 
     async def answer(system, inputs):
-        return {"changes": [dict(type="activity", source="1", path=["数学", "分析"], text="讨论极限")]}
+        return {
+            "changes": [dict(type="activity", source="1", path=["数学", "分析"], text="讨论极限")]
+        }
 
     monkeypatch.setattr(forest, "_generate", answer)
     send(client, "organize", query="新分支")
@@ -238,7 +242,9 @@ async def test_idle_maintenance_honours_opt_in_and_does_not_commit(tmp_path, mon
 
     async def answer(system, inputs):
         called.append(inputs)
-        return {"changes": [dict(type="activity", source="1", path=["数学", "分析"], text="讨论极限")]}
+        return {
+            "changes": [dict(type="activity", source="1", path=["数学", "分析"], text="讨论极限")]
+        }
 
     async def immediate(delay):
         assert delay == 90
@@ -255,3 +261,210 @@ async def test_idle_maintenance_honours_opt_in_and_does_not_commit(tmp_path, mon
     assert len(called) == 1 and len(called[0]["turns"]) == 1
     assert forest_model.read()["pending"] and not forest_model.read()["nodes"]
     assert not forest._tasks
+
+
+def _activities(inputs, text="讨论极限"):
+    return {
+        "changes": [
+            dict(type="activity", source=i, path=["数学", "分析"], text=text)
+            for i in inputs["turns"]
+        ]
+    }
+
+
+def test_confirmed_layers_project_only_approved_data_and_one_entry_per_topic(
+    client, tmp_path, monkeypatch
+):
+    prepare(tmp_path / "chat.db")
+    first = send(client, "create_node", name="分析", region="数学", self_report="熟悉极限")
+    topic = first["nodes"][0]["topic_id"]
+    send(client, "create_node", name="分析", region="应用", topic_id=topic)
+    send(client, "update_profile", kind="personal", text="个人资料")
+
+    async def propose(system, inputs):
+        if "turns" in inputs:
+            return _activities(inputs)
+        return dict(reply="待确认", changes=[dict(type="profile", kind="habit", text="草案")])
+
+    monkeypatch.setattr(forest, "_generate", propose)
+    send(client, "chat", message="私密对话")
+    send(client, "organize")
+    assert client.get("/forest/layers").json() == {"L2": 0, "L3": 2}
+    send(client, "confirm", scope="history")
+    assert client.get("/forest/layers").json() == {"L2": 2, "L3": 2}
+    l2 = client.get("/forest/layers?layer=L2&offset=1").json()
+    assert l2["total"] == 2 and len(l2["rows"]) == 1
+    assert l2["rows"][0]["node_id"] == first["nodes"][0]["id"]
+    assert client.get("/forest/source/" + l2["rows"][0]["id"]).status_code == 200
+    l3 = client.get("/forest/layers?layer=L3").json()
+    assert "草案" not in str(l3) and "私密对话" not in str(l3)
+    assert not l3["rows"][0]["enabled"] and "at" not in l3["rows"][1]
+    assert client.get("/forest/layers?layer=L3&query=极限").json()["total"] == 1
+
+
+def test_selection_and_marks_are_reviewed_on_the_original_turn(client, tmp_path, monkeypatch):
+    db = tmp_path / "chat.db"
+    prepare(db)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET preferences_json=? WHERE id='s'",
+            (json.dumps(dict(selected_branches={"10": "11"})),),
+        )
+        conn.execute(
+            "UPDATE messages SET metadata_json=? WHERE id=11",
+            (json.dumps(dict(read_ranges=[dict(state="confused", quote="极限定义")])),),
+        )
+
+    async def propose(system, inputs):
+        return _activities(inputs, text="极限定义尚有疑问")
+
+    monkeypatch.setattr(forest, "_generate", propose)
+    rows = forest_history.scan({"query": "极限定义"})
+    assert len(rows) == 1 and "confused" in next(iter(rows.values()))[3]
+    send(client, "organize", query="极限定义")
+    state = send(client, "confirm")
+    entry = state["activities"][0]
+    assert entry["at"] == 101 and entry["reply_id"] == "11"
+    assert "signature" not in entry
+    assert "极限定义尚有疑问" in forest.tutor_context("极限")
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE messages SET metadata_json='{}' WHERE id=11")
+    assert "极限定义尚有疑问" not in forest.tutor_context("极限")
+    assert client.get("/forest/source/" + entry["id"]).status_code == 404
+    assert send(client, "verify")["activities"][0]["stale"]
+    assert not send(client, "reopen_activity", id=entry["id"])["activities"]
+    assert send(client, "organize", query="s 回复")["draft"]
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE messages SET content='原文更正' WHERE id=11")
+    send(client, "confirm", 409)
+    assert send(client, "verify")["draft"][0]["stale"]
+    send(client, "discard", index=0)
+    assert send(client, "organize", query="原文更正")["draft"]
+
+
+def test_branch_is_private_with_side_chat_until_merge_and_uses_visible_path(client, tmp_path):
+    db = tmp_path / "chat.db"
+    prepare(db)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript("""
+        CREATE TABLE lifelong_path(session_id TEXT,pos INTEGER,message_id INTEGER);
+        INSERT INTO lifelong_path VALUES ('s',1,10),('s',2,11);
+        UPDATE sessions SET preferences_json='{"lifelong_kind":"branch","lifelong_state":"open"}'
+        WHERE id='s';
+        """)
+    assert not forest_history.scan()
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET preferences_json=json_set(preferences_json,'$.lifelong_state','abandoned') WHERE id='s'"
+        )
+    assert not forest_history.scan()
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET preferences_json=json_set(preferences_json,'$.lifelong_state','merged') WHERE id='s'"
+        )
+    rows = forest_history.scan()
+    assert {row[2] for row in rows.values()} == {"s 回复", "side 回复"}
+    assert {row[0]["at"] for row in rows.values()} == {101, 102}
+    seen = [key.split(".")[0] for key in rows]
+    assert not forest_history.scan(seen=seen)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("""UPDATE messages SET metadata_json='{"cron_job_id":"job"}' WHERE id=20""")
+        conn.executescript("""
+        CREATE TABLE turns(session_id TEXT,assistant_message_id INTEGER,status TEXT);
+        INSERT INTO turns VALUES ('s',11,'failed');
+        """)
+    assert not forest_history.scan()
+
+
+def test_scope_consent_editing_and_history_review_are_separate(client, tmp_path, monkeypatch):
+    prepare(tmp_path / "chat.db")
+    calls = []
+
+    async def propose(system, inputs):
+        if "turns" in inputs:
+            return _activities(inputs)
+        assert "不要考核" in system and "依测度收敛" in system
+        assert "讨论极限" not in str(inputs)
+        calls.append(inputs)
+        if len(calls) == 1:
+            return dict(
+                reply="是否愿意细分熟悉范围？",
+                follow_up="offer",
+                changes=[dict(type="background", path=["数学", "分析"], text="学过分析")],
+            )
+        return dict(reply="以后可以直接使用依测度收敛的定义吗？", follow_up="scope", changes=[])
+
+    monkeypatch.setattr(forest, "_generate", propose)
+    assert send(client, "chat", message="学过分析")["follow_up"] == "offer"
+    send(client, "organize")
+    assert send(client, "chat", message="愿意细分")["follow_up"] == "scope"
+    assert len(calls[1]["draft"]) == 1
+    assert not send(client, "finish_scope")["follow_up"]
+    assert len(calls) == 2
+    send(client, "edit_draft", index=0, text="熟悉实分析")
+    assert not forest.tutor_context("实分析")
+    state = send(client, "confirm", scope="interview")
+    assert not state["activities"] and state["nodes"][0]["self_report"] == "熟悉实分析"
+    assert state["maintenance"]["queued"] == 2 and len(state["draft"]) == 2
+    assert "讨论极限" not in forest.tutor_context("极限")
+    send(client, "edit_draft", index=0, text="讨论函数极限")
+    state = send(client, "confirm", scope="history")
+    assert len(state["activities"]) == 2
+    assert state["maintenance"]["processed"] == 2 and state["maintenance"]["queued"] == 0
+    assert "讨论函数极限" in forest.tutor_context("函数极限")
+    other = send(client, "create_node", name="拓扑", region="数学", self_report="熟悉紧致性")
+    send(
+        client, "link", from_id=other["nodes"][1]["id"], to_id=other["nodes"][0]["id"], label="应用"
+    )
+    assert "熟悉实分析" in forest.tutor_context("紧致性")
+    send(client, "settings", settings={"background": False})
+    assert not forest.tutor_context("紧致性")
+
+
+@pytest.mark.asyncio
+async def test_idle_batches_queue_behind_drafts_and_report_failures(tmp_path, monkeypatch):
+    db = tmp_path / "chat.db"
+    prepare(db)
+    monkeypatch.setattr(forest_model, "memory_root", lambda: tmp_path / "memory")
+    monkeypatch.setattr(forest_history, "_iter_chat_dbs", lambda: [("", db)])
+    state = forest_model.read()
+    state["settings"]["auto"] = True
+    state["auto_since"] = 0
+    forest_model.save(state)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        parent = 12
+        for i in range(40):
+            mid = 1000 + i * 2
+            conn.execute(
+                "INSERT INTO messages VALUES(?,'s',?,'user',?,'题目','{}')", (mid, parent, 200 + i)
+            )
+            conn.execute(
+                "INSERT INTO messages VALUES(?,'s',?,'assistant',?,'回答','{}')",
+                (mid + 1, mid, 200 + i),
+            )
+            parent = mid + 1
+
+    async def broken(system, inputs):
+        raise RuntimeError("secret-model-error")
+
+    monkeypatch.setattr(forest, "_generate", broken)
+    await forest._idle_batches()
+    state = forest_model.read()
+    assert not state["processed"] and not state["pending"]
+    assert state["maintenance"]["error"] and "secret" not in str(state)
+
+    async def propose(system, inputs):
+        return _activities(inputs)
+
+    monkeypatch.setattr(forest, "_generate", propose)
+    await forest._idle_batches()
+    state = forest_model.read()
+    assert not state["maintenance"]["error"]
+    assert state["has_more"] and len(state["pending"]) == 36
+    assert not state["activities"] and not state["nodes"]
+    await forest._idle_batches()
+    state = forest_model.read()
+    assert len(state["pending"]) == 42 and not state["has_more"]
+    result = await forest.operate(dict(action="confirm", revision=state["revision"]))
+    assert len(result["activities"]) == 42
+    assert len(set(forest_model.read()["processed"])) == 42

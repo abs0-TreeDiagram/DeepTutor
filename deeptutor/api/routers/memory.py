@@ -62,6 +62,20 @@ def knowledge_forest(response: Response):
     return forest_model.public(forest_model.read())
 
 
+@router.get("/forest/layers")
+def confirmed_memory(
+    response: Response,
+    layer: Literal["L2", "L3"] | None = None,
+    offset: int = 0,
+    query: str = "",
+):
+    """Project approved evidence without exporting interviews, pending changes or undo data."""
+    from deeptutor.services.memory import forest
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return forest.confirmed_layer(layer, max(offset, 0), query[:200])
+
+
 @router.post("/forest")
 async def edit_knowledge_forest(payload: dict):
     from deeptutor.services.memory import forest, forest_model
@@ -760,7 +774,7 @@ async def clear_trace_day(surface: str, day: str):
 
 
 @router.get("/snapshot/{surface}")
-async def get_snapshot(surface: str):
+async def get_snapshot(surface: str, count_only: bool = False):
     """Return the current entity list for ``surface`` from workspace.
 
     Snapshot is always derived live from workspace at call time. The response
@@ -770,6 +784,8 @@ async def get_snapshot(surface: str):
     surf = _validate_surface(surface)
     from deeptutor.services.memory import snapshot as snap
 
+    if count_only:
+        return {"count": len(snap.read_stamps(surf))}
     entities = snap.read_snapshot(surf)
     pending = snap.pending_changes(surf, entities)
     state = snap.current_state(surf)

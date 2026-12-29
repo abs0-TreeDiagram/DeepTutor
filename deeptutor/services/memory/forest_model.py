@@ -255,8 +255,29 @@ def public(state):
         )
     }
     result["activities"] = [
-        {k: v for k, v in item.items() if k != "origin"} for item in state["activities"]
+        {k: v for k, v in item.items() if k not in ("origin", "signature")}
+        for item in state["activities"]
     ]
-    result["draft"] = [item["preview"] for item in state["pending"]] or None
+    result["draft"] = [
+        {
+            **item["preview"],
+            "value": next(
+                (
+                    item["command"][key]
+                    for key in ("text", "self_report", "note", "detail")
+                    if key in item["command"]
+                ),
+                "",
+            ),
+        }
+        for item in state["pending"]
+    ] or None
+    result["follow_up"] = state.get("follow_up")
+    result["maintenance"] = dict(
+        **state.get("maintenance", {}),
+        processed=len(state["processed"]),
+        queued=len(state["batch"]),
+        verified_at=state.get("verified_at"),
+    )
     result["can_undo"] = bool(state["undo"])
     return result

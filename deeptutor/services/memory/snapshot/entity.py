@@ -24,9 +24,13 @@ class Entity:
     content: str
     metadata: dict[str, Any] = field(default_factory=dict)
     fingerprint: str = ""
+    # Local consolidation index. Keep it out of prompts and API responses.
+    turn_offsets: list[tuple[str, str, int, int]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {k: v for k, v in vars(self).items() if k != "turn_offsets"}
 
 
 @runtime_checkable

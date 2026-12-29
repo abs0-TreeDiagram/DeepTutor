@@ -10,6 +10,7 @@ import {
   Bot,
   ClipboardList,
   FileText,
+  GitFork,
   Hash,
   Layers,
   Library,
@@ -27,6 +28,8 @@ import { useTranslation } from "react-i18next";
 
 import { apiFetch, apiUrl, asJsonOrThrow } from "@/lib/api";
 import MemoryRunPanel from "@/components/memory/MemoryRunPanel";
+import ConfirmedMemory from "@/features/forest/ConfirmedMemory";
+import { useForestText } from "@/features/forest/useForest";
 
 const MarkdownRenderer = dynamic(
   () => import("@/components/common/MarkdownRenderer"),
@@ -188,10 +191,14 @@ export default function MemoryWorkbench({
   const { t } = useTranslation();
   const router = useRouter();
   const nav = layer === "L2" ? L2_NAV : L3_NAV;
-  const [docKey, setDocKey] = useState<string>(initialKey || nav[0].key);
+  const l = useForestText();
+  const forestLabel = layer === "L2"
+    ? l("学习经历", "Learning history")
+    : l("背景与偏好", "Background and preferences");
+  const [docKey, setDocKey] = useState<string>(initialKey || "forest");
 
   useEffect(() => {
-    if (initialKey) setDocKey(initialKey);
+    setDocKey(initialKey || "forest");
   }, [initialKey]);
 
   const [overview, setOverview] = useState<Record<string, DocOverview>>({});
@@ -243,9 +250,10 @@ export default function MemoryWorkbench({
     void loadOverview();
   }, [loadOverview]);
   useEffect(() => {
+    if (docKey === "forest") return;
     void loadDoc();
     void loadLines();
-  }, [loadDoc, loadLines]);
+  }, [docKey, loadDoc, loadLines]);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => setToast(""), 2200);
@@ -301,9 +309,8 @@ export default function MemoryWorkbench({
       if (next === docKey) return;
       setDocKey(next);
       // Reflect selection in the URL so refresh + share keep state.
-      router.replace(
-        layer === "L2" ? `/memory/l2/${next}` : `/memory/l3/${next}`,
-      );
+      const root = layer === "L2" ? "/memory/l2" : "/memory/l3";
+      router.replace(next === "forest" ? root : root + "/" + next);
     },
     [docKey, layer, router],
   );
@@ -342,15 +349,17 @@ export default function MemoryWorkbench({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-6 py-4 md:px-10">
       <div className="flex items-center justify-between gap-3">
-        <Breadcrumb layer={layer} label={nicelabel} t={t} />
+        <Breadcrumb layer={layer} label={docKey === "forest" ? forestLabel : nicelabel} t={t} />
         <LayerSwitcher current={layer} t={t} />
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[180px_minmax(0,1fr)_360px] gap-4">
+      <div className={docKey === "forest"
+        ? "grid min-h-0 flex-1 grid-cols-[155px_minmax(0,1fr)] gap-3"
+        : "grid min-h-0 flex-1 grid-cols-[180px_minmax(0,1fr)_360px] gap-4"}>
         {/* ── Left rail ── */}
         <aside className="min-h-0 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2">
           <ul className="space-y-0.5">
-            {nav.map(({ key, icon: Icon, label }) => {
+            {[{ key: "forest", icon: GitFork, label: forestLabel }, ...nav].map(({ key, icon: Icon, label }) => {
               const doc = overview[key];
               const active = key === docKey;
               return (
@@ -366,7 +375,7 @@ export default function MemoryWorkbench({
                     }
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="flex-1 truncate">{t(label)}</span>
+                    <span className="flex-1 truncate">{key === "forest" ? label : t(label)}</span>
                     {doc?.exists && (
                       <span className="rounded-full bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
                         {doc.entry_count}
@@ -379,6 +388,7 @@ export default function MemoryWorkbench({
           </ul>
         </aside>
 
+        {docKey === "forest" ? <ConfirmedMemory layer={layer} key={layer} /> : <>
         {/* ── Center: preview ── */}
         <section className="flex min-h-0 flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
@@ -468,6 +478,7 @@ export default function MemoryWorkbench({
             onDocUpdated={handleRunComplete}
           />
         </aside>
+        </>}
       </div>
     </div>
   );

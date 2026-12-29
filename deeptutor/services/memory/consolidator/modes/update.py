@@ -18,7 +18,7 @@ serialize) stay centralized.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import logging
 
@@ -137,6 +137,32 @@ async def run_update(
 # ── L2 ──────────────────────────────────────────────────────────────────
 
 
+def _increment(surface, entities, seen, last_update_at):
+    """Advance individual chat turns without changing existing chat:session citations."""
+    fresh = []
+    current = {key for key in seen if key.startswith("chat-turn:")} if surface == "chat" else set()
+    for entity in entities:
+        ref = f"{surface}:{entity.id}"
+        turns = entity.turn_offsets if surface == "chat" else None
+        if turns is None:
+            current.add(ref)
+            if ref not in seen:
+                fresh.append(entity)
+            continue
+        blocks = []
+        for digest, at, start, end in turns:
+            marker = f"chat-turn:{entity.id}:{digest}"
+            current.add(marker)
+            # A legacy document recorded no turn ids. Seed its first watermark
+            # with the exchanges that already existed at the previous update.
+            if marker in seen or (ref in seen and last_update_at and at and at <= last_update_at):
+                continue
+            blocks.append(entity.content[start:end])
+        if blocks:
+            fresh.append(replace(entity, content="\n\n".join(blocks), turn_offsets=None))
+    return fresh, current
+
+
 async def _run_update_l2(
     surface: Surface,
     *,
@@ -158,8 +184,7 @@ async def _run_update_l2(
     # new again; otherwise "seen" would suppress the rebuild forever and the
     # overview would keep showing exists=False.
     seen = meta.seen_entity_refs if l2_path.exists() else set()
-    new_entities = [e for e in all_entities if f"{surface}:{e.id}" not in seen]
-    seen_now = {f"{surface}:{e.id}" for e in all_entities}
+    new_entities, seen_now = _increment(surface, all_entities, seen, meta.last_update_at)
 
     await emit(
         on_event,
@@ -313,6 +338,14 @@ async def _run_update_l2(
             },
         )
 
+    if (
+        surface == "chat"
+        and not l2_path.exists()
+        and any(entity.turn_offsets is not None for entity in all_entities)
+    ):
+        # An empty but successful extraction needs a document too, otherwise
+        # the missing-document recovery would resend every exchange forever.
+        await write_doc_checkpoint(l2_path, doc, layer="L2", key=surface, on_event=on_event)
     save_l2_meta(surface, seen_entity_refs=seen_now)
 
     await emit(

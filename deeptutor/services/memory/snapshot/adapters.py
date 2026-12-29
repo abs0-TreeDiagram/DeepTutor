@@ -23,6 +23,7 @@ import sqlite3
 from typing import Any
 
 from deeptutor.multi_user.paths import get_account_path_service
+from deeptutor.services.memory import learning_turns
 from deeptutor.services.memory.paths import Surface
 from deeptutor.services.memory.snapshot.entity import Entity, EntityStamp
 from deeptutor.services.path_service import get_path_service
@@ -498,10 +499,34 @@ def read_kb_entities() -> list[Entity]:
     return out
 
 
+def _chat_blocks(conn, sid, prefs, modern):
+    if not modern:
+        # Flat histories predating edit branches have no user-selected path.
+        for mid, role, body, at in conn.execute(
+            "SELECT id,role,content,created_at FROM messages WHERE session_id=? "
+            "ORDER BY created_at,id",
+            (sid,),
+        ):
+            if body and body.strip():
+                yield mid, at, f"### {role}\n{body.strip()}"
+        return
+    for user, reply in learning_turns.pairs(conn, sid, prefs):
+        row = learning_turns.exchange(conn, sid, user, reply)
+        if not row:
+            continue
+        question, answer, marks, _, _ = row
+        if not (question.strip() and answer.strip()):
+            continue
+        text = f"### user\n{question.strip()}\n\n### assistant\n{answer.strip()}"
+        if marks:
+            text += "\n\n### learner annotations (only the quoted passages)\n" + marks
+        yield reply["id"], reply["created_at"], text
+
+
 def read_chat_entities() -> list[Entity]:
     """One Entity per chat session across the account's workspaces.
 
-    ``content`` inlines all turns as ``user / assistant`` blocks so L2 sees the
+    ``content`` inlines active turns as ``user / assistant`` blocks so L2 sees the
     actual conversation. Sessions from the default workspace keep their bare
     session id; sessions from additional workspaces carry a ``ws:<id>:``
     qualifier plus a ``workspace_id`` in metadata, so account-level Memory
@@ -514,40 +539,36 @@ def read_chat_entities() -> list[Entity]:
         try:
             with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
                 conn.row_factory = sqlite3.Row
-                sessions = conn.execute(
-                    "SELECT id, title, created_at, updated_at FROM sessions ORDER BY updated_at DESC"
-                ).fetchall()
-                for sess in sessions:
-                    sid = sess["id"]
-                    msgs = conn.execute(
-                        "SELECT id, role, content, capability, created_at "
-                        "FROM messages WHERE session_id = ? "
-                        "ORDER BY created_at ASC, id ASC",
-                        (sid,),
-                    ).fetchall()
+                fields = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+                modern = {"metadata_json", "parent_message_id"} <= fields
+                for sid, (title, prefs, updated) in learning_turns.sessions(conn).items():
                     blocks: list[str] = []
-                    for m in msgs:
-                        role = m["role"]
-                        body = (m["content"] or "").strip()
-                        if not body:
-                            continue
-                        blocks.append(f"### {role}\n{body}")
+                    turns = []
+                    offset = 0
+                    for mid, at, text in _chat_blocks(conn, sid, prefs, modern):
+                        turns.append((_sha1(mid, at, text), _iso(at), offset, offset + len(text)))
+                        blocks.append(text)
+                        offset += len(text) + 2
                     content = "\n\n".join(blocks)
-                    last_msg_id = msgs[-1]["id"] if msgs else 0
+                    last = conn.execute(
+                        "SELECT id FROM messages WHERE session_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+                        (sid,),
+                    ).fetchone()
                     metadata: dict[str, Any] = {
                         "session_id": sid,
-                        "message_count": len(msgs),
+                        "message_count": len(turns) * (2 if modern else 1),
                     }
                     if qualifier:
                         metadata["workspace_id"] = qualifier.removeprefix("ws:").removesuffix(":")
                     out.append(
                         Entity(
                             id=f"{qualifier}{sid}",
-                            label=sess["title"] or sid,
-                            ts=_iso(sess["updated_at"]),
+                            label=title or sid,
+                            ts=_iso(updated),
                             content=content,
                             metadata=metadata,
-                            fingerprint=_sha1(last_msg_id, sess["updated_at"]),
+                            fingerprint=_sha1(last[0] if last else 0, updated),
+                            turn_offsets=turns,
                         )
                     )
         except sqlite3.Error as exc:
@@ -573,7 +594,10 @@ def read_quiz_entities() -> list[Entity]:
                     "created_at FROM notebook_entries "
                     "ORDER BY created_at DESC"
                 ).fetchall()
+                sessions = learning_turns.sessions(conn)
                 for r in rows:
+                    if r["session_id"] not in sessions:
+                        continue
                     qid = r["question_id"] or f"row_{r['id']}"
                     entity_id = f"{qualifier}{r['session_id']}:{qid}"
                     question = (r["question"] or "").strip()
@@ -656,16 +680,13 @@ def probe_chat_entities() -> list[EntityStamp]:
                         ") WHERE rn = 1"
                     )
                 }
-                for sess in conn.execute(
-                    "SELECT id, title, updated_at FROM sessions ORDER BY updated_at DESC"
-                ):
-                    sid = sess["id"]
+                for sid, (title, _, updated) in learning_turns.sessions(conn).items():
                     out.append(
                         EntityStamp(
                             id=f"{qualifier}{sid}",
-                            label=sess["title"] or sid,
-                            fingerprint=_sha1(last_msg_id.get(sid, 0), sess["updated_at"]),
-                            ts=_iso(sess["updated_at"]),
+                            label=title or sid,
+                            fingerprint=_sha1(last_msg_id.get(sid, 0), updated),
+                            ts=_iso(updated),
                         )
                     )
         except sqlite3.Error as exc:

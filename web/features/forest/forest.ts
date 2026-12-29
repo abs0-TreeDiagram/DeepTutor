@@ -16,6 +16,8 @@ export interface Activity {
   source: string
   session_id?: string
   message_id?: string
+  reply_id?: string
+  stale?: boolean
 }
 
 export interface Connection {
@@ -37,6 +39,8 @@ interface Change {
   kind: 'node' | 'relation' | 'profile' | 'activity'
   title: string
   detail: string
+  value?: string
+  stale?: boolean
 }
 
 export interface ForestSettings {
@@ -57,12 +61,25 @@ export interface Forest {
   settings: ForestSettings
   can_undo: boolean
   has_more?: boolean
+  follow_up?: 'offer' | 'scope' | null
+  maintenance?: {
+    at?: number
+    checked?: number
+    proposed?: number
+    error?: string
+    verified_at?: number
+    processed: number
+    queued: number
+  }
 }
 
 export type Command =
   | { action: 'chat'; message: string }
   | { action: 'organize'; query?: string; since?: number; until?: number }
-  | { action: 'confirm' | 'undo' }
+  | { action: 'confirm'; scope?: 'interview' | 'history' }
+  | { action: 'undo' | 'verify' | 'finish_scope' }
+  | { action: 'reopen_activity'; id: string }
+  | { action: 'edit_draft'; index: number; text: string }
   | { action: 'discard'; index?: number }
   | { action: 'settings'; settings: ForestSettings }
   | {

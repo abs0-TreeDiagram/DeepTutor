@@ -147,7 +147,15 @@ function Timeline({
   )
 }
 
-function ForestWorkspace({ data, state }: { data: Forest; state: ForestStore }) {
+function ForestWorkspace({
+  data,
+  state,
+  initialNodeId,
+}: {
+  data: Forest
+  state: ForestStore
+  initialNodeId?: string
+}) {
   const l = useForestText()
   const index = useMemo(
     () => indexForest({ nodes: data.nodes, relations: data.relations }),
@@ -161,8 +169,14 @@ function ForestWorkspace({ data, state }: { data: Forest; state: ForestStore }) 
     [filter, groups]
   )
   const visited = useMemo(() => new Set(activities.map(entry => entry.topic_id)), [activities])
-  const [selectedId, setSelected] = useState('')
-  const [current, setScope] = useState<Scope>(panorama)
+  const [selectedId, setSelected] = useState(initialNodeId ?? '')
+  const [current, setScope] = useState<Scope>(() => {
+    const node = initialNodeId && index.byId.get(initialNodeId)
+    if (!node) return panorama
+    return node.parent_id
+      ? { kind: 'branch', id: node.parent_id }
+      : { kind: 'region', region: node.region }
+  })
   const [outline, setOutline] = useState(false)
   const [edit, setEdit] = useState<Edit | null>(null)
   const [query, setQuery] = useState('')
@@ -421,12 +435,19 @@ function ForestWorkspace({ data, state }: { data: Forest; state: ForestStore }) 
   )
 }
 
-export default function KnowledgeForest() {
+export default function KnowledgeForest({ initialNodeId }: { initialNodeId?: string } = {}) {
   const state = useForest()
   return (
     <div className={s.surface + ' ' + s.page}>
       <Feedback state={state} />
-      {state.data && <ForestWorkspace data={state.data} state={state} />}
+      {state.data && (
+        <ForestWorkspace
+          data={state.data}
+          state={state}
+          key={initialNodeId}
+          initialNodeId={initialNodeId}
+        />
+      )}
     </div>
   )
 }

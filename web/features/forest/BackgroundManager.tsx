@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dateBoundary, type Entry, type Forest, type ForestSettings, type Submit } from './forest'
 import { useForest, useForestText } from './useForest'
 import { Feedback } from './Feedback'
+import { Maintenance } from './Maintenance'
 import s from './forest.module.css'
 
 interface SectionProps {
@@ -150,16 +151,21 @@ function Permissions({ data, submit }: SectionProps) {
       {toggle('auto', l('空闲时自动整理新增对话', 'Process new conversations when idle'))}
       <p className={s.hint}>
         {l(
-          '开启后，整理模型将分批读取此后新增的学习记录，生成待你确认的草案。既有记录可通过「补录对话」另行整理。',
-          'When enabled, the model processes new learning conversations in batches and prepares drafts for review. Import earlier conversations separately.'
+          '开启后，学习对话结束并空闲 90 秒时，模型会整理此后新增的记录，每次最多 36 轮。足迹经你确认才供导师参考。可通过「补录对话」整理更早的记录。',
+          'After 90 seconds of inactivity, process up to 36 new exchanges. Tutors only see confirmed activities. Import older records separately.'
         )}
       </p>
+      <Maintenance data={data} submit={submit} />
     </>
   )
 }
 
 function Draft({ data, submit }: SectionProps) {
   const l = useForestText()
+  const [editing, setEditing] = useState<{ index: number; text: string; revision: number } | null>(
+    null
+  )
+  const edit = editing?.revision === data.revision ? editing : null
   const labels = { add: l('新增', 'Add'), edit: l('修订', 'Edit'), delete: l('删除', 'Delete') }
   const types = {
     node: l('知识背景', 'Knowledge'),
@@ -176,12 +182,14 @@ function Draft({ data, submit }: SectionProps) {
         )}
       </p>
     )
+  const history = data.draft.filter(change => change.kind === 'activity')
+  const mixed = history.length > 0 && history.length < data.draft.length
   return (
     <>
       <p className={s.hint}>
         {l(
-          '可以在对话中提出修订，或移除单条修改后统一确认。自述的知识背景不计入学习足迹。',
-          'Ask for revisions or remove individual changes before saving. Self-reported knowledge has no study date.'
+          '可直接编辑或移除条目。自述不计入学习足迹，移除的足迹草案将跳过整理。',
+          'Edit or remove individual entries. Self-reports have no study date. Removed activities are skipped during processing.'
         )}
       </p>
       {data.draft.map((change, index) => (
@@ -190,9 +198,25 @@ function Draft({ data, submit }: SectionProps) {
             <div className={s.eyebrow}>
               {labels[change.action]} · {types[change.kind]}
             </div>
+            {change.action !== 'delete' && (
+              <button
+                className={s.quiet}
+                style={{ marginLeft: 'auto' }}
+                disabled={!!edit}
+                onClick={() =>
+                  setEditing({
+                    index,
+                    text: change.value ?? change.detail,
+                    revision: data.revision,
+                  })
+                }
+              >
+                {l('编辑', 'Edit')}
+              </button>
+            )}
             <button
               className={s.quiet}
-              style={{ marginLeft: 'auto' }}
+              disabled={!!edit}
               aria-label={l('移除修改', 'Remove change') + ' ' + change.title}
               onClick={() => void submit({ action: 'discard', index })}
             >
@@ -200,14 +224,64 @@ function Draft({ data, submit }: SectionProps) {
             </button>
           </div>
           <h3>{change.title}</h3>
-          <p className="whitespace-pre-wrap">{change.detail}</p>
+          {change.stale && (
+            <p className={s.hint}>
+              {l(
+                '来源已变化，请移除后重新整理。',
+                'Source changed. Remove and reimport this entry.'
+              )}
+            </p>
+          )}
+          {edit?.index === index ? (
+            <>
+              <textarea
+                rows={3}
+                aria-label={l('修改草案内容', 'Edit draft text')}
+                value={edit.text}
+                onChange={event => setEditing({ ...edit, text: event.target.value })}
+              />
+              <div className={s.row}>
+                <button
+                  className={s.button}
+                  disabled={!edit.text.trim()}
+                  onClick={async () => {
+                    if (await submit({ action: 'edit_draft', index, text: edit.text.trim() }))
+                      setEditing(null)
+                  }}
+                >
+                  {l('更新草案', 'Update draft')}
+                </button>
+                <button className={s.quiet} onClick={() => setEditing(null)}>
+                  {l('取消', 'Cancel')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="whitespace-pre-wrap">{change.detail}</p>
+          )}
         </article>
       ))}
-      <div className={s.row}>
+      <fieldset className={s.row} disabled={!!edit}>
         <button className={s.primary} onClick={() => void submit({ action: 'confirm' })}>
           <Check size={14} />
           {l('确认保存', 'Confirm changes')} · {data.draft.length}
         </button>
+        {mixed && (
+          <>
+            <button
+              className={s.button}
+              onClick={() => void submit({ action: 'confirm', scope: 'interview' })}
+            >
+              {l('仅保存背景', 'Save background only')}
+            </button>
+            <button
+              className={s.button}
+              onClick={() => void submit({ action: 'confirm', scope: 'history' })}
+            >
+              {l('仅保存足迹', 'Save activities only')}
+            </button>
+          </>
+        )}
         <button
           className={s.danger}
           onClick={() => {
@@ -217,7 +291,7 @@ function Draft({ data, submit }: SectionProps) {
         >
           {l('放弃草案', 'Discard all')}
         </button>
-      </div>
+      </fieldset>
     </>
   )
 }
@@ -241,15 +315,15 @@ function HistoryImport({ data, submit, onDone }: SectionProps & { onDone: () => 
           until: dateBoundary(until, true),
         })
         if (!result) return
-        if (!result.draft?.length)
+        if (!result.maintenance?.proposed && !result.draft?.length)
           setNotice(l('本批次没有待确认的记录。', 'No changes to review in this batch.'))
         onDone()
       }}
     >
       <p className={s.hint}>
         {l(
-          '整理模型将分批查阅未归档的普通、精通之路及项目对话，包括相关侧边对话。仅按原对话时间记录足迹，排除草稿和管理对话。',
-          'Process active chats, mastery paths, projects and their side conversations in batches. Activities keep their original dates. Unsent drafts and this conversation are excluded.'
+          '每批最多 12 轮。模型可读取未归档的普通对话、持久主线、已合并话题、精通之路和课程项目及相关侧边对话，保留原学习时间。排除草稿、定时任务和管理对话。',
+          'Import up to 12 exchanges at a time from active chats, the main timeline, merged topics, mastery paths, course projects and related side chats. Exclude drafts, scheduled tasks and management conversations.'
         )}
       </p>
       <input
@@ -278,10 +352,10 @@ function HistoryImport({ data, submit, onDone }: SectionProps & { onDone: () => 
           />
         </label>
       </div>
-      <button className={s.button} disabled={!!data.draft?.length}>
+      <button className={s.button} disabled={(data.maintenance?.queued ?? 0) >= 120}>
         {data.has_more ? l('继续整理', 'Continue import') : l('整理一批记录', 'Import one batch')}
       </button>
-      {!!data.draft?.length && (
+      {(data.maintenance?.queued ?? 0) >= 120 && (
         <small className={s.hint}>
           {l('请先处理待确认的草案。', 'Review the current draft first.')}
         </small>
@@ -310,15 +384,30 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight
   }, [data?.conversation.length, pending])
 
-  async function send() {
-    if (!message.trim() || busy) return
-    setPending(message)
-    setMessage('')
+  async function send(choice?: string) {
+    const text = (choice ?? message).trim()
+    if (!text || busy) return
+    setPending(text)
+    if (!choice) setMessage('')
     setTab('draft')
-    const result = await submit({ action: 'chat', message: message.trim() })
-    if (!result) setMessage(current => [message, current].filter(Boolean).join('\n'))
+    const result = await submit({ action: 'chat', message: text })
+    if (!result && !choice) setMessage(current => [message, current].filter(Boolean).join('\n'))
     setPending('')
   }
+
+  const choices =
+    data?.follow_up === 'offer'
+      ? [
+          l('愿意细分', 'Explore details'),
+          l('只记学过', 'Just record prior study'),
+          l('整个领域都熟悉', 'Familiar throughout'),
+        ]
+      : [
+          l('可直接使用', 'Use directly'),
+          l('稍作提醒', 'Brief reminder'),
+          l('需要讲解', 'Explain first'),
+          l('跳过这项', 'Skip this'),
+        ]
 
   return (
     <dialog
@@ -368,8 +457,8 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
                   <h3>{l('你想先聊哪一方面？', 'Where would you like to start?')}</h3>
                   <p>
                     {l(
-                      '可以从已经学过的内容、习惯的讲解方式或个人情况谈起。先聊你希望导师了解的部分，之后随时可以补充。',
-                      'Tell me what you have studied, how you prefer to learn or anything you want your tutor to know. You can add more at any time.'
+                      '可以从学过的内容、习惯的讲解方式或个人情况谈起。你可以直接说明熟悉哪些领域，也可以通过几个使用场景细分范围，随时跳过或结束。',
+                      'Share what you have studied, how you learn or anything you want your tutor to know. State what you are familiar with or explore examples. Skip or stop anytime.'
                     )}
                   </p>
                 </article>
@@ -381,6 +470,18 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
               ))}
               {pending && <article data-role="user">{pending}</article>}
             </div>
+            {data.follow_up && !pending && (
+              <fieldset className={s.row + ' pb-2'} disabled={busy}>
+                {choices.map(choice => (
+                  <button key={choice} className={s.button} onClick={() => void send(choice)}>
+                    {choice}
+                  </button>
+                ))}
+                <button className={s.quiet} onClick={() => void submit({ action: 'finish_scope' })}>
+                  {l('先到这里', 'Stop here')}
+                </button>
+              </fieldset>
+            )}
             <fieldset disabled={busy} className="min-w-0 pb-2">
               <button
                 className={s.quiet}
@@ -420,7 +521,11 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
                 <small className={s.hint}>
                   {l('Shift + Enter 换行', 'Shift + Enter for a new line')}
                 </small>
-                <button className={s.primary} disabled={!message.trim() || busy} onClick={send}>
+                <button
+                  className={s.primary}
+                  disabled={!message.trim() || busy}
+                  onClick={() => void send()}
+                >
                   <ArrowUp size={14} />
                   {l('发送', 'Send')}
                 </button>

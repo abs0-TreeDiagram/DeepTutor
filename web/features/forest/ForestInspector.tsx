@@ -24,7 +24,7 @@ import { useForestText } from './useForest'
 import type { Edit } from './ForestEditor'
 import s from './forest.module.css'
 
-function Evidence({ id }: { id: string }) {
+export function Evidence({ id }: { id: string }) {
   const l = useForestText()
   const [messages, setMessages] = useState<Forest['conversation']>()
   const [failed, setFailed] = useState(false)
@@ -149,6 +149,14 @@ function RecordCard({
         </>
       )}
       <div className={s.hint + ' mt-2'}>{entry.source}</div>
+      {entry.stale && (
+        <p className={s.hint}>
+          {l(
+            '上次核对时来源已变化。可在「背景了解」的「授权与维护」中重新核对。',
+            'Source changed at the last check. Recheck in Background interview → Access.'
+          )}
+        </p>
+      )}
       {entry.message_id != null && entry.message_id !== '' && (
         <button className={s.quiet} aria-expanded={preview} onClick={() => setPreview(!preview)}>
           <BookOpenText size={13} />

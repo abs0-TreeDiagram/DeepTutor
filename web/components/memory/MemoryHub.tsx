@@ -34,10 +34,7 @@ interface OverviewResponse {
   backups: string[];
 }
 
-interface SnapshotResponse {
-  surface: string;
-  entities: unknown[];
-}
+type ForestCounts = { L2: number; L3: number };
 
 const SURFACES = [
   "chat",
@@ -49,28 +46,32 @@ const SURFACES = [
   "cowriter",
 ] as const;
 
-const L3_VISIBLE = ["recent", "profile", "scope"] as const;
 
 export default function MemoryHub() {
   const { t } = useTranslation();
   const l = useForestText();
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [confirmed, setConfirmed] = useState<ForestCounts | null>(null);
   const [l1Total, setL1Total] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [ovRes, ...l1Counts] = await Promise.all([
+      const [ovRes, forest, ...l1Counts] = await Promise.all([
         apiFetch(apiUrl("/api/memory/overview")).then((r) => r.json()),
+        apiFetch(apiUrl("/api/memory/forest/layers"))
+          .then((r) => r.ok ? r.json() as Promise<ForestCounts> : null)
+          .catch(() => null),
         ...SURFACES.map((s) =>
-          apiFetch(apiUrl(`/api/memory/snapshot/${s}`))
+          apiFetch(apiUrl(`/api/memory/snapshot/${s}?count_only=true`))
             .then((r) => r.json())
-            .then((d: SnapshotResponse) => d?.entities?.length ?? 0)
+            .then((d: { count: number }) => d?.count ?? 0)
             .catch(() => 0),
         ),
       ]);
       setOverview(ovRes as OverviewResponse);
+      setConfirmed(forest);
       setL1Total(l1Counts.reduce<number>((acc, n) => acc + (n as number), 0));
     } finally {
       setLoading(false);
@@ -143,26 +144,24 @@ export default function MemoryHub() {
           icon={Workflow}
           title={t("L2 · Per-surface summaries")}
           tag={t("Curated")}
-          stat={l2Total.toLocaleString()}
-          statLabel={t("facts across {{n}} surfaces", {
-            n: l2Docs.length || SURFACES.length,
-          })}
-          detail={t(
-            "Surface-specific facts extracted by the consolidator. Run Update / Audit / Dedup per doc.",
-          )}
+          stat={confirmed ? (l2Total + confirmed.L2).toLocaleString() : l2Total.toLocaleString()}
+          statLabel={l("条学习记录与摘要", "activities and facts")}
+          detail={confirmed ? l(
+            "含 " + confirmed.L2 + " 条已确认足迹和 " + l2Total + " 条分来源摘要。点击查看原文和整理文档。",
+            confirmed.L2 + " confirmed activities and " + l2Total + " summary entries. Browse original exchanges and documents.",
+          ) : l("暂时无法读取知识森林，仅统计文档。", "Forest unavailable. Only documents counted.")}
         />
         <LayerCard
           href="/memory/l3"
           icon={Network}
           title={t("L3 · Cross-surface knowledge")}
           tag={t("Synthesis")}
-          stat={l3Total.toLocaleString()}
-          statLabel={t("propositions across {{n}} slots", {
-            n: l3Docs.length || L3_VISIBLE.length,
-          })}
-          detail={t(
-            "Cross-surface synthesis: profile, recent timeline, knowledge scope. Hedged claims with L2 evidence.",
-          )}
+          stat={confirmed ? (l3Total + confirmed.L3).toLocaleString() : l3Total.toLocaleString()}
+          statLabel={l("条背景与长期记录", "background and long-term entries")}
+          detail={confirmed ? l(
+            "含 " + confirmed.L3 + " 条已确认的背景与偏好，以及 " + l3Total + " 条跨来源总结。",
+            confirmed.L3 + " confirmed background entries and preferences, plus " + l3Total + " cross-surface summaries.",
+          ) : l("暂时无法读取知识森林，仅统计文档。", "Forest unavailable. Only documents counted.")}
         />
       </div>
 

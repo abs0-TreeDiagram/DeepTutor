@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import BackgroundManager from '@/features/forest/BackgroundManager'
+import ConfirmedMemory from '@/features/forest/ConfirmedMemory'
 import KnowledgeForest from '@/features/forest/KnowledgeForest'
 import {
   indexForest,
@@ -138,6 +139,54 @@ describe('forest view model', () => {
 })
 
 describe('knowledge forest', () => {
+  it('opens the addressed topic from a memory layer', async () => {
+    fetchData.mockResolvedValueOnce(fixture())
+    render(<KnowledgeForest initialNodeId="series" />)
+    expect(await screen.findByText('学过周期函数展开')).toBeVisible()
+  })
+
+  it('shows confirmed activity evidence on demand and links the exact topic', async () => {
+    fetchData
+      .mockResolvedValueOnce({
+        total: 1,
+        rows: [
+          {
+            kind: 'activity',
+            id: 'item',
+            node_id: 'series',
+            title: '分析 › 傅里叶级数',
+            text: '学习正弦展开',
+            at: dateBoundary('2026-11-20'),
+            enabled: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ messages: [{ role: 'user', content: '原始问题' }] })
+    render(<ConfirmedMemory layer="L2" />)
+    expect(await screen.findByText('学习正弦展开')).toBeVisible()
+    expect(screen.getByRole('link', { name: '分析 › 傅里叶级数' })).toHaveAttribute(
+      'href',
+      '/memory/forest?node=series'
+    )
+    expect(fetchData).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
+    expect(await screen.findByText('原始问题')).toBeVisible()
+    expect(fetchData.mock.calls[1][0]).toBe('/api/memory/forest/source/item')
+  })
+
+  it('shows distinct confirmed background categories and personal access status', async () => {
+    fetchData.mockResolvedValueOnce({
+      total: 2,
+      rows: [
+        { kind: 'preference', id: 'p', text: '先讲例子', enabled: true },
+        { kind: 'personal', id: 'b', text: '个人条目', enabled: false },
+      ],
+    })
+    render(<ConfirmedMemory layer="L3" />)
+    expect(await screen.findByText('先讲例子')).toBeVisible()
+    expect(screen.getByText('未授权导师使用')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '查看原文' })).toBeNull()
+  })
   it('keeps evidence accessible while a background draft blocks manual changes', async () => {
     fetchData.mockResolvedValueOnce({
       ...fixture(),
@@ -212,6 +261,78 @@ describe('knowledge forest', () => {
 })
 
 describe('settings-only background interview', () => {
+  it('offers optional scope replies, preserves unsent text and stops without another prompt', async () => {
+    const data = fixture()
+    fetchData
+      .mockResolvedValueOnce({ ...data, follow_up: 'offer' })
+      .mockResolvedValueOnce({ ...data, revision: 8, follow_up: 'scope' })
+      .mockResolvedValueOnce({ ...data, revision: 9 })
+    render(<BackgroundManager onClose={() => {}} />)
+    const input = await screen.findByLabelText('补充背景')
+    fireEvent.change(input, { target: { value: '暂未发出的补充' } })
+    fireEvent.click(screen.getByRole('button', { name: '愿意细分' }))
+    expect(await screen.findByRole('button', { name: '稍作提醒' })).toBeVisible()
+    expect(input).toHaveValue('暂未发出的补充')
+    fireEvent.click(screen.getByRole('button', { name: '先到这里' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '先到这里' })).toBeNull())
+    expect(fetchData.mock.calls.slice(1).map(([, args]) => JSON.parse(String(args?.body)))).toEqual(
+      [
+        { revision: 7, action: 'chat', message: '愿意细分' },
+        { revision: 8, action: 'finish_scope' },
+      ]
+    )
+  })
+
+  it('edits a draft before independently confirming interview and activity records', async () => {
+    const data: Forest = {
+      ...fixture(),
+      draft: [
+        { action: 'add', kind: 'node', title: '分析', detail: '学过' },
+        { action: 'add', kind: 'activity', title: '学习经历', detail: '讨论极限' },
+      ],
+    }
+    fetchData
+      .mockResolvedValueOnce(data)
+      .mockResolvedValueOnce({ ...data, revision: 8 })
+      .mockResolvedValueOnce({ ...data, revision: 9, draft: data.draft!.slice(1) })
+    render(<BackgroundManager onClose={() => {}} />)
+    fireEvent.click((await screen.findAllByRole('button', { name: '编辑' }))[0])
+    fireEvent.change(screen.getByLabelText('修改草案内容'), { target: { value: '熟悉定义' } })
+    expect(screen.getByRole('button', { name: '仅保存背景' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '更新草案' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '仅保存背景' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '仅保存背景' }))
+    expect(await screen.findByText('确认保存 · 1')).toBeVisible()
+    expect(fetchData.mock.calls.slice(1).map(([, args]) => JSON.parse(String(args?.body)))).toEqual(
+      [
+        { revision: 7, action: 'edit_draft', index: 0, text: '熟悉定义' },
+        { revision: 8, action: 'confirm', scope: 'interview' },
+      ]
+    )
+  })
+
+  it('shows maintenance failures and locally checks the source of a past activity', async () => {
+    const data: Forest = {
+      ...fixture(),
+      maintenance: { processed: 8, queued: 2, error: '模型请求失败' },
+    }
+    fetchData.mockResolvedValueOnce(data).mockResolvedValueOnce({
+      ...data,
+      revision: 8,
+      activities: [{ ...data.activities[0], stale: true }],
+    })
+    render(<BackgroundManager onClose={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: '授权与维护' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('模型请求失败')
+    expect(screen.getByText('已处理 8 轮，待核对 2 轮。')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '核对来源' }))
+    expect(await screen.findByRole('button', { name: '移除旧足迹并允许补录' })).toBeVisible()
+    expect(JSON.parse(String(fetchData.mock.calls[1][1]?.body))).toEqual({
+      revision: 7,
+      action: 'verify',
+    })
+  })
+
   it('sends a conversation separately, discards one change and confirms with the new revision', async () => {
     const data = fixture()
     const draft: Forest = {
