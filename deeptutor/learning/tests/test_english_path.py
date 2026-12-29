@@ -87,6 +87,17 @@ def course(env):
     return Course(env.client)
 
 
+def test_english_companion_only_changes_tutor_replies(env, course):
+    course.act("edit", title="英语", companion="@dito")
+    assert course.get()["course"]["companion"] == "@dito"
+    course.lookup(env.model)
+    assert "Dito" in env.model.await_args.args[1]
+    course.act("edit", title="英语", companion="@none")
+    course.lookup(env.model)
+    assert "Dito" not in env.model.await_args.args[1]
+    course.act("edit", title="英语", companion="invalid", status=422)
+
+
 def test_course_lifecycle_and_cascading_delete(env, course):
     client = env.client
     assert client.post("/english", json={"title": "  "}).status_code == 422

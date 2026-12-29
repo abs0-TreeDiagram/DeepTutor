@@ -6,6 +6,7 @@ import type { LLMSelection } from '@/features/chat/model/protocol'
 export type Scope = 'beijing' | 'shanghai' | 'culture' | 'science' | 'general'
 export type Course = {
   id: string
+  companion?: string
   title: string
   interests: string
   archived: boolean
@@ -81,7 +82,7 @@ export type Command =
   | { action: 'prompt'; mode: 'translation' | 'essay' | 'free'; topic: string }
   | { action: 'feedback' | 'help' | 'save'; topic: string; text: string; question?: string }
   | { action: 'remove_writing'; writing_id: string }
-  | { action: 'edit'; title: string; interests: string; llm_selection: LLMSelection | null }
+  | { action: 'edit'; title: string; interests: string; llm_selection: LLMSelection | null; companion?: string }
   | { action: 'archive' | 'restore' }
   | { action: 'import'; title: string; text: string; url: string; proof_id?: string }
 

@@ -300,7 +300,8 @@ class AgentLoop:
                         "route": {"provider": self.pipeline.binding, "model": self.pipeline.model},
                         "request_fingerprint": self._request_fingerprint,
                         **({"tool_schemas_rejected": True} if self._tool_schemas_rejected else {}),
-                    }
+                    },
+                    private_context=self.context.companion_context,
                 )
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state

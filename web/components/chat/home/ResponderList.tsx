@@ -15,6 +15,7 @@ import { agentGlyph } from "@/components/agents/agent-icons";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
+import { useSideCompanion } from "@/hooks/useCompanion";
 import { DITO, type SideChatResponder } from "@/lib/side-chat";
 
 export default function ResponderList({
@@ -31,12 +32,13 @@ export default function ResponderList({
   const { t } = useTranslation();
   const { partners } = usePartnerRoster(true);
   const { groups } = usePartnerGroups(true);
+  const { name } = useSideCompanion();
   return (
     <>
       <MenuSection label={t("Open a side chat with")}>
         <MenuRow
           icon={<MessagesSquare size={15} strokeWidth={1.7} />}
-          label="Dito"
+          label={name}
           detail={
             aboutConversation ? t("Has read this conversation") : undefined
           }

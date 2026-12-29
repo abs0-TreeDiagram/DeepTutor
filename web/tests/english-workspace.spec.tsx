@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { EnglishWorkspace } from '@/components/space/learning/english/Workspace'
+import { initI18n } from '@/i18n/init'
 import type { Article, Entry, Reading, Shelf } from '@/lib/english'
+
+initI18n('zh')
 
 const api = vi.hoisted(() => ({
   loadShelf: vi.fn(),
@@ -351,6 +354,15 @@ it('only imports a source after the learner approves the proofread version', asy
     url,
   })
   expect(screen.getByText(sentence)).toBeInTheDocument()
+})
+
+it('changes the companion for this English course only', async () => {
+  await open()
+  await click('英语学习设置')
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: '@dito' } })
+  api.act.mockResolvedValueOnce({ ...shelf, course: { ...shelf.course, companion: '@dito' } })
+  await click('保存设置')
+  expect(api.act).toHaveBeenCalledWith(shelf.course, expect.objectContaining({ action: 'edit', companion: '@dito' }))
 })
 
 it('opens a generated reading directly and takes a new title and interests in settings', async () => {

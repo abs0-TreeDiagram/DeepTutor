@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSideCompanion } from "@/hooks/useCompanion";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import { ACTIVITY_TILE } from "@/components/chat/home/SessionActivityPanel";
 import FollowupChatComposer from "@/components/quiz/FollowupChatComposer";
@@ -149,7 +150,8 @@ export default function QuizFollowupTabBody({
   const isCoding = context.question.question_type === "coding";
   const sideChat = context.sideChat;
   const responder = sideChat?.responder;
-  const responderName = !responder || responder.kind === "dito" ? "Dito" : responder.name;
+  const companion = useSideCompanion(responder?.kind === "dito" ? responder.persona : "", responder?.kind === "dito");
+  const responderName = !responder || responder.kind === "dito" ? companion.name : responder.name;
 
   // The tab pill already names the thread, so the body opens straight on what
   // it is pinned to — no title strip repeating the tab.
@@ -268,9 +270,9 @@ export default function QuizFollowupTabBody({
                   : !sideChat?.parentSessionId && responder.kind !== "partner" && responder.kind !== "subagent"
                     ? responder.kind === "partner_group"
                       ? t("Dito brings {{name}} into the discussion here, beside the conversation.", { name: responderName })
-                      : t("A conversation with Dito beside the main one. Nothing asked here is added to it.")
+                      : t("companion.side", { name: responderName })
                   : responder.kind === "dito"
-                    ? t("Dito has read the whole conversation. Nothing asked here is added to it.")
+                    ? t("companion.sideParent", { name: responderName })
                     : responder.kind === "partner_group"
                       ? t("Dito has read the whole conversation and brings {{name}} into the discussion. Nothing asked here is added to it.", { name: responderName })
                       : t("{{name}} answers here, in its own session, from what you send — quote a passage to ask about it. Nothing asked here is added to the conversation.", { name: responderName })}

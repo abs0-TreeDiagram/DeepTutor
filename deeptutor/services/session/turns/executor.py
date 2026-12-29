@@ -700,15 +700,27 @@ class TurnExecutor:
                 if account and str(account[1].get("preset") or "standard") == "learner":
                     learner_profile_prompt = prompt_block(account[1].get("learner_profile"))
             requested_persona = str(payload.get("persona") or "").strip()
-            persona_context = (
-                load_visible_for_context(
+            companion_context = ""
+            if requested_persona and not requested_persona.startswith("@"):
+                persona_context = load_visible_for_context(
                     requested_persona,
                     workspace=get_persona_service(),
                 )
-                if requested_persona
-                else ""
-            )
-            active_persona = requested_persona if persona_context else ""
+                active_persona = requested_persona if persona_context else ""
+            else:
+                from deeptutor.services.persona.companion import companion_prompt
+
+                # Persist the choice (including opt-out), never the profile or
+                # today's account default. Routing to another responder wins.
+                active_persona = requested_persona
+                persona_context = ""
+                if (is_chat_capability or capability_name in {
+                    "ask_questions", "deep_solve", "mastery_path", "immersive_reading"
+                }) and not any(
+                    payload.get(key)
+                    for key in ("answer_by", "consult_partner_id", "partner_discussion_group_id")
+                ):
+                    companion_context = await asyncio.to_thread(companion_prompt, requested_persona)
 
             from deeptutor.services.skill.runtime import skill_context
 
@@ -1108,6 +1120,7 @@ class TurnExecutor:
                 ui_language=payload.get("_ui_language"),
                 learning_journal_context=learning_journal_context,
                 persona_context=persona_context,
+                companion_context=companion_context,
                 sidebar_context=sidebar_system_context,
                 skills_manifest=skills_manifest,
                 active_skills_context=active_skills,

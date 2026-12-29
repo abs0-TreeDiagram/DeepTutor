@@ -47,6 +47,7 @@ class EnglishSource(BaseModel):
 
 class EnglishOperation(BaseModel):
     revision: int = Field(ge=1)
+    companion: str | None = Field(default=None, max_length=256)
     action: Literal[
         "generate",
         "import",
@@ -207,6 +208,10 @@ async def run(store, cid, request):
     if action in ("restore", "archive"):
         course["archived"] = action == "archive"
     elif action == "edit":
+        if request.companion is not None:
+            from deeptutor.services.persona.companion import conversation_choice
+
+            course["companion"] = await asyncio.to_thread(conversation_choice, request.companion)
         course.update(
             title=clean(request.title, 100, "课程名称"),
             interests=request.interests.strip(),

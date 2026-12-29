@@ -95,6 +95,7 @@ import {
   type SideChatResponder,
 } from "@/lib/side-chat";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
+import { useCompanion, sideName } from "@/hooks/useCompanion";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
 import { listSessionThreads, type SessionSummary } from "@/lib/session-api";
 import { subscribeSessionChanges } from "@/lib/session-events";
@@ -425,6 +426,7 @@ function parsePersistedViewerTabs(
       continue;
     }
     if (responder.kind !== "dito" && (typeof responder.id !== "string" || !responder.id || typeof responder.name !== "string")) continue;
+    if (responder.kind === "dito" && responder.persona != null && typeof responder.persona !== "string") continue;
     seen.add(tab.followupSessionId);
     tabs.push(sideChatTabFromPersisted(tab as PersistedSideChatTab));
   }
@@ -785,9 +787,12 @@ function SessionViewerPanelInner(
     },
     [groups, partners],
   );
+  const inherited = useCompanion();
   const responderLabel = useCallback(
-    (responder: SideChatResponder) => (responder.kind === "dito" ? "Dito" : responder.name),
-    [],
+    (responder: SideChatResponder) => responder.kind === "dito"
+      ? sideName(responder.persona || inherited, partners)
+      : responder.name,
+    [inherited, partners],
   );
 
   /** Open (or focus) one side chat. */

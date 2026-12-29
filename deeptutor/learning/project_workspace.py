@@ -286,14 +286,15 @@ def _prepare(store, path_id, kp_id, cmd):
         "本次选定版本": parts,
         "学习者要求": cmd.get("message", ""),
     }
-    return parts, inputs
+    return parts, inputs, state.get("companion", "")
 
 
 async def ask(store, path_id, kp_id, cmd):
     from deeptutor.services.llm.factory import complete_with_config
     from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
+    from deeptutor.services.persona.companion import companion_prompt
 
-    parts, inputs = await asyncio.to_thread(_prepare, store, path_id, kp_id, cmd)
+    parts, inputs, companion = await asyncio.to_thread(_prepare, store, path_id, kp_id, cmd)
     grading = cmd["action"] == "grade"
     prompt = (
         "你是独立研究项目的导师。按学习者的思路提供具体指导，允许只讨论、自行决定是否交付及成果形式。"
@@ -313,7 +314,7 @@ async def ask(store, path_id, kp_id, cmd):
     raw = await complete_with_config(
         resolve_llm_config_for_selection(cmd.get("llm_selection")),
         prompt=json.dumps(inputs, ensure_ascii=False),
-        system_prompt=prompt,
+        system_prompt=prompt + await asyncio.to_thread(companion_prompt, companion),
         max_tokens=8192,
     )
     result = parse_json_response(raw, fallback={})
@@ -337,7 +338,10 @@ async def ask(store, path_id, kp_id, cmd):
 
 def change(store, path_id, kp_id, cmd, *, files=None, reply=None):
     from deeptutor.learning.projects import change_mastery_in_transaction
+    from deeptutor.services.persona.companion import conversation_choice
 
+    if cmd["action"] == "companion":
+        conversation_choice(cmd["companion"])
     with store.transaction(path_id) as tx:
         conn = tx._conn
         state = _get_state(conn, tx.progress, path_id, kp_id)
@@ -398,6 +402,8 @@ def change(store, path_id, kp_id, cmd, *, files=None, reply=None):
                 "DELETE FROM project_files WHERE path_id=? AND kp_id=? AND version_id=?",
                 (path_id, kp_id, version["id"]),
             )
+        elif action == "companion":
+            state["companion"] = cmd["companion"]
         elif action in ("close", "reopen"):
             state["closed"] = action == "close"
         else:

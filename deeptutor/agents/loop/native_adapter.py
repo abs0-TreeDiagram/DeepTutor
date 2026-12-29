@@ -49,7 +49,9 @@ class NativeAdapter:
         if operation == "checkpoint":
             from deeptutor.services.session.model_history import normalize_model_turn
 
-            self.context.runtime.model_turn = normalize_model_turn(args["modelTurn"])
+            self.context.runtime.model_turn = normalize_model_turn(
+                args["modelTurn"], private_context=self.context.companion_context
+            )
             if self.context.runtime.model_turn:
                 for message in reversed(self.context.runtime.model_turn["messages"]):
                     if message.get("_provider_response_state"):

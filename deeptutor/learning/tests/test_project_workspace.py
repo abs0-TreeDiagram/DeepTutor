@@ -67,6 +67,16 @@ def grade(store, version_id, *, key="project", quote="return value"):
     )
 
 
+def test_companion_is_local_to_the_project_without_recording_a_turn(store):
+    state = change(store, "companion", companion="@dito")
+    assert state["companion"] == "@dito"
+    assert not state["messages"] and not state["mastered"]
+    assert not projects.workspace(store, "p", "optional").get("companion")
+    with pytest.raises(ValueError):
+        change(store, "companion", companion="invalid")
+    assert change(store, "companion", companion="")["companion"] == ""
+
+
 def test_storage_and_selection_are_scoped_to_both_path_and_point(store):
     version = upload(store)
     workspace = projects.workspace(store, "p", "project")

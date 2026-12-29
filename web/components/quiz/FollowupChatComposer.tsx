@@ -32,6 +32,7 @@ import { buildQuizFollowupConfig } from "@/lib/quiz-types";
 import { quoteAttachment } from "@/lib/quote-attachments";
 import SideChatResponderMenu from "@/components/chat/home/SideChatResponderMenu";
 import { sideChatTurnConfig, type SideChatResponder } from "@/lib/side-chat";
+import { useSideCompanion } from "@/hooks/useCompanion";
 
 // Single-capability list — the follow-up tab is locked to "chat".
 const FOLLOWUP_CAPABILITIES = [
@@ -49,14 +50,15 @@ const FOLLOWUP_CAPABILITIES = [
 export function followupPlaceholder(
   context: QuizFollowupTabContext,
   t: (key: string, options?: Record<string, unknown>) => string,
+  companion = "Dito",
 ): string {
   const side = context.sideChat;
   if (!side) {
     return t("Ask anything about this question, your answer, or the AI judgment.");
   }
-  return side.responder.kind === "dito"
+  return side.responder.kind === "dito" && companion === "Dito"
     ? t("Ask Dito…")
-    : t("Ask {{name}}…", { name: side.responder.name });
+    : t("Ask {{name}}…", { name: side.responder.kind === "dito" ? companion : side.responder.name });
 }
 
 interface FollowupChatComposerProps {
@@ -78,6 +80,8 @@ function FollowupChatComposerImpl({
   const { t } = useTranslation();
   const controller = useQuizFollowupController();
   const thread = useFollowupThread(context.questionKey);
+  const responder = context.sideChat?.responder;
+  const companion = useSideCompanion(responder?.kind === "dito" ? responder.persona : "", responder?.kind === "dito");
 
   const isFirstSend = !thread.sessionId && thread.messages.length === 0;
 
@@ -162,7 +166,7 @@ function FollowupChatComposerImpl({
         historyReferences: submission.historyReferences,
         bookReferences: submission.bookReferences,
         questionNotebookReferences: submission.questionNotebookReferences,
-        persona: submission.persona ?? undefined,
+        persona: submission.persona ?? (responder?.kind === "dito" ? responder.persona : undefined),
         llmSelection: submission.llmSelection,
         skills: thread.resourceSelection.skills,
         mcp: thread.resourceSelection.mcp,
@@ -173,6 +177,7 @@ function FollowupChatComposerImpl({
       context,
       controller,
       isFirstSend,
+      responder,
       thread.isStreaming,
       thread.resourceSelection,
     ],
@@ -211,7 +216,7 @@ function FollowupChatComposerImpl({
       awaitingUserReply={awaitingUserReply}
       onSubmit={handleSubmit}
       onCancelStreaming={handleCancelStreaming}
-      inputPlaceholder={followupPlaceholder(context, t)}
+      inputPlaceholder={followupPlaceholder(context, t, companion.name)}
       seedAttachments={seedAttachments}
       // A pane's composer: one line tall, lists opening upward, and no mode
       // picker for a thread that only ever chats.

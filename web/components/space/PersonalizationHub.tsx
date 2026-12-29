@@ -5,6 +5,7 @@ import { FeaturePage } from "@/components/layout/FeaturePage";
 import SpaceDashboard from "@/components/space/SpaceDashboard";
 import { PERSONALIZATION_GROUPS } from "@/components/space/dashboard-groups";
 import { PersonalizationShelfIcon } from "@/components/sidebar/ShelfIcons";
+import { CompanionSettingCard } from "./CompanionSetting";
 
 /** The account's own shelf: the same in every workspace. */
 export function PersonalizationHub() {
@@ -16,7 +17,9 @@ export function PersonalizationHub() {
         title={t("navigation.personalization")}
         description={t("navigation.personalizationIntro")}
         groups={PERSONALIZATION_GROUPS}
-      />
+      >
+        <CompanionSettingCard />
+      </SpaceDashboard>
     </FeaturePage>
   );
 }

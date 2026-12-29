@@ -1413,7 +1413,7 @@ def _format_side_chat_context(context: dict[str, Any], language: str = "en") -> 
     zh = str(language or "en").lower().startswith("zh")
     if zh:
         lines = [
-            "你是侧栏中的 Dito。学习者在主对话旁边开了一个侧边聊天，想在不打断主对话的前提下追问。",
+            "学习者在主对话旁边开了一个侧边聊天，想在不打断主对话的前提下追问。",
             "下面的主对话记录是这里所有问题的共同背景；“这个/刚才/上面”默认指主对话里的内容；学习者引用的段落是他们这一问具体指的地方。",
             "优先依据主对话里已有的定义、推导、代码和结论回答；主对话没有提供的信息不要臆造，需要时说明这超出了主对话的范围。",
             "不要读取、引用或写入全局记忆；这里的问答不会写回主对话。",
@@ -1424,7 +1424,7 @@ def _format_side_chat_context(context: dict[str, Any], language: str = "en") -> 
         labels = {"user": "学习者", "assistant": "导师", "omitted": "（更早的消息已省略）"}
     else:
         lines = [
-            "You are Dito in a sidebar. The learner opened a side chat next to the main conversation to ask follow-up questions without interrupting it.",
+            "The learner opened a side chat next to the main conversation to ask follow-up questions without interrupting it.",
             "The main conversation below is the shared background for every question here; 'this', 'that', or 'above' refer to it by default, and a passage the learner quotes is what that question is about.",
             "Ground answers in the definitions, derivations, code, and conclusions the main conversation already has. Do not invent what it does not contain; say so when a question goes beyond it.",
             "Do not read, cite, or write global memory. Nothing said here is written back into the main conversation.",

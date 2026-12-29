@@ -11,14 +11,16 @@
  */
 
 import type { ReactNode } from "react";
-import { Bot, MessagesSquare, UsersRound } from "lucide-react";
+import { Bot, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { agentGlyph, agentKindLabel } from "@/components/agents/agent-icons";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import ResponderFace from "./ResponderFace";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
-import { DITO, sameResponder, type SideChatResponder } from "@/lib/side-chat";
+import { sameResponder, type SideChatResponder } from "@/lib/side-chat";
+import { useCompanion, sideName } from "@/hooks/useCompanion";
+import { CompanionChoices } from "./CompanionChoices";
 import {
   TrayList,
   TrayMenu,
@@ -44,6 +46,7 @@ export default function SideChatResponderMenu({
 }) {
   const { t } = useTranslation();
   const { partners, loading } = usePartnerRoster(true);
+  const inherited = useCompanion();
   const { groups } = usePartnerGroups(true);
   const partner =
     value.kind === "partner"
@@ -65,14 +68,14 @@ export default function SideChatResponderMenu({
         ? (group?.name ?? value.name)
         : value.kind === "subagent"
           ? value.name
-          : "Dito";
+          : sideName(value.persona || inherited, partners);
 
   return (
     <TrayMenu
       icon={<ResponderFace responder={value} agents={agents} size={14} />}
       label={t("Answered by")}
       value={name}
-      active={value.kind !== "dito"}
+      active={value.kind !== "dito" || Boolean(value.persona || inherited)}
       placement={placement}
       align="end"
     >
@@ -98,14 +101,13 @@ export default function SideChatResponderMenu({
         );
         return (
           <TrayList label={t("Answered by")}>
-            <TraySection title={t("Answered by")}>
-              {row(
-                DITO,
-                <MessagesSquare size={14} strokeWidth={1.7} />,
-                "Dito",
-                aboutConversation ? t("Has read this conversation") : undefined,
-              )}
-            </TraySection>
+            <CompanionChoices
+              selected={value.kind === "dito" ? value.persona || "" : undefined}
+              inherited={inherited}
+              partners={partners}
+              onChoose={persona => pick({ kind: "dito", persona })}
+            />
+            {aboutConversation && <p className="dt-tray-empty">{t("companion.sideContext")}</p>}
             {agents.length > 0 && (
               <TraySection title={t("Agents")}>
                 {agents.map((item) => {

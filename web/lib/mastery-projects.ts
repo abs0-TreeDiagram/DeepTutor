@@ -22,6 +22,7 @@ type Post = { role: 'user' | 'assistant'; content: string }
 export type MainPost = Post & { id: string }
 export interface ProjectState {
   revision: number
+  companion?: string
   name: string
   question: string
   reviewable: boolean
@@ -36,6 +37,7 @@ export interface ProjectState {
 }
 
 export type ProjectAction =
+  | { action: 'companion'; companion: string }
   | {
       action: 'chat' | 'grade'
       version_id?: string

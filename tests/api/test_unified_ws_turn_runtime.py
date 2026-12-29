@@ -684,6 +684,11 @@ async def test_turn_runtime_session_persona_persists_falls_back_and_clears(
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     runtime = TurnRuntimeManager(store)
 
+    captured = []
+    monkeypatch.setattr(
+        "deeptutor.services.persona.companion._file", lambda: tmp_path / "companion.json"
+    )
+
     class FakeContextBuilder:
         def __init__(self, *_args, **_kwargs) -> None:
             pass
@@ -699,6 +704,7 @@ async def test_turn_runtime_session_persona_persists_falls_back_and_clears(
 
     class FakeOrchestrator:
         async def handle(self, context):
+            captured.append(context)
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -763,6 +769,23 @@ async def test_turn_runtime_session_persona_persists_falls_back_and_clears(
     assert cleared_snapshot["enabledTools"] == []
     assert cleared_snapshot["knowledgeBases"] == []
     assert cleared_snapshot["memoryReferences"] == []
+
+    from deeptutor.services.persona.companion import set_companion
+
+    set_companion("@dito", "private writing style")
+    await run_turn(session["id"], {})
+    assert "private writing style" in captured[-1].companion_context
+    assert not captured[-1].runtime.answer_by
+    detail = await store.get_session_with_messages(session["id"])
+    assert "private writing style" not in str(detail["messages"])
+    assert detail["preferences"]["persona"] == ""
+    await run_turn(session["id"], {"persona": "@none"})
+    await run_turn(session["id"], {})
+    assert not captured[-1].companion_context
+    await run_turn(session["id"], {"persona": "socratic"})
+    assert captured[-1].persona_context and not captured[-1].companion_context
+    await run_turn(session["id"], {"persona": "", "answer_by": "partner:ada"})
+    assert not captured[-1].companion_context
 
 
 @pytest.mark.asyncio

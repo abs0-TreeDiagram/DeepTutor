@@ -18,7 +18,8 @@ ROOT = "/{path_id}/{kp_id}"
 
 class Operation(BaseModel):
     revision: int = Field(ge=0)
-    action: Literal["chat", "grade", "master", "revoke", "close", "reopen", "delete"]
+    action: Literal["chat", "grade", "master", "revoke", "close", "reopen", "delete", "companion"]
+    companion: str = Field(default="", max_length=256)
     version_id: str | None = Field(default=None, max_length=100)
     message: str = Field(default="", max_length=16000)
     main_ids: list[str] = Field(default_factory=list, max_length=6)

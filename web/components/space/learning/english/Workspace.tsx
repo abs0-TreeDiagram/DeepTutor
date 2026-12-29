@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
   BookOpen,
@@ -24,6 +25,7 @@ import {
 import { MASTERY_HOME } from '@/lib/learning-routes'
 import { useLLMOptions } from '@/hooks/useLLMOptions'
 import ModelSelector from '@/components/chat/home/ModelSelector'
+import { CourseCompanionSelect } from '@/components/chat/home/CompanionChoices'
 import { Modal, type Study } from './common'
 import { Library } from './Library'
 import { Reader } from './Reader'
@@ -49,9 +51,11 @@ function Settings({
   close: () => void
   error: string
 } & Pick<Study, 'pending' | 'run'>) {
+  const { t } = useTranslation()
   const [title, setTitle] = useState(course.title)
   const [interests, setInterests] = useState(course.interests)
   const [llm, setLlm] = useState(course.llm_selection)
+  const [companion, setCompanion] = useState(course.companion ?? '')
   const { options, activeDefault, loading, error: modelError, refresh } = useLLMOptions()
   return (
     <Modal title="英语学习设置" close={close} busy={!!pending}>
@@ -75,6 +79,8 @@ function Settings({
           onChange={e => setInterests(e.target.value)}
         />
       </label>
+      <p className={css.sub}>{t('companion.course')}</p>
+      <CourseCompanionSelect value={companion} onChange={setCompanion} disabled={!!pending} />
       <p className={css.sub}>导师模型</p>
       <ModelSelector
         options={options}
@@ -105,6 +111,7 @@ function Settings({
                 title: title.trim(),
                 interests: interests.trim(),
                 llm_selection: llm,
+                ...(companion !== (course.companion ?? '') ? { companion } : {}),
               })
             )
               close()

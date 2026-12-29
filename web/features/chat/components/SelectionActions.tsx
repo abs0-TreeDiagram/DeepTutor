@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, MessagesSquare, TextQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSideCompanion } from "@/hooks/useCompanion";
 import ResponderList from "@/components/chat/home/ResponderList";
 import { DITO, type SideChatResponder } from "@/lib/side-chat";
 import { PlayAudioButton } from "@/components/voice/SpeechButton";
@@ -63,6 +64,7 @@ export default function SelectionActions({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
+  const { ask } = useSideCompanion();
   const [menuOpen, setMenuOpen] = useState(false);
   const { left, top, menuAbove } = place(anchor);
 
@@ -120,7 +122,7 @@ export default function SelectionActions({
           className={`${segment} pr-1.5`}
         >
           <MessagesSquare size={14} strokeWidth={1.8} aria-hidden="true" />
-          {t("Ask Dito")}
+          {ask}
         </button>
         <button
           type="button"

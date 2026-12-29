@@ -101,7 +101,7 @@ def _is_complete_model_turn(value: Any) -> bool:
     return not pending
 
 
-def normalize_model_turn(value: Any) -> dict[str, Any] | None:
+def normalize_model_turn(value: Any, *, private_context: str = "") -> dict[str, Any] | None:
     """Read an internal turn record only when its tool protocol is complete.
 
     Unknown versions and incomplete writes fall back to the displayed exchange.
@@ -116,6 +116,14 @@ def normalize_model_turn(value: Any) -> dict[str, Any] | None:
     for key in ("system", "tools", "route", "request_fingerprint", "tool_schemas_rejected"):
         if key in value:
             record[key] = value[key]
+    # The stored system prompt can be sent to a separate summary model. Strip
+    # private companion instructions before storage. If the provider transformed
+    # the block, omit the optional prompt instead of retaining a partial copy.
+    if private_context.strip() and "system" in record:
+        block = private_context.strip()
+        system = record.pop("system")
+        if block in system:
+            record["system"] = system.replace(block, "")
     try:
         return _json_copy(record)
     except (_NotPlainJson, RecursionError):

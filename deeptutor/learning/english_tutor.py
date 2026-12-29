@@ -180,6 +180,14 @@ def encounter(entry, event, *, article=None, sentence="", title=""):
         entry["next_at"] = now + INTERVALS[entry["stage"]] * DAY
 
 
+async def _reply(course, task, inputs):
+    """Apply the companion to replies, keeping proofreading and article creation independent."""
+    from deeptutor.services.persona.companion import companion_prompt
+
+    voice = await asyncio.to_thread(companion_prompt, course.get("companion", ""))
+    return await complete(course, task + voice, inputs)
+
+
 async def discuss(state, article, cmd):
     quote = cmd["quote"].strip()
     if quote and quote not in article["text"]:
@@ -197,7 +205,7 @@ async def discuss(state, article, cmd):
         discussion=article["messages"][-8:],
         question=question,
     )
-    result = await complete(
+    result = await _reply(
         state["course"],
         "只回应 question，结合所选原文说明。引用原句时指出出处。正文可能仅有节选，勿杜撰文外内容。返回 answer 字符串。",
         inputs,
@@ -218,7 +226,7 @@ async def explain(state, article, cmd):
         raise ValueError("请选取英文单词或短语。")
     sentence = passage(article["text"], phrase, cmd["context"])
     candidates = same_form(state["entries"], phrase)
-    result = await complete(
+    result = await _reply(
         state["course"],
         """解释 quote 在当前句中的确切含义。返回 meaning（中文义项，最多80字）、answer（简明释义和当前用法，
 必要时补充搭配和语法）。若选区是整句则只讲解，设置 save=false。若与旧条目完全同义，返回 same_id 为已有条目 id，
@@ -252,7 +260,7 @@ def new_entry(state, phrase, meaning):
 async def writing_help(state, cmd):
     if not cmd["question"].strip() and not cmd["text"].strip():
         raise ValueError("请写下想表达的意思或问题。")
-    result = await complete(
+    result = await _reply(
         state["course"],
         """只帮忙解决写作中提出的问题，允许中英混写。不评分，不整篇改写。返回 answer 字符串。
 若学习者想知道某个意思如何表达，可在回答中给一个可直接使用的英文短语，同时返回 phrase 和 meaning（中文义项）。
@@ -292,7 +300,7 @@ async def save_writing(state, cmd):
             and matches(e["phrase"], text)
             and not matches(e["phrase"], cmd["topic"])
         ][:30]
-        result = await complete(
+        result = await _reply(
             state["course"],
             """按题目和学习者的要求反馈。翻译先检查漏译、误译和语气，写作先看表达和组织。
 引用原句，区分实质错误与个人风格，选出最值得改的两三处，保留作者原意。允许自然替代表达。

@@ -208,6 +208,10 @@ class LoopPromptAssembler:
                     runtime=not self._is_partner_turn(context),
                 )
             )
+        elif context.companion_context:
+            # Unlike reusable persona snapshots, this may include private
+            # agreements. Keep it out of model history when the learner switches.
+            blocks.append(PromptBlock("persona_style", context.companion_context))
         partner_policy = self._partner_turn_policy(context)
         if partner_policy:
             blocks.append(PromptBlock("partner_turn_policy", partner_policy))

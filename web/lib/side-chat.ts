@@ -24,7 +24,7 @@ export function visibleLeaf(messages: BranchMessage[], selected: BranchSelection
 }
 
 export type SideChatResponder =
-  | { kind: "dito" }
+  | { kind: "dito"; persona?: string }
   | { kind: "partner"; id: string; name: string }
   | { kind: "subagent"; id: string; name: string }
   | { kind: "partner_group"; id: string; name: string };
@@ -51,7 +51,9 @@ export function sameResponder(
 ): boolean {
   return (
     a.kind === b.kind &&
-    (a.kind === "dito" || a.id === (b as { id: string }).id)
+    (a.kind === "dito"
+      ? b.kind === "dito" && (a.persona ?? "") === (b.persona ?? "")
+      : a.id === (b as { id: string }).id)
   );
 }
 
@@ -99,6 +101,7 @@ export function responderFromPreferences(
   const id = rest.join(":").trim();
   if (id && kind === "partner") return { kind: "partner", id, name: id };
   if (id && kind === "subagent") return { kind: "subagent", id, name: id };
+  if (preferences?.persona?.startsWith("@")) return { kind: "dito", persona: preferences.persona };
   return DITO;
 }
 

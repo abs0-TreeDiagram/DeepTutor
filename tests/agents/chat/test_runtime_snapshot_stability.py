@@ -105,6 +105,25 @@ def _pipeline(language: str = "en") -> AgenticChatPipeline:
     return pipeline
 
 
+def test_companion_agreement_stays_out_of_replayable_snapshots(turn_data):
+    pipeline = _pipeline()
+    context = UnifiedContext(user_message="hello", companion_context="private style agreement")
+    messages = pipeline._build_loop_messages(context=context, enabled_tools=[])
+    assert "private style agreement" in messages[0]["content"]
+    assert "private style agreement" not in str(messages[1:])
+    assert "persona_style" not in pipeline._runtime_snapshots
+    record = normalize_model_turn(
+        {"version": 1, "messages": messages[1:], "system": messages[0]["content"]},
+        private_context=context.companion_context,
+    )
+    assert record and record["system"] and "private style agreement" not in str(record)
+    edited = normalize_model_turn(
+        {"version": 1, "messages": messages[1:], "system": "private style …"},
+        private_context=context.companion_context,
+    )
+    assert edited and "system" not in edited
+
+
 def _context(
     turn: int,
     *,

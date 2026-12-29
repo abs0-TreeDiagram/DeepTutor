@@ -44,6 +44,29 @@ class UpdatePersonaRequest(BaseModel):
     rename_to: str | None = None
 
 
+class CompanionRequest(BaseModel):
+    selection: str = Field(max_length=256)
+    agreement: str | None = Field(default=None, max_length=1500)
+
+
+@router.get("/personas/companion/default")
+def read_companion(details: bool = False) -> dict[str, str]:
+    from deeptutor.services.persona.companion import get_companion
+
+    choice = get_companion()
+    return choice if details else {"selection": choice["selection"]}
+
+
+@router.put("/personas/companion/default")
+def update_companion(payload: CompanionRequest) -> dict[str, str]:
+    from deeptutor.services.persona.companion import set_companion
+
+    try:
+        return set_companion(payload.selection, payload.agreement)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _admin_persona_service() -> PersonaService:
     return PersonaService(root=get_admin_path_service().get_workspace_dir() / "personas")
 

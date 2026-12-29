@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, ArrowUp, Files, FlaskConical, Loader2, RefreshCw, X } from 'lucide-react'
 import ModelSelector from '@/components/chat/home/ModelSelector'
+import { CourseCompanionSelect } from '@/components/chat/home/CompanionChoices'
 import MarkdownRenderer from '@/components/common/MarkdownRenderer'
 import type { LLMSelection } from '@/features/chat/model/protocol'
 import { useLLMOptions } from '@/hooks/useLLMOptions'
@@ -371,7 +372,7 @@ export function ProjectWorkspace({
                   }}
                   className="block min-h-16 w-full resize-none bg-transparent px-1 text-sm leading-6 outline-none"
                 />
-                <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <ModelSelector
                     options={options}
                     activeDefault={activeDefault}
@@ -384,11 +385,18 @@ export function ProjectWorkspace({
                     pinned
                     placement="dialog"
                   />
+                  <CourseCompanionSelect
+                    disabled={busy}
+                    value={state.companion ?? ''}
+                    onChange={companion => void transact(() =>
+                      client.update(state.revision, { action: 'companion', companion })
+                    )}
+                  />
                   <button
                     type="button"
                     disabled={busy || (!grade && !text.trim())}
                     onClick={() => void send()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-45"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-45"
                   >
                     {grade ? tr('确认提交评分', 'Submit for grading') : tr('发送', 'Send')}
                     <ArrowUp className="size-3.5" />

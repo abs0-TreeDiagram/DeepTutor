@@ -12,6 +12,7 @@ import { agentGlyph } from "@/components/agents/agent-icons";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
+import { useSideCompanion } from "@/hooks/useCompanion";
 import type { SideChatResponder } from "@/lib/side-chat";
 
 export default function ResponderFace({
@@ -26,6 +27,10 @@ export default function ResponderFace({
 }) {
   const { partners } = usePartnerRoster(responder.kind === "partner");
   const { groups } = usePartnerGroups(responder.kind === "partner_group");
+  const { partner: resident } = useSideCompanion(responder.kind === "dito" ? responder.persona : "", responder.kind === "dito");
+  if (responder.kind === "dito" && resident) {
+    return <PartnerAvatar name={resident.name} emoji={resident.emoji} color={resident.color} image={resident.avatar} size={size + 2} />;
+  }
   if (responder.kind === "partner") {
     const partner = partners.find((item) => item.partner_id === responder.id);
     return (

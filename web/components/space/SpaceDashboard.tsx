@@ -38,6 +38,7 @@ export default function SpaceDashboard({
   icon = Library,
   groups: shelves = DASHBOARD_GROUPS,
   onNavigate,
+  children,
 }: {
   title?: string;
   description?: string;
@@ -45,6 +46,7 @@ export default function SpaceDashboard({
   /** The shelves this hub opens onto; the workspace's materials by default. */
   groups?: DashboardGroup[];
   onNavigate?: (href: string) => void;
+  children?: React.ReactNode;
 } = {}) {
   const { t } = useTranslation();
   const spaceLabel = useUiLayoutLabel("space");
@@ -90,6 +92,7 @@ export default function SpaceDashboard({
       />
 
       <div className="space-y-9">
+        {children}
         {groups.map(group => (
           <section key={group.label.en}>
             <h2 className={`mb-3 ${PAGE_SECTION_TITLE_CLASS}`}>

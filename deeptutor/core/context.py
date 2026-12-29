@@ -148,6 +148,7 @@ class UnifiedContext:
         extension_state: Per-extension namespaces for mutable plugin state.
         metadata: Serializable compatibility metadata. New mutable extension
             state must use ``extension_state`` instead.
+        companion_context: Account or conversation voice for this request only.
     """
 
     session_id: str = ""
@@ -173,6 +174,7 @@ class UnifiedContext:
     extension_state: dict[str, dict[str, Any]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     ui_language: str | None = None
+    companion_context: str = ""
 
     @property
     def status_language(self) -> str:

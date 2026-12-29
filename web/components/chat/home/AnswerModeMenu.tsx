@@ -20,7 +20,9 @@ import {
   TraySection,
   type TrayPlacement,
 } from "./ComposerTrayMenu";
-import { PlainVoiceIcon } from "./ComposerIcons";
+import { companionPartner, DITO_VOICE, useCompanion } from "@/hooks/useCompanion";
+import { usePartnerRoster } from "@/hooks/usePartnerRoster";
+import { CompanionChoices } from "./CompanionChoices";
 
 const BUDGET_MIN = 1;
 const BUDGET_MAX = 12;
@@ -109,26 +111,34 @@ export default function AnswerModeMenu({
   const agent = kind === "subagent" ? answerers?.agents.find((item) => item.name === id) : undefined;
   // The trigger names whoever answers; a voice only when DeepTutor does.
   let icon: ReactNode = <UserRound size={14} strokeWidth={1.7} className="shrink-0" />;
-  let value = persona?.value || t("Default");
+  const inherited = useCompanion(Boolean(persona));
+  const { partners } = usePartnerRoster(Boolean(persona));
+  const voice = persona?.value || inherited;
+  const resident = companionPartner(voice, partners);
+  let value = voice === DITO_VOICE ? "Dito" : voice.startsWith("@")
+    ? t("companion.none") : voice || t("Default");
   if (partner || kind === "partner") {
     icon = partner ? <PartnerFace partner={partner} size={16} /> : icon;
     value = partner?.name ?? id;
   } else if (kind === "subagent") {
     icon = <AgentFace kind={agent?.kind} size={14} />;
     value = id;
+  } else if (resident) {
+    value = resident.name;
+    icon = <PartnerFace partner={resident} size={16} />;
   }
   return (
     <TrayMenu
       icon={icon}
       label={t("Preferences")}
       value={value}
-      active={Boolean(chosen || persona?.value)}
+      active={Boolean(chosen || voice)}
       placement={placement}
       align="end"
       open={onOpenChange ? open : undefined}
       onOpenChange={onOpenChange}
     >
-      {(close) => <AnswerList persona={persona} answerers={answerers} close={close} />}
+      {(close) => <AnswerList persona={persona} answerers={answerers} close={close} inherited={inherited} partners={partners} />}
     </TrayMenu>
   );
 }
@@ -136,8 +146,10 @@ export default function AnswerModeMenu({
 function AnswerList({
   persona,
   answerers,
+  inherited,
+  partners,
   close,
-}: Pick<AnswerModeProps, "persona" | "answerers"> & { close: () => void }) {
+}: Pick<AnswerModeProps, "persona" | "answerers"> & { close: () => void; inherited: string; partners: PartnerInfo[] }) {
   const { t } = useTranslation();
   const [personas, setPersonas] = useState<PersonaInfo[]>([]);
   const [query, setQuery] = useState("");
@@ -161,7 +173,7 @@ function AnswerList({
   const styleRows = personas.filter((item) => matches(item.name, item.description));
   const partnerRows = answerers?.partners.filter((item) => matches(item.name)) ?? [];
   const agentRows = answerers?.agents.filter((item) => matches(item.name)) ?? [];
-  const total = personas.length + (answerers?.partners.length ?? 0) + (answerers?.agents.length ?? 0);
+  const total = partners.length + personas.length + (answerers?.partners.length ?? 0) + (answerers?.agents.length ?? 0);
   const pick = (value: string | null) => {
     answerers?.onChange(value);
     close();
@@ -175,19 +187,20 @@ function AnswerList({
       )}
       <TrayList label={t("Preferences")}>
         {persona && (
+          <CompanionChoices
+            inherited={inherited}
+            partners={partners}
+            query={needle}
+            selected={answerers?.value ? undefined : persona.value}
+            onChoose={value => {
+              persona.onChange(value);
+              if (answerers?.value) answerers.onChange(null);
+              close();
+            }}
+          />
+        )}
+        {persona && styleRows.length > 0 && (
           <TraySection title={t("Response style")}>
-            {matches(t("Default")) && (
-              <TrayOption
-                selected={!persona.value}
-                onSelect={() => {
-                  persona.onChange("");
-                  close();
-                }}
-                leading={<PlainVoiceIcon size={16} strokeWidth={1.6} />}
-                title={t("Default")}
-                meta={t("No persona — the assistant's standard behavior")}
-              />
-            )}
             {styleRows.map((item) => (
               <TrayOption
                 key={item.name}
@@ -245,7 +258,7 @@ function AnswerList({
             )}
           </TraySection>
         )}
-        {needle && !styleRows.length && !partnerRows.length && !agentRows.length && (
+        {needle && !persona && !styleRows.length && !partnerRows.length && !agentRows.length && (
           <p className="dt-tray-empty">{t("navigation.noResults")}</p>
         )}
       </TrayList>

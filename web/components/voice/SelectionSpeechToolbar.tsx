@@ -4,6 +4,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { MessagesSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useSideCompanion } from '@/hooks/useCompanion'
 import { textFromDomSelection } from '@/lib/selection-text'
 import Tooltip from '@/shared/ui/Tooltip'
 import { PlayAudioButton } from './SpeechButton'
@@ -25,6 +26,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
   const { t } = useTranslation()
   const canMark = Boolean(markReply)
   const canAsk = Boolean(onAskDito)
+  const { ask } = useSideCompanion('', canAsk)
   const [passage, setPassage] = useState<Passage | null>(null)
 
   useEffect(() => {
@@ -132,7 +134,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
       {passage.source && onAskDito && (
         <button
           type="button"
-          aria-label={t('Ask Dito')}
+          aria-label={ask}
           className="inline-flex h-full items-center gap-1.5 px-2.5 text-[13px] font-medium hover:opacity-80"
           onClick={() => {
             if (passage.source && rootRef.current?.contains(passage.source)) {
@@ -143,7 +145,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
           }}
         >
           <MessagesSquare size={15} aria-hidden />
-          <span className="max-[380px]:hidden">{t('Ask Dito')}</span>
+          <span className="max-[380px]:hidden">{ask}</span>
         </button>
       )}
       {passage.markable && markReply && <>

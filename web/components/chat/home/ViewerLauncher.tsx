@@ -33,6 +33,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useSideCompanion } from "@/hooks/useCompanion";
 
 import {
   ACTIVITY_LABEL,
@@ -338,6 +339,7 @@ function SideChatTile({
 }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { ask } = useSideCompanion();
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
@@ -360,7 +362,7 @@ function SideChatTile({
         className={`flex min-h-11 w-full min-w-0 items-stretch rounded-xl ${ACTIVITY_TILE}`}
       >
         <Tooltip
-          label={t("Ask Dito")}
+          label={ask}
           description={description}
           shortcut={shortcut}
           as="div"
@@ -377,7 +379,7 @@ function SideChatTile({
               aria-hidden="true"
               className="shrink-0 text-[var(--muted-foreground)]"
             />
-            <span className="min-w-0 flex-1 truncate">{t("Ask Dito")}</span>
+            <span className="min-w-0 flex-1 truncate">{ask}</span>
           </button>
         </Tooltip>
         <button
