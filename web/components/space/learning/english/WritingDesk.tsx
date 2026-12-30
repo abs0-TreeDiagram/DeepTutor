@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { DraftTextarea } from '@/components/common/DraftTextarea'
 import { Check, History, Languages, Loader2, Plus, Sparkles, X } from 'lucide-react'
 import { browserStorage } from '@/shared/storage'
 import type { Writing } from '@/lib/english'
@@ -258,7 +259,7 @@ export function WritingDesk(study: Study) {
           )}
           <label className="block">
             题目或原文
-            <textarea
+            <DraftTextarea
               className={css.field + ' mt-2'}
               rows={mode === 'translation' ? 5 : 3}
               value={topic}
@@ -288,7 +289,7 @@ export function WritingDesk(study: Study) {
                 问表达
               </button>
             </div>
-            <textarea
+            <DraftTextarea
               ref={editor}
               id="english-composition"
               className={css.field + ' ' + css.editor}
@@ -382,7 +383,7 @@ export function WritingDesk(study: Study) {
               <>
                 <label className="block">
                   想表达什么？
-                  <textarea
+                  <DraftTextarea
                     value={question}
                     className={css.field + ' mt-2'}
                     maxLength={2000}

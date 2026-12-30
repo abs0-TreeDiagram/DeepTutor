@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Square } from "lucide-react";
 
@@ -140,7 +141,7 @@ export default function SubagentTabBody({
           </div>
         )}
         <div className="flex items-end gap-2">
-          <textarea
+          <DraftTextarea
             rows={1}
             value={draft}
             disabled={busy || !name}

@@ -152,13 +152,64 @@ async def test_real_registry_and_exec_copies(account, monkeypatch):
         isolation_level=AsyncMock(return_value=sandbox.IsolationLevel.APPLICATION)
     )
     monkeypatch.setattr(sandbox, "get_sandbox_service", lambda: mock)
-    assert not await pipeline._exec_allowed(ctx)
+    assert await pipeline._exec_allowed(ctx)
     assert await pipeline._exec_allowed(UnifiedContext())
     exec_args = bind_workspace_tool_runtime("exec", {}, ctx)
     assert all(m.host_path != ws.root for m in exec_args["_sandbox_mounts"])
-    assert not (await ExecTool().execute(code="print(1)", **exec_args)).success
+
+    async def revoke(scope, language, code, stdin):
+        assert not scope.workspace_read
+        with store.transaction(write=True) as db:
+            access.select(db, sid, "")
+        return ""
+
+    monkeypatch.setattr("deeptutor.services.sandbox.review._review", revoke)
+    denied = await ExecTool().execute(code="print(1)", **exec_args)
+    assert not denied.success and "未执行" in denied.content
     with workspace_context(ContentWorkspaceService().create_workspace("别处")["workspace_id"]):
         assert not (await tool.execute(**bound, action="list")).success
+
+
+@pytest.mark.asyncio
+async def test_project_python_uses_staged_copy_and_saves_output(account, monkeypatch):
+    from deeptutor.services.sandbox import review
+    from deeptutor.services.sandbox.backends import RestrictedSubprocessBackend
+
+    _, sid, _, pid = account
+    grant = access.resolve(sid, access.admit(sid, pid, new=True))
+    ws = ContentWorkspaceService().create_runtime_context(
+        capability="chat", session_id=sid, turn_id="approved"
+    )
+    ctx = UnifiedContext(
+        session_id=sid,
+        user_message="请将数据求和",
+        runtime=TurnRuntimeContext(workspace=ws, project_grant=grant),
+    )
+
+    async def run(request, *, user_id):
+        return await RestrictedSubprocessBackend().exec(request)
+
+    monkeypatch.setattr(sandbox, "get_sandbox_service", lambda: SimpleNamespace(run=run))
+    approvals = AsyncMock(return_value="")
+    monkeypatch.setattr(review, "_review", approvals)
+    tool = ProjectFilesTool()
+    files = bind_workspace_tool_runtime("project_files", {}, ctx)
+    assert (await tool.execute(**files, action="write", path="data.txt", content="4 5")).success
+    staged = await tool.execute(**files, action="stage", path="data.txt")
+    name = json.loads(staged.content)["exec_path"]
+    code = (
+        "from pathlib import Path\n"
+        f"values = Path({name!r}).read_text().split()\n"
+        "Path('sum.txt').write_text(str(sum(map(int,values))))"
+    )
+    result = await ExecTool().execute(code=code, **bind_workspace_tool_runtime("exec", {}, ctx))
+    assert result.success, result.content
+    assert (
+        await tool.execute(**files, action="save_output", exec_path="sum.txt", path="result.txt")
+    ).success
+    approvals.assert_awaited_once()
+    assert (store.project_root(pid) / "result.txt").read_text() == "9"
+    assert (store.project_root(pid) / "data.txt").read_text() == "4 5"
 
 
 @pytest.mark.asyncio

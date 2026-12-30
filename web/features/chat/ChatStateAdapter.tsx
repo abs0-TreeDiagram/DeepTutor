@@ -238,6 +238,8 @@ export interface ChatState {
   boundFromKey?: string | null;
   sessionId: string | null;
   sessionTitle: string;
+  isLearningMain?: boolean;
+  waitingForInput?: boolean;
   enabledTools: string[];
   activeCapability: string | null;
   /** Stable product surface; per-turn capability selection is orthogonal. */
@@ -404,6 +406,8 @@ export interface ReadingSelectionSnapshot {
 
 export interface MessageItem {
   id?: MessageId;
+  /** Seconds since the epoch, matching SessionMessage.created_at. */
+  createdAt?: number;
   role: "user" | "assistant" | "system";
   content: string;
   /** Original model text accumulated during a live stream. Kept separate from
@@ -464,6 +468,7 @@ interface RunnerRecord {
 interface SessionSnapshot {
   key: string;
   sessionId: string;
+  isLearningMain?: boolean;
   title?: string;
   messages: MessageItem[];
   activeTurnId?: string | null;
@@ -982,6 +987,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               ...session.messages,
               {
                 id: userId,
+                createdAt: Date.now() / 1000,
                 role: "user",
                 content: action.content,
                 capability: action.capability || "",
@@ -1158,6 +1164,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               ...unflagged,
               {
                 id: nextOptimisticId(),
+                createdAt: action.startedAt,
                 role: "assistant",
                 content: "",
                 rawContent: "",
@@ -1440,6 +1447,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             ...existing,
             key: action.key,
             sessionId: action.sessionId,
+            isLearningMain: action.isLearningMain,
             sessionTitle:
               action.title !== undefined ? action.title : existing.sessionTitle,
             enabledTools: action.tools ?? existing.enabledTools,
@@ -2257,6 +2265,7 @@ export function ChatStateAdapterProvider({
           );
           return {
             id: message.id,
+            createdAt: message.created_at,
             role: message.role,
             content:
               message.role === "assistant"
@@ -3000,6 +3009,7 @@ export function ChatStateAdapterProvider({
         reconcileFrom,
         key,
         sessionId: key,
+        isLearningMain: session.preferences?.lifelong_kind === "main",
         title: session.title || "",
         messages: restoredMessages,
         activeTurnId: loadedTurnId,
@@ -4033,6 +4043,8 @@ export function ChatStateAdapterProvider({
       sessionKey: current.key,
       boundFromKey: current.boundFromKey ?? null,
       sessionId: current.sessionId,
+      isLearningMain: current.isLearningMain,
+      waitingForInput: String(current.status) === "waiting_input",
       sessionTitle: current.sessionTitle,
       enabledTools: current.enabledTools,
       activeCapability: current.activeCapability,

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { memo } from "react";
 import { hasMarkdownMath } from "@/lib/latex";
 import { decodeEscapedUnicodeForDisplay } from "@/lib/markdown-display";
 import { hasMarkdownTable } from "@/lib/markdown-table";
@@ -26,7 +27,7 @@ const INLINE_MARKUP_RE = /(\*\*|__|`|~~|\[[^\]]+\]\()/;
  * emits phrasing content only, and loads KaTeX at all only when the string
  * actually contains something to render.
  */
-export default function InlineMarkdown({
+function InlineMarkdown({
   content,
   className,
 }: {
@@ -46,3 +47,6 @@ export default function InlineMarkdown({
   const rendered = <RichInlineMarkdown content={text} />;
   return className ? <span className={className}>{rendered}</span> : rendered;
 }
+
+// Questions, options and inline formulas do not change while editing an answer.
+export default memo(InlineMarkdown);

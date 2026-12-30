@@ -86,6 +86,7 @@ function show(overrides: Record<string, unknown> = {}) {
     taskKinds: [
       { id: "session_title", group: "chat" },
       { id: "chat_starters", group: "chat" },
+      { id: "code_review", group: "chat" },
       { id: "mastery_history_summary", group: "mastery" },
       { id: "reading_translation", group: "reading" },
       { id: "reading_future_task", group: "reading" },
@@ -159,6 +160,23 @@ it("stores a per-task pin against that task and clears it back to the global one
       selection: { profile_id: "chat", model_id: "big" },
   });
   expect(live.services.task.overrides).toBeUndefined();
+});
+
+it("can select a review model independently without changing the main background model", () => {
+  const { rerender } = show();
+  const select = screen.getByLabelText("Code execution review");
+  expect(select).toHaveValue("global");
+  expect(screen.getByText(/Automatic review sends this model/)).toBeTruthy();
+  fireEvent.change(select, { target: { value: "llm:chat:big" } });
+  const task = mocks.settings.draft.services.task;
+  expect(task.overrides?.code_review).toEqual({
+    mode: "reference",
+    selection: { profile_id: "chat", model_id: "big" },
+  });
+  expect(task.active_model_id).toBe("mini");
+  rerender(<TaskModelsWorkspace />);
+  fireEvent.change(select, { target: { value: "global" } });
+  expect(task.overrides?.code_review).toBeUndefined();
 });
 
 it("keeps study history with the tutor unless a model is explicitly selected", () => {

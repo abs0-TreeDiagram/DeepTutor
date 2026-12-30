@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -1559,7 +1560,7 @@ const QuestionBody = memo(function QuestionBody({
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--primary)] text-[var(--primary-foreground)]">
                 <Pencil size={13} strokeWidth={2} />
               </span>
-              <textarea
+              <DraftTextarea
                 ref={textareaRef}
                 value={customDraft}
                 onChange={(event) => onCustomTextChange(event.target.value)}

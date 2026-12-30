@@ -94,6 +94,7 @@ describe("picking an option by its number", () => {
 
     // The keystroke belongs to the box that has focus, not to the list.
     expect(screen.getByRole("textbox")).toHaveValue("2");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).defaultValue).toBe("");
     expect(screen.getByRole("button", { name: /Deep dive/ })).toHaveAttribute(
       "aria-pressed",
       "false",

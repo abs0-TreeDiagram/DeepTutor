@@ -44,7 +44,7 @@ const PersonalizationNavigation = dynamic(() =>
  * the bar itself says which half a switch of workspace changes.
  */
 export const CATEGORIES = [
-  { id: 'home', label: 'navigation.home', icon: HomeShelfIcon, href: '/chat', account: false },
+  { id: 'home', label: 'navigation.home', icon: HomeShelfIcon, href: '/lifelong', account: false },
   { id: 'learning', label: 'navigation.learning', icon: LearningShelfIcon, href: '/learning', account: false },
   { id: 'resources', label: 'navigation.resources', icon: ResourcesShelfIcon, href: '/space', account: false },
   { id: 'partners', label: 'navigation.partners', icon: PartnersShelfIcon, href: '/partners', account: true },

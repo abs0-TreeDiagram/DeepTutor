@@ -56,6 +56,16 @@ class WorkspaceRuntimeContext:
 
 
 @dataclass
+class CodeReviewState:
+    """Shared by the execution attempts of one turn, never supplied by the model."""
+
+    scheduled_policy: str | None = None
+    still_authorized: Callable[[], bool] | None = field(default=None, repr=False)
+    refusals: int = 0
+    error: str = ""
+
+
+@dataclass
 class TurnRuntimeContext:
     """Non-serializable execution state owned by the runtime adapter."""
 
@@ -79,6 +89,7 @@ class TurnRuntimeContext:
     workspace: WorkspaceRuntimeContext | None = None
     # Server-issued only, scoped to this turn. Never populated from model arguments.
     project_grant: Any = field(default=None, repr=False)
+    code_review: CodeReviewState = field(default_factory=CodeReviewState, repr=False)
     # None keeps normal attachment behavior. A course selection restricts
     # retrieval to UnifiedContext.knowledge_bases and, where listed here, to
     # exact paths relative to the corresponding KB's document root.
@@ -179,11 +190,13 @@ class UnifiedContext:
     companion_context: str = ""
 
     @property
-    def requires_isolated_execution(self) -> bool:
-        """Scoped projects and unattended jobs cannot use unconstrained host processes."""
+    def restrict_execution_files(self) -> bool:
+        """Projects and scheduled work exchange copies instead of mounting the workspace."""
         return bool(
             getattr(self.runtime.project_grant, "project", "")
             or self.metadata.get("cron_job_id")
+            or self.metadata.get("_cron_job_id")
+            or self.runtime.code_review.scheduled_policy is not None
         )
 
     @property

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { UsageFooter } from "./UsageFooter";
 import { filterThinkingEvents, useThinkingDisplay } from "@/lib/thinking-display";
 import { ReadRail } from "./ReadRail";
@@ -1693,7 +1694,7 @@ export const UserMessage = memo(function UserMessage({
         ) : null}
         {editing ? (
           <div className="w-[min(620px,75vw)] rounded-2xl border border-[var(--primary)]/40 bg-[var(--secondary)] px-3 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
-            <textarea
+            <DraftTextarea
               autoFocus
               value={draft}
               disabled={submittingEdit}

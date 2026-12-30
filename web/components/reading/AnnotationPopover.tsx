@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import { DraftTextarea } from '@/components/common/DraftTextarea'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import {
@@ -273,7 +274,7 @@ export function AnnotationPopover({
           <p className="mb-1 line-clamp-2 px-1 text-[11px] italic text-[var(--muted-foreground)]">
             “{quote}”
           </p>
-          <textarea
+          <DraftTextarea
             autoFocus
             value={note}
             onChange={event => setNote(event.target.value)}

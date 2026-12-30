@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import {
+  executionPolicies,
+  policyDetails,
+  policyLabels,
+  type ExecutionPolicy,
+} from '@/lib/execution-policy'
 import { Dialog } from './Editors'
 import { api, stamp, weekdays, type Overview, type Plan, type Project } from './api'
 import s from './projects.module.css'
@@ -22,6 +29,7 @@ export function ConversationSchedules(props: Props) {
 }
 
 function Schedules({ sessionId, projectId, onClose, embedded, draft }: Props) {
+  const { t } = useTranslation()
   const path = '/sessions/' + encodeURIComponent(sessionId) + '/plans'
   const [plans, setPlans] = useState<Plan[]>()
   const [selection, setSelection] = useState<Selection>()
@@ -164,6 +172,10 @@ function Schedules({ sessionId, projectId, onClose, embedded, draft }: Props) {
                   {plan.timezone}
                   {' · '}
                   {plan.project ? project?.name || '项目不可用' : '无项目'}
+                  {' · '}
+                  <span className={plan.execution_policy === 'full' ? s.danger : undefined}>
+                    {t(policyLabels[plan.execution_policy ?? 'auto'])}
+                  </span>
                 </span>
                 <p>{plan.instruction}</p>
                 {plan.last && <small>最近执行于 {stamp(plan.last)}</small>}
@@ -249,6 +261,9 @@ function ScheduleForm({
   back: () => void
 }) {
   const initial = plan || proposal
+  const { t } = useTranslation()
+  // Only a saved task may carry a previous grant. Never adopt a model's suggestion.
+  const [policy, setPolicy] = useState<ExecutionPolicy>(plan?.execution_policy ?? 'auto')
   const [project, setProject] = useState(initial?.project ?? projectId ?? '')
   const [gap, setGap] = useState(String(plan?.gap_hours ?? 4))
   const chosen = projects.find(p => p.id === project)
@@ -270,6 +285,7 @@ function ScheduleForm({
           clock: form.get('clock'),
           timezone,
           gap_hours: Number(gap),
+          execution_policy: policy,
           project,
           draft: proposal?.id,
         })
@@ -348,6 +364,19 @@ function ScheduleForm({
         结果将发回本对话。
         {chosen ? '此任务可读写「' + chosen.name + '」内的文件。' : ''}
         之后切换对话中的项目不会改变本任务的选择。
+      </p>
+      <label>
+        代码执行审批策略
+        <select value={policy} onChange={e => setPolicy(e.target.value as ExecutionPolicy)}>
+          {executionPolicies.map(value => (
+            <option key={value} value={value}>
+              {t(policyLabels[value])}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className={policy === 'full' ? s.danger : s.hint}>
+        本任务独立设置审批策略。{t(policyDetails[policy])}
       </p>
       <div className={s.actions}>
         <button className={s.primary} disabled={busy || missing}>

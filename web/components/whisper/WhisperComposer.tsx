@@ -1,6 +1,7 @@
 "use client";
 
 import type { KeyboardEvent } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { Loader2, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -48,7 +49,7 @@ export default function WhisperComposer({
     <div className="border-t border-[var(--border)] bg-[var(--card)]/40 px-4 py-3 backdrop-blur">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         <div className="flex items-end gap-2">
-          <textarea
+          <DraftTextarea
             value={draft}
             onChange={(e) => onDraftChange(e.target.value)}
             onKeyDown={handleKeyDown}

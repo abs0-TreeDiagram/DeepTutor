@@ -21,6 +21,7 @@ from deeptutor.services.cron.service import (
     get_cron_service,
     validate_schedule,
 )
+from deeptutor.services.sandbox.policy import Policy
 from deeptutor.services.workspace.context import current_workspace_id
 
 from . import store
@@ -50,6 +51,7 @@ class Plan(Task):
 
 class SessionPlan(Plan):
     project: str = Field(default="", max_length=64)
+    execution_policy: Policy = "auto"
 
 
 def owner(pid: str, options=None):
@@ -154,13 +156,13 @@ def save_session_plan(db, sid: str, plan: SessionPlan, job_id: str | None = None
         session_draft(db, sid, plan.draft)
         # NULL means unused. A plan with no project explicitly records ''.
         db.execute("UPDATE plan_drafts SET project=? WHERE id=?", (plan.project, plan.draft))
-    options = plan.model_dump(include={"clock", "timezone", "gap_hours", "weekday"})
+    options = plan.model_dump(
+        include={"clock", "timezone", "gap_hours", "weekday", "execution_policy"}
+    )
     options.update(files=[], source=f"chat:{sid}")
     binding = owner(plan.project, options)
     binding.session_id = sid
-    fields = dict(
-        name=plan.name, message=plan.instruction, schedule=plan.schedule(), owner=binding
-    )
+    fields = dict(name=plan.name, message=plan.instruction, schedule=plan.schedule(), owner=binding)
     if job_id:
         get_cron_service().change_project_job(job_id, **fields)
         return job_id
@@ -284,6 +286,9 @@ def prepare_draft(chat: CronOwner, name: str, message: str, rule: CronSchedule) 
             "INSERT INTO plan_drafts(id,payload,created) VALUES(?,?,?)",
             (token, json.dumps(draft, ensure_ascii=False), now),
         )
-    return "/chat/" + quote(chat.session_id, safe="") + "?" + urlencode(
-        {"plan": "1", "draft": token, "dt_workspace": chat.workspace_id}
+    return (
+        "/chat/"
+        + quote(chat.session_id, safe="")
+        + "?"
+        + urlencode({"plan": "1", "draft": token, "dt_workspace": chat.workspace_id})
     )

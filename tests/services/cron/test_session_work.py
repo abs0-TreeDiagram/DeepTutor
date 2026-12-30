@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers import lifelong as lifelong_routes
-from deeptutor.api.routers import projects, sessions as session_routes
+from deeptutor.api.routers import projects
+from deeptutor.api.routers import sessions as session_routes
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.multi_user.models import CurrentUser, UserScope
 from deeptutor.multi_user.paths import get_account_path_service, user_context
@@ -57,6 +58,37 @@ def result():
     return StreamEvent(
         type=StreamEventType.RESULT, source="chat", metadata={"response": "今日选文已完成。"}
     )
+
+
+def test_schedule_owns_policy_and_reports_denials(state, monkeypatch):
+    from deeptutor.services.sandbox import policy
+    from deeptutor.services.sandbox.review import ReviewScope
+
+    client, _, _, sid, cron = state
+    policy.save("full", sid)
+    assert client.post(path(sid), json={**body(), "execution_policy": "inherit"}).status_code == 422
+    job_id = client.post(path(sid), json=body()).json()["id"]
+    assert cron.get_job(job_id).owner.project_options["execution_policy"] == "auto"
+    observed = []
+
+    class Engine:
+        async def execute(self, ctx):
+            observed.append(ReviewScope.from_context(ctx).check())
+            ctx.runtime.code_review.error = "代码审批未通过。"
+            yield result()
+
+    monkeypatch.setattr(turn_engine, "get_turn_engine", Engine)
+    endpoint = f"{path(sid)}/{job_id}"
+    assert client.post(endpoint + "/trial").json() == {
+        "status": "error",
+        "error": "代码审批未通过。",
+    }
+    assert observed == ["auto"]
+    assert client.put(endpoint, json={**body(), "execution_policy": "full"}).is_success
+    policy.save("deny", sid)
+    assert client.get(path(sid)).json()["plans"][0]["execution_policy"] == "full"
+    client.post(endpoint + "/trial")
+    assert observed == ["auto", "full"]
 
 
 def test_scope_draft_and_controls(state):
@@ -135,6 +167,7 @@ async def test_runs_on_bound_branch_and_folder_only(state, monkeypatch):
     ctx = seen[0]
     assert ctx.session_id == branch
     assert ctx.runtime.project_grant.project == pid
+    assert ctx.runtime.code_review.scheduled_policy == "auto"
     assert ctx.metadata["cron_job_id"] == job_id
     assert ctx.conversation_history[0]["content"] == "我的第一篇选文"
     with store.transaction() as db:

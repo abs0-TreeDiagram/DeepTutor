@@ -79,6 +79,7 @@ async def _run_real_python(
             return await backend.exec(request)
 
     monkeypatch.setattr(sandbox_package, "get_sandbox_service", lambda: DirectSandboxService())
+    monkeypatch.setattr("deeptutor.services.sandbox.policy.choices", lambda sid: ("full", "inherit"))
     result = await ExecTool().execute(
         code=code,
         language="python",

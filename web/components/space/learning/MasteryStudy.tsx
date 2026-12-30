@@ -1,6 +1,7 @@
 "use client";
 
 import { scopedUrl } from "@/lib/workspace-scope";
+import { ExecutionPolicyButton } from "@/features/chat/components/ExecutionPolicyButton";
 import { MASTERY_HOME, masterySessionsRoute, masteryTopicRoute } from "@/lib/learning-routes";
 
 import { browserStorage } from "@/shared/storage";
@@ -731,6 +732,9 @@ export function MasteryStudy({
             fix that for me" — and that question can only be asked by someone
             who can see the other two exist. */}
         <PageBarSlot name="actions" className="contents">
+        {!archived && !sessionLoading && session && (
+          <ExecutionPolicyButton sessionId={session} workspaceId={state.workspaceId ?? undefined} />
+        )}
         {!archived && <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}

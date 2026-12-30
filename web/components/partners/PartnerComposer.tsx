@@ -7,6 +7,7 @@
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AutoSizedDraftTextarea } from "@/components/common/DraftTextarea";
 import { ArrowUp, Info, Paperclip, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -27,7 +28,6 @@ import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
 } from "@/lib/file-attachments";
-import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";
 import { useImeComposing } from "@/lib/use-ime-composing";
 
 export interface PartnerPendingAttachment {
@@ -90,8 +90,6 @@ export const PartnerComposer = memo(function PartnerComposer({
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isComposingRef, onCompositionStart, onCompositionEnd } =
     useImeComposing();
-
-  useAutoSizedTextarea(textareaRef, input, { min: 24, max: 180 });
 
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => {
@@ -464,7 +462,9 @@ export const PartnerComposer = memo(function PartnerComposer({
         </div>
       )}
 
-      <textarea
+      <AutoSizedDraftTextarea
+        minHeight={39}
+        maxHeight={180}
         ref={textareaRef}
         value={input}
         onChange={handleInputChange}

@@ -730,6 +730,7 @@ def _learning_surface_for_path(
         ("/api/question", "chat"),
         ("/api/question-notebook", "chat"),
         ("/api/sessions", "chat"),
+        ("/api/execution-policy", "chat"),
         # Task cards are private to the learner's current content workspace.
         ("/api/task-board", "chat"),
         ("/api/projects", "chat"),

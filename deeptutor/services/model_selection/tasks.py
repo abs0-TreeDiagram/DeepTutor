@@ -64,6 +64,7 @@ class TaskKind(StrEnum):
     SESSION_TITLE = "session_title"
     CHAT_STARTERS = "chat_starters"
     CHAT_ASK_HINT = "chat_ask_hint"
+    CODE_REVIEW = "code_review"
     MASTERY_ASK_HINT = "mastery_ask_hint"
     MASTERY_GOAL_NAME = "mastery_goal_name"
     MASTERY_HISTORY_SUMMARY = "mastery_history_summary"
@@ -88,6 +89,7 @@ TASK_KINDS: tuple[TaskKindSpec, ...] = (
     TaskKindSpec(TaskKind.SESSION_TITLE, "chat"),
     TaskKindSpec(TaskKind.CHAT_STARTERS, "chat"),
     TaskKindSpec(TaskKind.CHAT_ASK_HINT, "chat"),
+    TaskKindSpec(TaskKind.CODE_REVIEW, "chat"),
     TaskKindSpec(TaskKind.MASTERY_GOAL_NAME, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_ASK_HINT, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_HISTORY_SUMMARY, "mastery"),
@@ -224,11 +226,18 @@ def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
     try:
         catalog = catalog_for_task(get_model_catalog_service().load(), kind)
     except Exception:
+        if kind == TaskKind.CODE_REVIEW:
+            raise
         logger.debug("Task catalog unreadable — inheriting", exc_info=True)
         yield None
         return
 
     if not task_service_configured(catalog):
+        if kind == TaskKind.CODE_REVIEW and _task_service(catalog).get("mode") in (
+            "reference",
+            "profiles",
+        ):
+            raise ValueError("所选代码审批模型不可用。")
         yield None
         return
 
@@ -243,6 +252,8 @@ def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
         )
         token = llm_config_module.set_scoped_llm_config(config)
     except Exception:
+        if kind == TaskKind.CODE_REVIEW:
+            raise
         # Configured but unusable. Inheriting is strictly better than not
         # writing a title at all.
         logger.debug("Task model activation failed — inheriting", exc_info=True)

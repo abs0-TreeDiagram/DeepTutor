@@ -37,6 +37,8 @@ type Props = {
   selection: { messageId: string | number | null; text: string } | null
   children: ReactNode
   count: number
+  revealHistory?: () => void
+  earlierId?: number
   streaming: boolean
   onClosed: (id: string) => void
   onReload: (id: string, options: { revalidate: true }) => Promise<unknown>
@@ -79,6 +81,8 @@ function Frame({
   scheduleRequest,
   selection,
   count,
+  revealHistory,
+  earlierId,
   streaming,
   onClosed,
   onReload,
@@ -353,6 +357,16 @@ function Frame({
               安排任务
             </button>
           )}
+          {(revealHistory || earlierId) && (
+            <button
+              type="button"
+              className={button + ' ml-auto text-[var(--muted-foreground)]'}
+              onClick={revealHistory ?? (() => inspect(earlierId))}
+            >
+              <ArrowUp size={14} />
+              加载历史记录
+            </button>
+          )}
           {current && !main && !closed && (
             <>
               <button className={button + ' ml-auto'} {...control('merge')}>
@@ -446,6 +460,7 @@ function Frame({
                   reload={() =>
                     act(async () => {
                       await onReload(sid, { revalidate: true })
+                      revealHistory?.()
                       refresh(n => n + 1)
                       display('')
                     })

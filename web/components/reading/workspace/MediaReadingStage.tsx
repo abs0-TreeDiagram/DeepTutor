@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { useTranslation } from "react-i18next";
 import {
   type UnitReference,
@@ -780,7 +781,7 @@ export function MediaReadingStage({
                 <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
                   {editingNoteId ? t("Edit note") : t("New note")}
                 </label>
-                <textarea
+                <DraftTextarea
                   value={noteDraft}
                   data-testid="media-note-input"
                   onChange={(event) => { noteRevision.current += 1; setNoteDraft(event.target.value); }}

@@ -64,6 +64,7 @@ import {
 import { Archive, PanelRight } from "lucide-react";
 import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
+import { ExecutionPolicyButton } from "@/features/chat/components/ExecutionPolicyButton";
 import { ChatLocation } from "@/features/chat/components/ChatLocation";
 import { CrumbRename } from "@/components/layout/LocationCrumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
@@ -151,6 +152,7 @@ import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatal
 import { browserStorage } from "@/shared/storage";
 import { downloadChatMarkdown } from "@/lib/chat-export";
 import { LifelongFrame } from "./LifelongFrame";
+import { useMainTranscript } from "./useMainTranscript";
 import { ConversationProject, useConversationProject } from "./ConversationProject";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
@@ -829,7 +831,13 @@ export default function ChatWorkspace() {
   // otherwise keeps serving its own cached language/theme and the user is told
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
-  const hasMessages = state.messages.length > 0;
+  const transcript = useMainTranscript(
+    state,
+    sessionIdParam,
+    planQuery.has("message") || planQuery.has("message_id"),
+  );
+  const displayMessages = transcript.messages;
+  const hasMessages = displayMessages.length > 0;
   const attachmentProcessing = useMemo(
     () => selectAttachmentProcessing(state.messages, state.isStreaming),
     [state.isStreaming, state.messages],
@@ -1237,7 +1245,7 @@ export default function ChatWorkspace() {
     hasMessages,
     isStreaming: state.isStreaming,
     composerHeight,
-    messageCount: state.messages.length,
+    messageCount: displayMessages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
   });
@@ -1248,8 +1256,8 @@ export default function ChatWorkspace() {
   // same visible-path walk the message list uses, so switching an edit
   // branch reshapes both together.
   const chatOutline = useMemo(
-    () => buildChatOutline(state.messages, state.selectedBranches),
-    [state.messages, state.selectedBranches],
+    () => buildChatOutline(displayMessages, state.selectedBranches),
+    [displayMessages, state.selectedBranches],
   );
   /** Bring a question back on screen and mark where the user landed. */
   const jumpToTurn = useCallback(
@@ -1270,6 +1278,26 @@ export default function ChatWorkspace() {
     shouldAutoScrollRef.current = true;
     scrollToBottom("instant");
   }, [scrollToBottom, shouldAutoScrollRef]);
+
+  // When today's thread fills the screen, revealing yesterday above it must
+  // also bring that history into view instead of leaving us pinned to the end.
+  function revealMainHistory() {
+    const reveal = transcript.revealHistory;
+    if (!reveal) return;
+    const first = displayMessages[0];
+    const previous = state.messages[state.messages.indexOf(first) - 1];
+    if (previous?.id && !state.isStreaming) {
+      shouldAutoScrollRef.current = false;
+      requestAnimationFrame(() => {
+        const root = messagesContainerRef.current;
+        const row = root?.querySelector<HTMLElement>(`[data-chat-message-id="${previous.id}"]`);
+        if (root && row) {
+          root.scrollTop += row.getBoundingClientRect().top - root.getBoundingClientRect().top - 56;
+        }
+      });
+    }
+    reveal();
+  }
 
   /* A card waiting on the user is the one thing that MUST be on screen: the
      turn cannot continue until they act on it. Reading the question that
@@ -2846,6 +2874,9 @@ export default function ChatWorkspace() {
                 ) : null}
               </PageBarSlot>
               <PageBarSlot name="actions" className="flex shrink-0 items-center gap-0.5">
+                {state.sessionId && !sessionArchived && !sessionLoading && closedTopic !== state.sessionId && (
+                  <ExecutionPolicyButton sessionId={state.sessionId} workspaceId={sessionStoreId} />
+                )}
                 <PageCustomizeButton page="chat" capabilities={visibleCapabilities} compact />
                 <HeaderActionButton
                   onClick={() => viewerPanelRef.current?.openMarkdownNoteTab()}
@@ -2886,6 +2917,8 @@ export default function ChatWorkspace() {
                 selection={selectedPassage}
                 streaming={state.isStreaming}
                 count={state.messages.length}
+                revealHistory={transcript.revealHistory && revealMainHistory}
+                earlierId={transcript.earlierId}
                 onClosed={setClosedTopic}
                 onReload={loadSession}
               >
@@ -2967,7 +3000,7 @@ export default function ChatWorkspace() {
                         readRanges
                         readOnly={Boolean(closedTopic && closedTopic === state.sessionId)}
                         masteryStudy={state.workspaceMode === "mastery_path"}
-                        messages={state.messages}
+                        messages={displayMessages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}
                         language={state.language}
@@ -3092,6 +3125,7 @@ export default function ChatWorkspace() {
               ) : null}
               {projectEnabled && !sessionLoading && !sessionLoadFailed && (
                 <ConversationProject key={projectSelection.key} selection={projectSelection} scheduleRequest={scheduleRequest}
+                  hasMessages={hasMessages}
                   disabled={state.isStreaming || sendPreflight} />
               )}
               <ChatComposer

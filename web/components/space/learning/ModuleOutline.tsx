@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -315,7 +316,7 @@ function ObjectiveDrawer({
                 <div>
                   <label className="text-xs font-medium text-[var(--foreground)]">
                     {t("Optional: why are you skipping this?")}
-                    <textarea
+                    <DraftTextarea
                       autoFocus
                       value={note}
                       onChange={(event) => setNote(event.target.value)}

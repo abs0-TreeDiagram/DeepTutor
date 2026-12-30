@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { LifelongFrame } from '@/features/chat/components/LifelongFrame'
+import { useMainTranscript } from '@/features/chat/components/useMainTranscript'
+import type { MessageItem } from '@/features/chat/ChatStateAdapter'
 import { timeline } from '@/lib/lifelong'
 import { TopicMarker } from '@/features/chat/components/TopicMarker'
 import { api } from '@/features/projects/api'
@@ -69,6 +71,87 @@ it('keeps the regular session unmodified', () => {
   )
   expect(screen.getByText('原版会话')).toBeTruthy()
   expect(timeline).not.toHaveBeenCalled()
+})
+
+function MainView({ sid, messages, main = true, waiting = false }: {
+  sid: string; messages: MessageItem[]; main?: boolean; waiting?: boolean
+}) {
+  const view = useMainTranscript({
+    sessionId: sid, isLearningMain: main, messages, isStreaming: false,
+    submissionFailed: false, lastTurnFailed: false, waitingForInput: waiting,
+  }, sid)
+  return (
+    <LifelongFrame {...shared} sid={sid} revealHistory={view.revealHistory} earlierId={view.earlierId}>
+      {view.messages.length ? view.messages.map(m => <p key={m.id}>{m.content}</p>) : '问候'}
+    </LifelongFrame>
+  )
+}
+
+it('greets once per local day and per mainline, then shows only today on returning', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const day = new Date(2026, 11, 31)
+    vi.setSystemTime(new Date(2026, 11, 31, 8))
+    const start = day.getTime() / 1000
+    const messages: MessageItem[] = [
+      { id: 1, role: 'user', content: '昨晚', createdAt: start - 1 },
+      { id: 2, role: 'assistant', content: '凌晨', createdAt: start, parentMessageId: 1 },
+    ]
+    const first = render(<MainView sid="life_first" messages={messages} />, { reactStrictMode: true })
+    expect(screen.getByText('问候')).toBeTruthy()
+    expect(screen.queryByText('凌晨')).toBeNull()
+    const next: MessageItem[] = [...messages, { id: 3, role: 'user', content: '新问题', createdAt: Date.now() / 1000 }]
+    first.rerender(<MainView sid="life_first" messages={next} />)
+    expect(screen.getByText('新问题')).toBeTruthy()
+    expect(screen.queryByText('凌晨')).toBeNull()
+    await click(screen.getByText('加载历史记录'))
+    expect(screen.getByText('昨晚')).toBeTruthy()
+    first.unmount()
+
+    const second = render(<MainView sid="life_first" messages={next} />)
+    expect(screen.getByText('凌晨')).toBeTruthy()
+    expect(screen.queryByText('昨晚')).toBeNull()
+    await click(screen.getByText('加载历史记录'))
+    expect(screen.getByText('昨晚')).toBeTruthy()
+    second.rerender(<MainView sid="life_other" messages={next} />)
+    expect(screen.getByText('问候')).toBeTruthy()
+    second.unmount()
+    vi.setSystemTime(new Date(2027, 0, 1, 12))
+    render(<MainView sid="life_first" messages={[...next, { id: 4, role: 'assistant', content: '元旦', createdAt: Date.now() / 1000 }]} />)
+    expect(screen.getByText('问候')).toBeTruthy()
+    expect(screen.queryByText('元旦')).toBeNull()
+    await act(async () => {})
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('preserves a waiting card and never filters a branch', async () => {
+  const messages: MessageItem[] = [
+    { id: 4, role: 'assistant', content: '昨天的回答', createdAt: 10 },
+    { id: 5, role: 'user', content: '待处理', createdAt: 11 },
+    { id: 6, role: 'assistant', content: '需要选择', createdAt: 12 },
+  ]
+  const view = render(<MainView sid="life_pending" messages={messages} waiting />)
+  expect(screen.getByText('待处理')).toBeTruthy()
+  expect(screen.getByText('需要选择')).toBeTruthy()
+  expect(screen.queryByText('昨天的回答')).toBeNull()
+  view.rerender(<MainView sid="life_b" messages={messages} main={false} />)
+  expect(screen.getByText('昨天的回答')).toBeTruthy()
+  expect(screen.queryByText('加载历史记录')).toBeNull()
+  await act(async () => {})
+})
+
+it('opens the paged reader at the previous message when the current slice is all from today', async () => {
+  const messages: MessageItem[] = [
+    { id: 44, role: 'user', content: '本页开头', createdAt: Date.now() / 1000, parentMessageId: 43 },
+  ]
+  render(<MainView sid="life_paged" messages={[]} />).unmount()
+  render(<MainView sid="life_paged" messages={messages} />)
+  expect(screen.getByText('本页开头')).toBeTruthy()
+  await click(screen.getByText('加载历史记录'))
+  expect(timeline).toHaveBeenCalledWith('/life_paged/history?target=43')
+  expect(await screen.findByText('第一轮')).toBeTruthy()
 })
 
 it('creates a branch at the selected message and preserves the passage', async () => {

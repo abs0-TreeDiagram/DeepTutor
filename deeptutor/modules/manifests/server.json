@@ -153,6 +153,17 @@
       "order": 677
     },
     {
+      "reference": "deeptutor.api.routers.execution_policy:router",
+      "options": {
+        "prefix": "/api/execution-policy",
+        "tags": [
+          "execution-policy"
+        ]
+      },
+      "auth": "learning",
+      "order": 682
+    },
+    {
       "reference": "deeptutor.api.routers.sessions:router",
       "options": {
         "prefix": "/api/sessions",

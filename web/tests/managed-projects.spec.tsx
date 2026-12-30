@@ -8,8 +8,12 @@ import ProjectsPage from '@/features/projects/ProjectsPage'
 import { selectWorkspace } from '@/lib/workspace-scope'
 import { saveWorkspace } from '@/lib/workspaces-api'
 import { listAllSessions, updateSessionOrganization, type SessionSummary } from '@/lib/session-api'
+import zh from '@/locales/zh/app.json'
 
 const query = new URLSearchParams()
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => (zh as Record<string, string>)[key] ?? key }),
+}))
 vi.mock('next/navigation', () => ({ useSearchParams: () => query }))
 vi.mock('@/hooks/useActiveWorkspaceId', () => ({ useActiveWorkspaceId: () => '' }))
 vi.mock('@/lib/workspace-scope', () => ({
@@ -263,6 +267,7 @@ it('keeps a scheduled task on its originating conversation and makes the project
         project: '',
         name: '自习',
         instruction: '讨论昨天的例题',
+        execution_policy: 'auto',
         weekday: null,
         gap_hours: 4,
       })
@@ -272,7 +277,7 @@ it('keeps a scheduled task on its originating conversation and makes the project
 })
 
 it('previews the proposal in the side panel without assigning a different project or posting automatically', async () => {
-  sessionApi([], { ...activePlan, id: 'token', project: '' })
+  sessionApi([], { ...activePlan, id: 'token', project: '', execution_policy: 'full' })
   render(
     <ConversationSchedules
       sessionId="life_A"
@@ -287,6 +292,11 @@ it('previews the proposal in the side panel without assigning a different projec
   expect(screen.getByDisplayValue('无项目')).toBeTruthy()
   expect(api).toHaveBeenCalledWith(route + '?draft=token')
   expect(api).not.toHaveBeenCalledWith(route, 'POST', expect.anything())
+  const policy = screen.getByLabelText(/代码执行审批策略/)
+  expect(policy).toHaveValue('auto')
+  expect(screen.getByDisplayValue('自动审批')).toBeTruthy()
+  fireEvent.change(policy, { target: { value: 'full' } })
+  expect(screen.getByText(/以运行 DT 的账户权限读写项目外的文件/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(/工作项目/), { target: { value: 'math' } })
   fireEvent.click(screen.getByText('确认并启用'))
   await waitFor(() =>
@@ -296,6 +306,7 @@ it('previews the proposal in the side panel without assigning a different projec
       expect.objectContaining({
         project: 'math',
         draft: 'token',
+        execution_policy: 'full',
         clock: '19:30',
         weekday: 1,
         timezone: 'Asia/Shanghai',
@@ -307,10 +318,11 @@ it('previews the proposal in the side panel without assigning a different projec
 })
 
 it('keeps plan permissions independent of the active project and confirms deletion', async () => {
-  sessionApi([activePlan])
+  sessionApi([{ ...activePlan, execution_policy: 'deny' }])
   render(<ConversationSchedules sessionId="life_A" projectId="" embedded onClose={vi.fn()} />)
   fireEvent.click(await screen.findByText('编辑'))
   expect(screen.getByDisplayValue('数学')).toBeTruthy()
+  expect(screen.getByLabelText(/代码执行审批策略/)).toHaveValue('deny')
   fireEvent.change(screen.getByLabelText('执行时间'), { target: { value: '09:15' } })
   fireEvent.click(screen.getByText('保存修改'))
   await waitFor(() =>
@@ -319,6 +331,7 @@ it('keeps plan permissions independent of the active project and confirms deleti
       'PUT',
       expect.objectContaining({
         clock: '09:15',
+        execution_policy: 'deny',
         project: 'math',
         gap_hours: 5,
       })

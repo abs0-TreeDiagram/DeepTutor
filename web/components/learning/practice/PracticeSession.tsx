@@ -1,6 +1,7 @@
 'use client'
 
 import Markdown from '@/components/common/MarkdownRenderer'
+import { DraftTextarea } from '@/components/common/DraftTextarea'
 import { practiceMarkdown } from '@/lib/practice-content'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
@@ -301,7 +302,7 @@ function PracticeTurn({
           ) : (
             <label className="mt-6 block text-sm font-medium">
               {t('Your answer')}
-              <textarea
+              <DraftTextarea
                 value={answer}
                 onChange={event => setAnswer(event.target.value)}
                 disabled={revealed || busy}

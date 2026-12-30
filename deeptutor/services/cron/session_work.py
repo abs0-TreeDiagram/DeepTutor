@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import logging
 import uuid
 
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import CodeReviewState, TurnRuntimeContext, UnifiedContext
 from deeptutor.core.stream import StreamEventType
 from deeptutor.services.projects import access, schedule, store
 from deeptutor.services.workspace.activity import workspace_writer
@@ -170,7 +170,10 @@ def _selection(prefs):
 async def _execute(job, trial):
     from deeptutor.multi_user.tool_access import allowed_optional_tools
     from deeptutor.runtime.turn_engine import get_turn_engine
-    from deeptutor.services.model_selection.runtime import activate_llm_selection, reset_llm_selection
+    from deeptutor.services.model_selection.runtime import (
+        activate_llm_selection,
+        reset_llm_selection,
+    )
     from deeptutor.services.persona import get_persona_service, load_visible_for_context
     from deeptutor.services.persona.companion import companion_prompt
     from deeptutor.services.workspace import get_content_workspace_service
@@ -192,6 +195,10 @@ async def _execute(job, trial):
             capability="chat", session_id=sid, turn_id=turn, workspace_id=job.owner.workspace_id
         ),
         project_grant=access.scheduled_grant(sid),
+        code_review=CodeReviewState(
+            scheduled_policy=job.owner.project_options.get("execution_policy", "auto"),
+            still_authorized=lambda: _current(job),
+        ),
     )
     context = UnifiedContext(
         session_id=sid,
@@ -227,6 +234,8 @@ async def _execute(job, trial):
                     error = str(event.content or "")[:500]
     finally:
         reset_llm_selection(token)
+    if runtime.code_review.error:
+        return "error", runtime.code_review.error
     if not answer.strip():
         return "error", error or "模型未返回可用结果。"
     _, current = await _ready(job)

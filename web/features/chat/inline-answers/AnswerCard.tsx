@@ -1,7 +1,8 @@
 'use client'
 
 import type { MessageId } from '@/lib/message-branches'
-import { useEffect, useRef, useState } from 'react'
+import { AutoSizedDraftTextarea } from '@/components/common/DraftTextarea'
+import { useState } from 'react'
 import { Link2, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { answerSnippet } from './answer-attachment'
@@ -33,14 +34,6 @@ export function AnswerCard({
   const { t } = useTranslation()
   const inline = useInlineAnswers()
   const [text, setText] = useState('')
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-
-  useEffect(() => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    textarea.style.height = 'auto'
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`
-  }, [text])
 
   if (!inline) return null
 
@@ -94,8 +87,9 @@ export function AnswerCard({
         </span>
         {t('Answer')}
       </div>
-      <textarea
-        ref={textareaRef}
+      <AutoSizedDraftTextarea
+        minHeight={96}
+        maxHeight={240}
         value={text}
         onChange={event => setText(event.target.value)}
         placeholder={t('Type your reply…')}

@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import {
   useAllFollowupThreads,
@@ -1174,7 +1175,7 @@ export default function QuizViewer({
           // Different default heights so essay-style "written" has more
           // room than a concept-style short answer.
           <div>
-            <textarea
+            <DraftTextarea
               value={ans.typed}
               onChange={(event) => updateAnswer({ typed: event.target.value })}
               disabled={ans.submitted}

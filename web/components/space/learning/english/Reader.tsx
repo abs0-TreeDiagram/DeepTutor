@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Entry, Reading } from '@/lib/english'
+import { useSubmitDraft } from '@/components/common/DraftTextarea'
 import { browserStorage } from '@/shared/storage'
 import { EntryHistory, Recall } from './Collection'
 import { date, kindLabels, Reply, SourceLink, type Study } from './common'
@@ -110,12 +111,11 @@ export function Reader({
   const root = useRef<HTMLDivElement>(null)
   const prose = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLTextAreaElement>(null)
+  const question = useSubmitDraft()
   const panelBody = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<Selected>()
   const [side, setSide] = useState<Sidebar>(null)
   const [source, setSource] = useState<Selected>()
-  const [question, setQuestion] = useState('')
   const [inFlight, setInFlight] = useState('')
   const [lookup, setLookup] = useState<{ answer: string; id?: string; isNew: boolean }>()
   const speech = useSpeech()
@@ -212,13 +212,13 @@ export function Reader({
     setSource(quote)
     setSide('ask')
     clearSelection()
-    requestAnimationFrame(() => input.current?.focus())
+    requestAnimationFrame(question.focus)
   }
   async function send() {
-    if (!question.trim() || pending) return
-    const value = question.trim()
+    const value = question.getValue().trim()
+    if (!value || pending) return
     setInFlight(value)
-    setQuestion('')
+    question.setValue('')
     const next = await run({
       action: 'ask',
       quote: source?.quote ?? '',
@@ -228,8 +228,8 @@ export function Reader({
     })
     setInFlight('')
     if (next) setSource(undefined)
-    else setQuestion(value)
-    requestAnimationFrame(() => input.current?.focus())
+    else question.setValue(value)
+    requestAnimationFrame(question.focus)
   }
   const entry = shelf.entries.find(e => e.id === lookup?.id)
   const matches = side === 'review' ? shelf.entries.filter(e => reading.matches.includes(e.id)) : []
@@ -501,14 +501,12 @@ export function Reader({
               )}
               <textarea
                 aria-label="向导师提问"
-                ref={input}
+                {...question.field}
                 className={css.field}
                 placeholder="就这篇文章提问…"
-                value={question}
                 rows={3}
                 maxLength={2000}
                 disabled={!!inFlight}
-                onChange={e => setQuestion(e.target.value)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
@@ -520,7 +518,7 @@ export function Reader({
                 <button
                   type="button"
                   className={css.primary}
-                  disabled={!question.trim() || !!pending}
+                  disabled={!question.hasText || !!pending}
                   onClick={() => void send()}
                 >
                   <ArrowUp size={15} />

@@ -290,6 +290,7 @@ async def test_pipeline_bound_exec_keeps_source_hidden_and_artifact_public(
             return await backend.exec(request)
 
     monkeypatch.setattr(sandbox_package, "get_sandbox_service", lambda: _DirectSandboxService())
+    monkeypatch.setattr("deeptutor.services.sandbox.policy.choices", lambda sid: ("full", "inherit"))
     kwargs = pipeline._augment_tool_kwargs(
         "exec",
         {

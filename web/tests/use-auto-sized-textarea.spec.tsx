@@ -2,6 +2,7 @@ import { StrictMode, useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";
+import { AutoSizedDraftTextarea } from "@/components/common/DraftTextarea";
 
 let notifyResize: ResizeObserverCallback;
 const disconnect = vi.fn();
@@ -36,6 +37,37 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps native sizing and selection through edits, clearing and programmatic prefill", () => {
+  vi.stubGlobal("CSS", { ...CSS, supports: (name: string) => name === "field-sizing" });
+  const measured = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
+  measured.mockClear();
+  const input = (text: string) => <AutoSizedDraftTextarea value={text} minHeight={44} maxHeight={220} />;
+  const { rerender } = render(input("initial"));
+  const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(field.value).toBe("initial");
+  field.value = "已选中的文字";
+  field.setSelectionRange(1, 3);
+  rerender(input(field.value));
+  expect(field.selectionStart).toBe(1);
+  expect(field.selectionEnd).toBe(3);
+  expect(field.defaultValue).toBe("");
+  rerender(input(""));
+  expect(field.value).toBe("");
+  expect(field.style.height).toBe("44px");
+  rerender(input("restored"));
+  expect(field.value).toBe("restored");
+  expect(field.style.height).toBe("auto");
+  expect(measured).not.toHaveBeenCalled();
+});
+
+it("measures the updated draft in browsers without native sizing", () => {
+  vi.stubGlobal("CSS", { ...CSS, supports: () => false });
+  const { rerender } = render(<AutoSizedDraftTextarea value="one" minHeight={44} maxHeight={220} />);
+  rerender(<AutoSizedDraftTextarea value="new" minHeight={44} maxHeight={220} />);
+  const mirror = document.querySelector('textarea[aria-hidden="true"]') as HTMLTextAreaElement;
+  expect(mirror.value).toBe("new");
+});
 
 it("keeps an empty field compact without losing its placeholder", () => {
   const { rerender } = render(<Input />);

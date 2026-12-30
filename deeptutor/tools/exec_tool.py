@@ -183,27 +183,30 @@ class ExecTool(BaseTool):
         return ResourceLimits(timeout_s=max(1, min(timeout, _MAX_TIMEOUT)))
 
     async def execute(self, **kwargs: Any) -> ToolResult:
-        if kwargs.get("_require_isolation"):
-            from deeptutor.services.sandbox import IsolationLevel, get_sandbox_service
+        from deeptutor.services.sandbox.review import ReviewScope, authorize
 
-            if await get_sandbox_service().isolation_level() is not IsolationLevel.SYSTEM:
-                return ToolResult(
-                    content="项目及定时任务仅能在系统隔离环境中执行代码。", success=False
-                )
         code = str(kwargs.get("code") or "").strip()
         if not code:
             raise ValueError("exec requires non-empty 'code'.")
 
         language = self._resolve_language(kwargs.get("language"))
+        scope = kwargs.get("_execution_scope")
+        if scope is None:
+            scope = ReviewScope()
+        if language == "shell" and any(re.search(p, code.lower()) for p in _DENY_PATTERNS):
+            message = t("sandbox.command_blocked")
+            if isinstance(scope, ReviewScope):
+                scope.state.error = message
+            return ToolResult(content=message, success=False)
+        kwargs["stdin"] = str(kwargs.get("stdin") or "")
+        denial = await authorize(scope, language, code, kwargs["stdin"])
+        if denial:
+            return ToolResult(content=denial, success=False)
         if language == "shell":
             return await self._execute_shell(code=code, kwargs=kwargs)
         return await self._execute_source(code=code, language=language, kwargs=kwargs)
 
     async def _execute_shell(self, *, code: str, kwargs: dict[str, Any]) -> ToolResult:
-        for pattern in _DENY_PATTERNS:
-            if re.search(pattern, code.lower()):
-                return ToolResult(content=t("sandbox.command_blocked"), success=False)
-
         from deeptutor.services.sandbox import ExecRequest, get_sandbox_service
         from deeptutor.services.sandbox.artifacts import snapshot_public_artifact_files
 

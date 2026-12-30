@@ -101,10 +101,12 @@ export function useConversationProject({ sid, workspace, sessionKey, enabled }: 
 export function ConversationProject({
   selection,
   disabled,
+  hasMessages,
   scheduleRequest,
 }: {
   selection: ReturnType<typeof useConversationProject>
   disabled: boolean
+  hasMessages?: boolean
   scheduleRequest?: string
 }) {
   const { current, sid, workspace, choose, error, saving, load } = selection
@@ -129,10 +131,10 @@ export function ConversationProject({
       </button>
     ) : null
   const hint =
-    '选中项目后，导师可以读写、移动项目文件或将其放入回收站。运行代码需要系统级隔离环境。'
+    '选中项目后，导师可以读写、移动项目文件或将其放入回收站。代码执行遵循当前对话的审批策略。'
   return (
     <div
-      className={`mx-auto flex w-full shrink-0 items-center gap-2 px-5 py-1 text-xs text-[var(--muted-foreground)] ${sid ? 'max-w-[960px]' : 'max-w-[768px]'}`}
+      className={`mx-auto flex w-full shrink-0 items-center gap-2 px-5 py-1 text-xs text-[var(--muted-foreground)] ${hasMessages ? 'max-w-[960px]' : 'max-w-[768px]'}`}
     >
       <label
         title={hint}

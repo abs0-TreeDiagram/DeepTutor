@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { useRouter } from "next/navigation";
 import { GraduationCap, RotateCcw, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -165,7 +166,7 @@ const MasteryHandoff = memo(function MasteryHandoff({
               <span className="text-[10.5px] text-[color-mix(in_srgb,var(--muted-foreground)_80%,transparent)]">
                 {t("Opens with")}
               </span>
-              <textarea
+              <DraftTextarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 rows={2}

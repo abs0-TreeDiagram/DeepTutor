@@ -15,6 +15,7 @@
  */
 import './note-companion.css'
 import Link from 'next/link'
+import { AutoSizedDraftTextarea } from '@/components/common/DraftTextarea'
 import { usePathname } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -693,13 +694,6 @@ function ThreadComposer({
   useEffect(() => {
     if (make) input.current?.focus()
   }, [make])
-  // Grow with the text up to a third of the panel.
-  useEffect(() => {
-    const el = input.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`
-  }, [text])
   const target = make ? learningKind(make) : null
   const canSend =
     !disabled && (text.trim().length > 0 || Boolean(make)) && (!streaming || awaitingUserReply)
@@ -741,7 +735,9 @@ function ThreadComposer({
           </button>
         </div>
       )}
-      <textarea
+      <AutoSizedDraftTextarea
+        minHeight={44}
+        maxHeight={220}
         ref={input}
         rows={1}
         value={text}

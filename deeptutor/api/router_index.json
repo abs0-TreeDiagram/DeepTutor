@@ -1,5 +1,5 @@
 {
-  "fingerprint": "6ac7c37befe2fe5c670bf0e4fb30065d1e80ddbf891ab15e76f126cab67c09b2",
+  "fingerprint": "09cc3c09e40b5084712f3cb427b7ea0ca1982545d22df601b69327fcc45d8380",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3653,6 +3653,40 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.execution_policy:router": [
+      {
+        "path": "",
+        "name": "get_default",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "",
+        "name": "set_default",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/session/{sid}",
+        "name": "get_override",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/session/{sid}",
+        "name": "set_override",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       }
     ],

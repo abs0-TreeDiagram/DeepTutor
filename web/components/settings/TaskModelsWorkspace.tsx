@@ -47,6 +47,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Composer hint",
     detail: "Predicts the line you are likely to type next.",
   },
+  code_review: {
+    label: "Code execution review",
+    detail: "Automatic review sends this model the complete code, standard input and a short excerpt from the task before execution.",
+  },
   mastery_goal_name: {
     label: "Mastery goal names",
     detail: "Turns what you asked to learn into a short name.",

@@ -10,6 +10,10 @@ import { useTranslation } from "react-i18next";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 import { SettingsPageHeader } from "@/components/settings/shared";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { EXTENSION_ENDPOINTS } from "@/lib/settings-extensions";
+import {
+  executionPolicies, isExecutionPolicy, policyDetails, policyLabels, type ExecutionPolicy,
+} from "@/lib/execution-policy";
 import {
   toolAvailabilityCopy,
   toolEffectiveEnabled,
@@ -74,6 +78,62 @@ const CAPABILITY_LABELS: Record<string, { zh: string; en: string }> = {
   solve: { zh: "深度解题", en: "Deep Solve" },
   mastery: { zh: "精通路径", en: "Mastery Path" },
 };
+
+function DefaultExecutionPolicy() {
+  const { t } = useTranslation();
+  const { draftRevision, applying } = useSettings();
+  const [live, setLive] = useState<{ policy: ExecutionPolicy } | null>(null);
+  const [draft, stage] = useStagedSettings("execution-policy", live, setLive);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    void (async () => {
+      try {
+        const res = await apiFetch(apiUrl(EXTENSION_ENDPOINTS["execution-policy"]), { cache: "no-store" });
+        const data = res.ok ? await res.json() : null;
+        if (cancelled) return;
+        if (isExecutionPolicy(data?.policy)) setLive({ policy: data.policy });
+        else setFailed(true);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [draftRevision, attempt]);
+
+  const title = t("Default code execution policy");
+  return (
+    <section className="mb-6 flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[var(--border)] px-4 py-4">
+      <div className="min-w-[12rem] flex-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+        <h2 className="mb-1 text-sm font-medium text-[var(--foreground)]">{title}</h2>
+        <p>{t("Conversations follow this setting unless you change it in the conversation. Scheduled tasks have their own policy.")}</p>
+        {draft && (
+          <p className={draft.policy === "full" ? "mt-1 text-[var(--destructive)]" : "mt-1"}>
+            {t(policyDetails[draft.policy])}
+          </p>
+        )}
+      </div>
+      {failed ? (
+        <button type="button" onClick={() => retry(i => i + 1)} className="text-sm text-[var(--destructive)]">
+          {t("Could not load the execution policy. Retry")}
+        </button>
+      ) : live && draft ? (
+        <select
+          aria-label={title}
+          value={draft.policy}
+          disabled={applying}
+          className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
+          onChange={event => stage({ policy: event.target.value as ExecutionPolicy })}
+        >
+          {executionPolicies.map(p => <option key={p} value={p}>{t(policyLabels[p])}</option>)}
+        </select>
+      ) : <Loader2 className="h-4 w-4 animate-spin" />}
+    </section>
+  );
+}
 
 export default function ToolsSettingsPage() {
   const { t } = useTranslation();
@@ -249,6 +309,7 @@ export default function ToolsSettingsPage() {
         )}
       />
 
+      <DefaultExecutionPolicy />
       <div className="mb-8">
         <label className="sr-only" htmlFor="tools-search">
           {t("Search tools")}

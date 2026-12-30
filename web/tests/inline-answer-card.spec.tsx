@@ -18,6 +18,7 @@ test('attaches a written answer and collapses to a link', () => {
   fireEvent.change(screen.getByLabelText('Your answer'), {
     target: { value: 'pH 12.26' },
   })
+  expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).defaultValue).toBe('')
   fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
 
   expect(attach).toHaveBeenCalledWith({

@@ -3,6 +3,7 @@
 import { ArrowUp, Check, History, MessagesSquare, Plus, RefreshCw, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import ModelSelector from '@/components/chat/home/ModelSelector'
+import { useSubmitDraft } from '@/components/common/DraftTextarea'
 import { useLLMOptions } from '@/hooks/useLLMOptions'
 import { sameLLMSelection } from '@/lib/llm-options'
 import { dateBoundary, type Entry, type Forest, type ForestSettings, type Submit } from './forest'
@@ -380,7 +381,7 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
     !models.error &&
     !models.options.some(option => sameLLMSelection(option, selected))
   const [tab, setTab] = useState<'draft' | 'profile' | 'access'>('draft')
-  const [message, setMessage] = useState('')
+  const draft = useSubmitDraft()
   const [pending, setPending] = useState('')
   const [history, setHistory] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -395,13 +396,14 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
   }, [data?.conversation.length, pending])
 
   async function send(choice?: string) {
+    const message = draft.getValue()
     const text = (choice ?? message).trim()
     if (!text || busy || unavailable) return
     setPending(text)
-    if (!choice) setMessage('')
+    if (!choice) draft.setValue('')
     setTab('draft')
     const result = await submit({ action: 'chat', message: text })
-    if (!result && !choice) setMessage(current => [message, current].filter(Boolean).join('\n'))
+    if (!result && !choice) draft.setValue([message, draft.getValue()].filter(Boolean).join('\n'))
     setPending('')
   }
 
@@ -514,8 +516,7 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
               <textarea
                 aria-label={l('补充背景', 'Add background')}
                 rows={3}
-                value={message}
-                onChange={event => setMessage(event.target.value)}
+                {...draft.field}
                 placeholder={l(
                   '例如，我已学过数学分析，希望证明中保留关键估计。',
                   'For example, I studied analysis and prefer to see key estimates in proofs.'
@@ -569,7 +570,7 @@ export default function BackgroundManager({ onClose }: { onClose: () => void }) 
                 </small>
                 <button
                   className={s.primary}
-                  disabled={!message.trim() || busy || unavailable}
+                  disabled={!draft.hasText || busy || unavailable}
                   onClick={() => void send()}
                 >
                   <ArrowUp size={14} />

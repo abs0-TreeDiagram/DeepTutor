@@ -1,4 +1,5 @@
 import { apiFetch, apiUrl } from '@/shared/api/client'
+import type { ExecutionPolicy } from '@/lib/execution-policy'
 
 export type Project = {
   id: string
@@ -31,6 +32,7 @@ export type Copy = ProjectFile & {
 
 export type Plan = {
   session_id?: string
+  execution_policy?: ExecutionPolicy
   last?: number | null
   source?: string
   id: string

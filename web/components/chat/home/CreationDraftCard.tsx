@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import dynamic from "next/dynamic";
 import {
   ChevronDown,
@@ -173,7 +174,7 @@ export const CreationDraftCard = memo(function CreationDraftCard({
                 className={fieldClass}
                 placeholder={t("Name")}
               />
-              <textarea
+              <DraftTextarea
                 aria-label={t("Description")}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
@@ -210,7 +211,7 @@ export const CreationDraftCard = memo(function CreationDraftCard({
               </div>
             ) : null}
             {editingFields ? (
-              <textarea
+              <DraftTextarea
                 aria-label={t("composer.create.draft.body")}
                 value={content}
                 onChange={(event) => setContent(event.target.value)}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { activeWorkspaceId, selectWorkspace } from '@/lib/workspace-scope'
 import { timeline, type Topics } from '@/lib/lifelong'
@@ -34,6 +35,7 @@ export default function LearningTimeline() {
   return (
     <main className="m-auto p-8 text-sm text-[var(--muted-foreground)]">
       {error || '正在打开学习主线…'}
+      {error && <Link className="ml-3 underline" href="/chat">打开新对话</Link>}
     </main>
   )
 }

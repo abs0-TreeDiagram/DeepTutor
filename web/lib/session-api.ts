@@ -90,6 +90,7 @@ export interface MessageTracePage {
 }
 
 export interface SessionPreferences {
+  lifelong_kind?: "main" | "branch";
   workspace_id?: string | null;
   capability?: string;
   timed_media_id?: string;

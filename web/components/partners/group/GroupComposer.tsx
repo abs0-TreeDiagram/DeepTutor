@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AutoSizedDraftTextarea } from "@/components/common/DraftTextarea";
 import { ArrowUp, AtSign, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
-import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";
 import { useImeComposing } from "@/lib/use-ime-composing";
 import type { PartnerGroupMember } from "@/lib/partner-groups-api";
 
@@ -72,10 +72,6 @@ export default function GroupComposer({
     () => resolveMentions(input, members),
     [input, members],
   );
-
-  // Grows with the draft instead of scrolling a one-line box. The bounds live
-  // here rather than in CSS min-h/max-h, which would fight the inline height.
-  useAutoSizedTextarea(textareaRef, input, { min: 24, max: 176 });
 
   /** Typing owns the suggestion state — deriving it in an effect would make
    *  every keystroke a second render pass. */
@@ -189,7 +185,9 @@ export default function GroupComposer({
         ) : null}
 
         <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-sm focus-within:border-[var(--ring)]">
-          <textarea
+          <AutoSizedDraftTextarea
+            minHeight={38}
+            maxHeight={176}
             ref={textareaRef}
             value={input}
             onChange={(event) => handleChange(event.target.value)}

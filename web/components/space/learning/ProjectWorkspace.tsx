@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, ArrowUp, Files, FlaskConical, Loader2, RefreshCw, X } from 'lucide-react'
 import ModelSelector from '@/components/chat/home/ModelSelector'
+import { useSubmitDraft } from '@/components/common/DraftTextarea'
 import { CourseCompanionSelect } from '@/components/chat/home/CompanionChoices'
 import MarkdownRenderer from '@/components/common/MarkdownRenderer'
 import type { LLMSelection } from '@/features/chat/model/protocol'
@@ -40,9 +41,8 @@ export function ProjectWorkspace({
   const [drawer, setDrawer] = useState(false)
   const [attachment, setAttachment] = useState<Attachment>()
   const [mainIds, setMainIds] = useState<string[]>([])
-  const [text, setText] = useState('')
+  const draft = useSubmitDraft()
   const [pending, setPending] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
   const conversation = useRef<HTMLDivElement>(null)
   const [llm, setLlm] = useState(selection)
   const { options, activeDefault, loading, error: modelError, refresh } = useLLMOptions()
@@ -102,6 +102,7 @@ export function ProjectWorkspace({
   }
 
   async function send() {
+    const text = draft.getValue()
     if (!state || state.closed || readOnly || busy || (!grade && !text.trim())) return
     const request: ProjectAction = {
       action: grade ? 'grade' : 'chat',
@@ -111,22 +112,22 @@ export function ProjectWorkspace({
       llm_selection: llm ?? undefined,
     }
     setPending(text.trim() || tr('请评阅此版本。', 'Please grade this version.'))
-    setText('')
+    draft.setValue('')
     const done = await transact(() => client.update(state.revision, request))
     setPending('')
     if (done) {
       setAttachment(undefined)
       setMainIds([])
     } else {
-      setText(text)
+      draft.setValue(text)
     }
-    requestAnimationFrame(() => input.current?.focus())
+    requestAnimationFrame(draft.focus)
   }
 
   function attach(version: ProjectVersion, grade: boolean) {
     setAttachment({ id: version.id, grade })
     setDrawer(false)
-    input.current?.focus()
+    draft.focus()
   }
 
   const back = (
@@ -344,10 +345,9 @@ export function ProjectWorkspace({
                   </div>
                 )}
                 <textarea
-                  ref={input}
+                  {...draft.field}
                   rows={3}
                   maxLength={16000}
-                  value={text}
                   readOnly={busy}
                   aria-label={tr('项目消息', 'Project message')}
                   placeholder={
@@ -358,7 +358,6 @@ export function ProjectWorkspace({
                           'Discuss with the tutor. Shift + Enter adds a line.'
                         )
                   }
-                  onChange={event => setText(event.target.value)}
                   onKeyDown={event => {
                     if (
                       event.key === 'Enter' &&
@@ -394,7 +393,7 @@ export function ProjectWorkspace({
                   />
                   <button
                     type="button"
-                    disabled={busy || (!grade && !text.trim())}
+                    disabled={busy || (!grade && !draft.hasText)}
                     onClick={() => void send()}
                     className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-45"
                   >

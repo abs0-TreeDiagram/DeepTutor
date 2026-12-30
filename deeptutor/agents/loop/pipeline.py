@@ -960,7 +960,7 @@ class AgenticLoopPipeline:
                 else None
             ),
             exclusive_capability=self._exclusive_capability_active(context),
-            allow_cli_apps=not context.requires_isolated_execution,
+            allow_cli_apps=not context.restrict_execution_files,
         )
 
     async def _pageindex_sdk_tool_bundles(self, context: UnifiedContext):
@@ -1006,6 +1006,10 @@ class AgenticLoopPipeline:
     async def _exec_allowed(self, context: UnifiedContext) -> bool:
         try:
             from deeptutor.services.sandbox import IsolationLevel, get_sandbox_service
+            from deeptutor.services.sandbox.review import ReviewScope
+
+            if await asyncio.to_thread(ReviewScope.from_context(context).policy) == "deny":
+                return False
 
             # A partner turn runs as a synthetic non-admin user but IS the admin
             # owner's extension (partners are anchored to the admin workspace), so
@@ -1021,8 +1025,6 @@ class AgenticLoopPipeline:
 
                 return exec_override() is not False
             if level is IsolationLevel.APPLICATION:
-                if context.requires_isolated_execution:
-                    return False
                 if is_partner:
                     return True
                 try:

@@ -18,9 +18,10 @@
  * page, not like a form to fill in.
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useSubmitDraft } from "@/components/common/DraftTextarea";
 import { LearningText } from "@/components/common/LearningText";
 import InlineMarkdown from "@/components/common/InlineMarkdown";
 import { useCardSubmission } from "@/hooks/use-card-submission";
@@ -120,7 +121,7 @@ interface MasteryQuestionCardProps {
 /** The same native controls, with submission owned by their group instead. */
 interface GroupInput {
   locked: boolean;
-  onChange: (questionId: string, answer: string, sourceAvailable: boolean) => void;
+  onChange: (questionId: string, read: (() => string) | null, sourceAvailable: boolean) => void;
 }
 
 const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
@@ -131,19 +132,19 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   const [picked, setPicked] = useState<string>(() => grade?.final === false ? grade.learnerAnswer : "");
   const [skipping, setSkipping] = useState(false);
   const [sourceUnavailable, setSourceUnavailable] = useState(false);
-  const [freeText, setFreeText] = useState(() => grade?.final === false ? grade.learnerAnswer : "");
+  const { field, hasText, getValue, focus } = useSubmitDraft(grade?.final === false ? grade.learnerAnswer : "");
   const [freeSelected, setFreeSelected] = useState(false);
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade) : undefined;
   const { sending, failed: sendFailed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (freeSelected) textareaRef.current?.focus();
-  }, [freeSelected]);
+    if (freeSelected) focus();
+  }, [freeSelected, focus]);
 
   const hasChoices = question.options.length > 0;
   const usesFreeText = freeSelected || !hasChoices;
-  const answer = usesFreeText ? freeText.trim() : picked;
+  const hasAnswer = usesFreeText ? hasText : Boolean(picked);
+  const readAnswer = useCallback(() => usesFreeText ? getValue().trim() : picked, [usesFreeText, getValue, picked]);
   // Skipping settles the card exactly as answering does: the engine closed the
   // question, so there is nothing left on it to send.
   const settled = (answered && grade?.final !== false) || skipped === true;
@@ -152,8 +153,8 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
 
   const onGroupChange = groupInput?.onChange;
   useEffect(() => {
-    onGroupChange?.(question.questionId, answer, !sourceUnavailable);
-  }, [onGroupChange, question.questionId, answer, sourceUnavailable]);
+    onGroupChange?.(question.questionId, hasAnswer ? readAnswer : null, !sourceUnavailable);
+  }, [onGroupChange, question.questionId, hasAnswer, readAnswer, sourceUnavailable]);
 
   const handleSkip = useCallback(() => {
     if (locked || !onSkip) return;
@@ -165,16 +166,17 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   }, [locked, onSkip, question.questionId]);
 
   const handleSubmit = useCallback(() => {
+    const answer = readAnswer();
     if (locked || !answer || sourceUnavailable) return;
     void submit({
       text: answer,
       answers: [{ questionId: question.questionId, text: answer }],
     });
-  }, [answer, locked, sourceUnavailable, submit, question.questionId]);
+  }, [readAnswer, locked, sourceUnavailable, submit, question.questionId]);
 
   // Which answer to treat as the learner's, preferring what the graded record
   // committed over what this browser happens to remember.
-  const learnerAnswer = grade?.learnerAnswer || submittedAnswer || answer;
+  const learnerAnswer = grade?.learnerAnswer || submittedAnswer || (usesFreeText ? "" : picked);
   const difficultyLabel = DIFFICULTY_LABELS[question.difficulty] ?? "";
   const meta = [
     question.objectiveName,
@@ -252,10 +254,8 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         <div className="mt-1.5">
           {freeSelected || !hasChoices ? (
             <textarea
-              ref={textareaRef}
+              {...field}
               aria-label={question.prompt}
-              value={freeText}
-              onChange={(event) => setFreeText(event.target.value)}
               placeholder={t("Write your answer…")}
               rows={hasChoices ? 2 : 3}
               disabled={locked}
@@ -344,7 +344,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={locked || !answer || sourceUnavailable}
+              disabled={locked || !hasAnswer || sourceUnavailable}
               className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("Submit")}
@@ -368,7 +368,7 @@ function GroupedMasteryQuestionCard({
   question, grade, answered, skipped, onSubmit, onSkip, onChallenge, rejectionKey, readOnly = false,
 }: MasteryQuestionCardProps) {
   const { t } = useTranslation();
-  const [answers, setAnswers] = useState<Record<string, { text: string; available: boolean }>>({});
+  const [answers, setAnswers] = useState<Record<string, { read: (() => string) | null; available: boolean }>>({});
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState(false);
   const questions = question.questions ?? [];
@@ -377,17 +377,20 @@ function GroupedMasteryQuestionCard({
   const settled = ((answered || Boolean(grade)) && grade?.complete !== false && grade?.final !== false) || skipped === true;
   const locked = readOnly || settled || sending || skipping;
   const remaining = questions.filter((part) => !grade?.results?.some((result) => result.questionId === part.questionId && result.final !== false));
-  const drafted = remaining.filter((part) => Boolean(answers[part.questionId]?.text));
-  const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => answers[part.questionId]?.available);
+  const drafted = remaining.flatMap(({ questionId }) => {
+    const draft = answers[questionId];
+    return draft?.read ? [{ questionId, read: draft.read, available: draft.available }] : [];
+  });
+  const ready = questions.length >= 2 && drafted.length > 0 && drafted.every((part) => part.available);
 
-  const updateAnswer = useCallback((questionId: string, text: string, available: boolean) => {
-    setAnswers((current) => current[questionId]?.text === text && current[questionId]?.available === available
-      ? current : { ...current, [questionId]: { text, available } });
+  const updateAnswer = useCallback<GroupInput["onChange"]>((questionId, read, available) => {
+    setAnswers((current) => current[questionId]?.read === read && current[questionId]?.available === available
+      ? current : { ...current, [questionId]: { read, available } });
   }, []);
 
   const handleSubmit = () => {
     if (locked || !ready) return;
-    const parts = drafted.map((part) => ({ questionId: part.questionId, text: answers[part.questionId].text }));
+    const parts = drafted.map(({ questionId, read }) => ({ questionId, text: read() }));
     void submit({ text: parts.map((part) => `${questions.findIndex((question) => question.questionId === part.questionId) + 1}. ${part.text}`).join("\n"), answers: parts });
   };
 
@@ -438,7 +441,7 @@ function GroupedMasteryQuestionCard({
 export const MasteryQuestionCard = memo(function MasteryQuestionCard(props: MasteryQuestionCardProps) {
   return props.question.questionType === "group"
     ? <GroupedMasteryQuestionCard key={props.question.questionId} {...props} />
-    : <SingleMasteryQuestionCard {...props} />;
+    : <SingleMasteryQuestionCard key={props.question.questionId} {...props} />;
 });
 
 export default MasteryQuestionCard;

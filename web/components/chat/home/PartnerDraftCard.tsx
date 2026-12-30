@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
+import { DraftTextarea } from "@/components/common/DraftTextarea";
 import {
   Check,
   ChevronDown,
@@ -102,7 +103,7 @@ export const PartnerDraftCard = memo(function PartnerDraftCard({
                 className={fieldClass}
                 placeholder={t("Partner name")}
               />
-              <textarea
+              <DraftTextarea
                 aria-label={t("Description")}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
@@ -130,7 +131,7 @@ export const PartnerDraftCard = memo(function PartnerDraftCard({
                   className={fieldClass}
                 />
               </div>
-              <textarea
+              <DraftTextarea
                 aria-label={t("Soul profile")}
                 value={soul}
                 onChange={(event) => setSoul(event.target.value)}

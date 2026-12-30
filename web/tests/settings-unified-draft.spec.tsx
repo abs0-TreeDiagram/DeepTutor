@@ -19,6 +19,7 @@ import DocumentParsing from "@/features/settings/sections/DocumentParsingSetting
 import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings";
 import Capabilities from "@/features/settings/sections/CapabilitiesSettingsSection";
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
+import Tools from "@/features/settings/sections/ToolsSettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
 
@@ -82,6 +83,8 @@ beforeEach(() => {
       visualize: { temperature: 0.15, max_tokens: 32768 },
     },
     "video-learning": { provider: "youtube" },
+    tools: { tools: [], enabled_optional_tools: [] },
+    "execution-policy": { policy: "auto" },
   };
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -142,6 +145,8 @@ function App({ page = "workspace" }: { page?: string }) {
           <Capabilities />
         ) : page === "appearance" ? (
           <Appearance />
+        ) : page === "tools" ? (
+          <Tools />
         ) : page === "document-parsing" ? (
           <DocumentParsing />
         ) : page === "mineru" ? (
@@ -183,6 +188,21 @@ it("keeps edits across pages, saves a real draft, and applies every page from on
   expect(resources.workspace.path).toBe("/draft");
   expect(resources["video-learning"].provider).toBe("invidious");
   expect(stored).toBeNull();
+});
+
+it("only applies a global approval policy on Apply, even after navigating away", async () => {
+  const view = render(<App page="tools" />);
+  await ready();
+  const field = await screen.findByLabelText("Default code execution policy");
+  expect(field).toHaveValue("auto");
+  fireEvent.change(field, { target: { value: "full" } });
+  expect(screen.getByText(/Code runs without review/)).toBeTruthy();
+  expect(writes("/api/execution-policy")).toHaveLength(0);
+  view.rerender(<App />);
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(resources["execution-policy"]).toEqual({ policy: "full" }));
+  expect(writes("/api/execution-policy")).toHaveLength(1);
+  expect(writes("/api/settings/enabled-tools")).toHaveLength(0);
 });
 
 it("restores a stored draft on remount, and Discard restores the live value without a write", async () => {

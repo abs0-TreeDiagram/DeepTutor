@@ -90,6 +90,7 @@ async def test_real_pptx_exec_stays_in_outputs_and_is_presented(
     import deeptutor.tools.workspace as workspace_tools
 
     monkeypatch.setattr(sandbox_package, "get_sandbox_service", lambda: DirectSandboxService())
+    monkeypatch.setattr("deeptutor.services.sandbox.policy.choices", lambda sid: ("full", "inherit"))
     monkeypatch.setattr(
         workspace_package,
         "get_content_workspace_service",

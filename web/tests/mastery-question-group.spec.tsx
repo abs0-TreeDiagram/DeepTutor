@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MasteryQuestionCard } from "@/components/chat/home/MasteryQuestionCard";
@@ -42,6 +43,28 @@ const event = (payload: Record<string, unknown>): StreamEvent => ({
 const question = () => extractMasteryQuestion([event({ mastery_question: group })])!;
 
 describe("grouped mastery assessment", () => {
+  it("reads the latest draft on submit without re-rendering the whole group as it grows", async () => {
+    const onRender = vi.fn();
+    const onSubmit = vi.fn(() => true);
+    render(
+      <Profiler id="group" onRender={onRender}>
+        <MasteryQuestionCard question={question()} grade={null} answered={false}
+          submittedAnswer="" onSubmit={onSubmit} />
+      </Profiler>,
+    );
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.input(field, { target: { value: "1" } });
+    onRender.mockClear();
+    fireEvent.input(field, { target: { value: "12" } });
+    fireEvent.input(field, { target: { value: "123" } });
+    expect(onRender).not.toHaveBeenCalled();
+    expect(field.defaultValue).toBe("");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Submit" }));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      text: "2. 123",
+      answers: [{ questionId: "part-b", text: "123" }],
+    });
+  });
   it("retains partial grades in a read-only transcript without offering more answers", async () => {
     const partial = event({ mastery_grade: { result: { question_id: "group-1", question_type: "group",
       complete: false, remaining_question_ids: ["part-b"], is_correct: null,

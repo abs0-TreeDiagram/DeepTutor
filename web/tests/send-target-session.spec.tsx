@@ -1,4 +1,5 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { useMainTranscript } from "@/features/chat/components/useMainTranscript";
 import { useEffect } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -91,6 +92,33 @@ it("admits a delayed send into the session captured at click time", async () => 
 
   const start = mocks.sent.find((command) => command.type === "start_turn");
   expect(start?.session_id).toBe("A");
+});
+
+it("continues the persisted mainline head even when only the daily greeting is shown", async () => {
+  const sid = "life_main_send";
+  const yesterday = Date.now() / 1000 - 86400;
+  mocks.getSession.mockResolvedValue({
+    ...session(sid),
+    preferences: { lifelong_kind: "main" },
+    messages: [
+      { id: 51, role: "user", content: "hello", created_at: yesterday },
+      { id: 52, role: "assistant", content: "hi", created_at: yesterday, parent_message_id: 51 },
+    ],
+  });
+  const { result } = renderHook(() => {
+    const adapter = useChatStateAdapter();
+    const display = useMainTranscript(adapter.state, sid);
+    return { adapter, display };
+  }, { wrapper: ChatStateAdapterProvider });
+  await act(async () => { await result.current.adapter.loadSession(sid); });
+  expect(result.current.adapter.state.messages[0].createdAt).toBe(yesterday);
+  expect(result.current.display.messages).toEqual([]);
+  await act(async () => { await result.current.adapter.sendMessage("continue", []); });
+  expect(mocks.sent.find(command => command.type === "start_turn")).toMatchObject({
+    session_id: sid, config: { _lifelong_head: 52 }, parent_message_id: 52,
+  });
+  expect(result.current.display.messages.map(m => m.content)).toEqual(["continue", ""]);
+  expect(result.current.adapter.state.messages).toHaveLength(4);
 });
 
 it("pins an answer to the question's conversation across a delayed send", async () => {

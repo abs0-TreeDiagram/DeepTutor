@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MasteryQuestionCard } from "@/components/chat/home/MasteryQuestionCard";
@@ -21,6 +22,38 @@ const question = (overrides: Partial<MasteryQuestion> = {}): MasteryQuestion => 
 });
 
 describe("MasteryQuestionCard", () => {
+  it("commits IME text without updating the question or rewriting the textarea on each keystroke", async () => {
+    const renderCard = vi.fn();
+    const onSubmit = vi.fn(() => true);
+    render(
+      <Profiler id="question" onRender={renderCard}>
+        <MasteryQuestionCard question={question()} grade={null} answered={false}
+          submittedAnswer="" onSubmit={onSubmit} />
+      </Profiler>,
+    );
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    const submit = screen.getByRole("button", { name: "Submit" });
+    fireEvent.compositionStart(field);
+    fireEvent.input(field, { target: { value: "j" } });
+    expect(submit).toBeEnabled();
+    renderCard.mockClear();
+    for (const value of ["ji", "jix", "jixian", "极限"]) {
+      fireEvent.input(field, { target: { value } });
+    }
+    fireEvent.compositionEnd(field);
+    fireEvent.input(field, { target: { value: "极限为 0\n由夹逼定理可得。" } });
+    expect(renderCard).not.toHaveBeenCalled();
+    expect(field.defaultValue).toBe("");
+    fireEvent.input(field, { target: { value: "  " } });
+    expect(submit).toBeDisabled();
+    fireEvent.input(field, { target: { value: "  极限为 0  " } });
+    await userEvent.setup().click(submit);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      text: "极限为 0",
+      answers: [{ questionId: "q-free", text: "极限为 0" }],
+    });
+  });
+
   it("shows original evidence and assisted meaning without exposing a reference key", () => {
     render(<MasteryQuestionCard question={question({ visual: { task: "identification", answerCues: "visible", keyStatus: "unverified", hintsUsed: 1, sources: [{ imageUrl: "/api/knowledge-bases/kb/visual-assets/known", url: "/api/knowledge-bases/kb/files/book.pdf#page=4", sourcePath: "book.pdf", page: 4 }] } })} grade={null} answered={false} submittedAnswer="" onSubmit={() => true} />);
     expect(screen.getByRole("img", { name: "Original source evidence" })).toHaveAttribute("src", "/api/knowledge-bases/kb/visual-assets/known");
@@ -87,6 +120,10 @@ describe("MasteryQuestionCard", () => {
 
     await user.click(screen.getByRole("button", { name: /Answer in my own words/ }));
     await user.type(screen.getByRole("textbox"), "They answer different errors");
+    await user.click(screen.getByRole("button", { name: /Precision measures exactness/ }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Answer in my own words/ }));
+    expect(screen.getByRole("textbox")).toHaveValue("They answer different errors");
     await user.click(screen.getByRole("button", { name: "Submit" }));
 
     expect(onSubmit).toHaveBeenCalledWith({

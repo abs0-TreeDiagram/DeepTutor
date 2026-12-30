@@ -16,6 +16,7 @@ import { apiFetch, apiUrl } from "@/lib/api";
 export const EXTENSION_ENDPOINTS = {
   ui: "/api/settings/ui",
   tools: "/api/settings/enabled-tools",
+  "execution-policy": "/api/execution-policy",
   workspace: "/api/settings/workspace",
   "video-learning": "/api/settings/video-learning",
   "learner-profile": "/api/auth/profile/learner-profile",

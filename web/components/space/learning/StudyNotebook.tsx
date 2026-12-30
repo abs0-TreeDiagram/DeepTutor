@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DraftTextarea } from '@/components/common/DraftTextarea'
 import Image from 'next/image'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
@@ -267,7 +268,7 @@ function Editor({ book, note }: { book: Notebook; note: StudyNote }) {
       <div className="sn-scroll">
         <NoteContent note={preview ? note : { ...note, body: '' }} />
         {!preview && (
-          <textarea
+          <DraftTextarea
             autoFocus
             value={note.body}
             aria-label={t('studyNotes.body')}

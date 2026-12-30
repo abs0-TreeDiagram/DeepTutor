@@ -28,6 +28,12 @@ from deeptutor.tools.builtin import (
 HOST_PYTHON = "python" if sys.platform == "win32" else "python3"
 
 
+@pytest.fixture(autouse=True)
+def local_exec_policy(monkeypatch):
+    # Artifact and command-format tests must never contact the configured reviewer.
+    monkeypatch.setattr("deeptutor.services.sandbox.policy.choices", lambda sid: ("full", "inherit"))
+
+
 def _install_module(
     monkeypatch: pytest.MonkeyPatch, fullname: str, **attrs: Any
 ) -> types.ModuleType:
