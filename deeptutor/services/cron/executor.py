@@ -155,6 +155,10 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
             return "skipped", "workspace archived"
         with workspace_context(scope):
             if job.owner.kind == "project":
+                if job.owner.session_id:
+                    from deeptutor.services.cron.session_work import execute_session_job
+
+                    return await execute_session_job(job)
                 from deeptutor.services.projects.runner import execute_project_job
 
                 return await execute_project_job(job)
@@ -204,17 +208,10 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
 
     await store.add_message(
         session_id=job.owner.session_id,
-        role="user",
-        content=prompt,
-        capability="chat",
-        metadata={"cron_job_id": job.id},
-    )
-    await store.add_message(
-        session_id=job.owner.session_id,
         role="assistant",
         content=final_text,
         capability="chat",
-        metadata={"cron_job_id": job.id},
+        metadata={"source": "cron", "cron_job_id": job.id},
     )
     await _maybe_send_desktop_notification(job, final_text)
     return "ok", None

@@ -118,6 +118,10 @@ async def close(sid: str, body: Close):
     from deeptutor.modules.catalog import module_enabled
 
     result = await asyncio.to_thread(_run, lifelong.close, sid, **body.model_dump())
+    if module_enabled("calendar"):
+        from deeptutor.services.projects.schedule import retire_session
+
+        await asyncio.to_thread(retire_session, sid)
     if body.state == "merged" and module_enabled("memory"):
         from deeptutor.services.memory.forest import schedule_maintenance
 

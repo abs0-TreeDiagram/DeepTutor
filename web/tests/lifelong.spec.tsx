@@ -3,6 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { LifelongFrame } from '@/features/chat/components/LifelongFrame'
 import { timeline } from '@/lib/lifelong'
 import { TopicMarker } from '@/features/chat/components/TopicMarker'
+import { api } from '@/features/projects/api'
+
+vi.mock('@/features/projects/api', async original => ({
+  ...(await original<typeof import('@/features/projects/api')>()),
+  api: vi.fn(),
+}))
 
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
@@ -21,6 +27,9 @@ async function click(button: Element) {
 }
 
 beforeEach(() => {
+  vi.mocked(api).mockImplementation(async path =>
+    path.startsWith('/selection') ? { project: '', projects: [], archived: false } : { plans: [] }
+  )
   vi.mocked(timeline).mockImplementation(async (path: string) => {
     if (!path || path.startsWith('?active='))
       return {
@@ -107,7 +116,7 @@ it('shares a left panel between the four tools without replacing the transcript 
     ['话题图', '话题关系'],
     ['历史', '回看历史'],
     ['新分支', '新建话题分支'],
-    ['安排任务', '安排项目任务'],
+    ['安排任务', '定时任务'],
   ]) {
     const button = screen.getByRole('button', { name: trigger })
     await click(button)
@@ -155,17 +164,21 @@ it('keeps selected text out of the task form and preserves the task between pane
   fireEvent.change(screen.getByLabelText('话题名称'), { target: { value: '讨论标题' } })
   await click(screen.getByText('安排任务'))
   expect(screen.queryByText('只属于分支的引文')).toBeNull()
-  const field = screen.getByLabelText('任务内容')
+  const field = await screen.findByLabelText('执行内容')
   expect((field as HTMLTextAreaElement).value).toBe('')
   fireEvent.change(field, { target: { value: '每周核对课件' } })
   await click(screen.getByText('话题图'))
   await screen.findByText('学习主线')
   await click(screen.getByText('安排任务'))
   expect(screen.getByDisplayValue('每周核对课件')).toBeTruthy()
-  await click(screen.getByRole('button', { name: '前往项目确认' }))
-  expect(push).toHaveBeenCalledWith(
-    '/projects?' + new URLSearchParams({ plan: '1', task: '每周核对课件', source: 'life_a' })
+  fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '核对课件' } })
+  await click(screen.getByRole('button', { name: '确认并启用' }))
+  expect(api).toHaveBeenCalledWith(
+    '/sessions/life_a/plans',
+    'POST',
+    expect.objectContaining({ instruction: '每周核对课件', project: '' })
   )
+  expect(push).not.toHaveBeenCalled()
 })
 
 it('requires a second user action to merge an editable draft', async () => {

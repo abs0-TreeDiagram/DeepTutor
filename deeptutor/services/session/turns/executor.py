@@ -1129,6 +1129,14 @@ class TurnExecutor:
                 )
                 source_manifest_text += task_context
 
+            project_grant = None
+            if not side_chat_context and payload.get("_session_project_token"):
+                from deeptutor.services.projects.access import resolve
+
+                project_grant = await asyncio.to_thread(
+                    resolve, session_id, payload["_session_project_token"]
+                )
+
             context = UnifiedContext(
                 session_id=session_id,
                 user_message=effective_user_message,
@@ -1152,6 +1160,7 @@ class TurnExecutor:
                 active_skills_context=active_skills,
                 source_manifest=source_manifest_text,
                 runtime=TurnRuntimeContext(
+                    project_grant=project_grant,
                     model_history=getattr(history_result, "model_history", None),
                     previous_model_turn=getattr(history_result, "previous_model_turn", None),
                     turn_id=turn_id,

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FolderKanban, FolderArchive, FolderOpen } from 'lucide-react'
+import { selectWorkspace } from '@/lib/workspace-scope'
 
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/shared/ui/Dialog'
@@ -39,6 +41,7 @@ import {
  */
 export interface WorkspaceFileManagerProps {
   workspaceId: string
+  projectWorkspaceId?: string
   workspaceName: string
   open: boolean
   onClose: () => void
@@ -48,6 +51,7 @@ type View = 'files' | 'trash'
 
 export function WorkspaceFileManager({
   workspaceId,
+  projectWorkspaceId,
   workspaceName,
   open,
   onClose,
@@ -389,6 +393,20 @@ export function WorkspaceFileManager({
 
           {view === 'files' && (
             <>
+              {path === '.' && projectWorkspaceId !== undefined && (
+                <nav aria-label="项目文件夹" className="flex flex-wrap gap-2">
+                  {[
+                    { title: '项目', page: '/projects', icon: FolderKanban },
+                    { title: '共享文件', page: '/projects?shared=1', icon: FolderOpen },
+                    { title: '已归档项目', page: '/projects?archive=1', icon: FolderArchive },
+                  ].map(({ title, page, icon: Icon }) => (
+                    <Button key={page} type="button" variant="secondary" disabled={busy}
+                      onClick={() => void selectWorkspace(projectWorkspaceId, page).then(onClose)}>
+                      <Icon size={15} /> {title}
+                    </Button>
+                  ))}
+                </nav>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {path !== '.' && (
                   <Button

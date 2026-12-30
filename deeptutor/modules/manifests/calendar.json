@@ -12,12 +12,17 @@
     "deeptutor/services/cron",
     "deeptutor/services/projects",
     "deeptutor/api/routers/projects.py",
+    "deeptutor/api/routers/session_plans.py",
     "deeptutor/api/routers/calendar.py",
     "deeptutor/tools/cron_tool.py"
   ],
   "capabilities": {},
   "loops": {},
   "tools": {
+    "project_files": {
+      "class_path": "deeptutor.services.projects.tool:ProjectFilesTool",
+      "order": 37
+    },
     "cron": {
       "class_path": "deeptutor.tools.builtin:CronTool",
       "order": 24

@@ -693,6 +693,10 @@ async def update_session_organization(
                 moved = await _data_operation(move_chat, session_id, workspace_id)
             except WorkspaceError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
+            if module_enabled("calendar"):
+                from deeptutor.services.projects.schedule import retire_session
+
+                await asyncio.to_thread(retire_session, session_id, moved=True)
             return {"session": moved}
         updates["workspace_id"] = workspace_id or None
     if "parent_session_id" in fields:
@@ -748,6 +752,10 @@ async def update_session_organization(
 
     if updates:
         await store.update_session_preferences(session_id, updates)
+        if updates.get("archived") and module_enabled("calendar"):
+            from deeptutor.services.projects.schedule import retire_session
+
+            await asyncio.to_thread(retire_session, session_id)
         cascade_updates = {
             key: updates[key] for key in ("archived", "workspace_id") if key in updates
         }
@@ -801,6 +809,13 @@ async def delete_session(session_id: str):
 
 
 async def _cleanup_deleted_session(session_id: str) -> None:
+    try:
+        if module_enabled("calendar"):
+            from deeptutor.services.projects.schedule import retire_session
+
+            await asyncio.to_thread(retire_session, session_id, delete=True)
+    except Exception:
+        logger.exception("failed to remove scheduled work for session %s", session_id)
     try:
         if module_enabled("mastery"):
             from deeptutor.learning.storage import LearningStore

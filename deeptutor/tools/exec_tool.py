@@ -183,6 +183,13 @@ class ExecTool(BaseTool):
         return ResourceLimits(timeout_s=max(1, min(timeout, _MAX_TIMEOUT)))
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        if kwargs.get("_require_isolation"):
+            from deeptutor.services.sandbox import IsolationLevel, get_sandbox_service
+
+            if await get_sandbox_service().isolation_level() is not IsolationLevel.SYSTEM:
+                return ToolResult(
+                    content="项目及定时任务仅能在系统隔离环境中执行代码。", success=False
+                )
         code = str(kwargs.get("code") or "").strip()
         if not code:
             raise ValueError("exec requires non-empty 'code'.")

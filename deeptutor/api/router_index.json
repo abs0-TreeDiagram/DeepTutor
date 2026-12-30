@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b374a904bafd520f3549bd917e4103acd0d0e2ed642ef90781b08131b8717acf",
+  "fingerprint": "6ac7c37befe2fe5c670bf0e4fb30065d1e80ddbf891ab15e76f126cab67c09b2",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2386,11 +2386,59 @@
     ],
     "deeptutor.api.routers.projects:router": [
       {
+        "path": "/sessions/{sid}/plans",
+        "name": "list_plans",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{sid}/plans",
+        "name": "create_plan",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{sid}/plans/{job_id}",
+        "name": "edit_plan",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/sessions/{sid}/plans/{job_id}/{action}",
+        "name": "plan_action",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "",
         "name": "overview",
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/selection",
+        "name": "selection",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/selection",
+        "name": "select_project",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -2407,6 +2455,38 @@
         "kind": "http",
         "methods": [
           "PATCH"
+        ]
+      },
+      {
+        "path": "/items/{pid}",
+        "name": "delete_project",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "create_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "remove_folder",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/files/{fid}/move",
+        "name": "move_file",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

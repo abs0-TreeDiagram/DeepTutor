@@ -82,7 +82,10 @@ def _excerpt(db, info, limit, *, tail=False, prior=None):
 
 def _context(db, project, task, plan):
     pid = project["id"]
-    tracking = store.required(db, "SELECT * FROM files WHERE project=? AND kind='tracking'", (pid,))
+    tracking = db.execute(
+        "SELECT * FROM files WHERE project=? AND kind='tracking' AND archived=0", (pid,)
+    ).fetchone()
+    tracking = dict(tracking) if tracking else None
     files = store.authorized_files(db, pid, task.files)
     previous = (
         db.execute(
@@ -102,7 +105,7 @@ def _context(db, project, task, plan):
             (plan, pid),
         ).fetchone()
     draft = dict(previous_draft) if previous_draft else None
-    refs = [tracking, *files] + ([draft] if draft else [])
+    refs = ([tracking] if tracking else []) + files + ([draft] if draft else [])
     versions = {f["id"]: f["version"] for f in refs}
     cap = 48000 // max(1, len(files))
     prior_versions = json.loads(previous["versions"]) if previous else {}
@@ -111,7 +114,7 @@ def _context(db, project, task, plan):
         "goal": project["goal"],
         "instruction": task.instruction,
         "time": datetime.now().astimezone().isoformat(timespec="minutes"),
-        "tracking": _excerpt(db, tracking, 12000, tail=True),
+        "tracking": _excerpt(db, tracking, 12000, tail=True) if tracking else None,
         "materials": [
             {
                 **_excerpt(db, f, cap, prior=prior_versions.get(f["id"])),
@@ -235,6 +238,8 @@ def _commit(claim, job, result):
                 author="assistant",
             )
             version = store.file_info(db, draft_id)["version"]
+        if not tracking:
+            return _finish(db, rid, "ok", summary, questions=questions, draft=draft_id, version=version)
         _, copy = store.read_copy(db, tracking["id"])
         stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
         note = f"\n\n## {stamp} · {job.name if job else '手动任务'}\n\n{summary}"

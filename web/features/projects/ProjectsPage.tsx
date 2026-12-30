@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Archive, CalendarClock, FileText, FolderOpen, Plus, RefreshCw, Upload } from 'lucide-react'
+import { Archive, FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { FeaturePage, PageHeader } from '@/components/layout/FeaturePage'
 import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
 import { selectWorkspace } from '@/lib/workspace-scope'
@@ -14,7 +14,6 @@ import { masteryTopicRoute, englishCourseRoute } from '@/lib/learning-routes'
 import {
   api,
   stamp,
-  upload,
   weekdays,
   type Overview,
   type Plan,
@@ -23,13 +22,16 @@ import {
   type Run,
 } from './api'
 import { Dialog, FileEditor, ProjectEditor, TaskEditor, type Save } from './Editors'
+import { PathEditor, ProjectFiles, RecycleBin } from './ProjectFiles'
+import { ArchivedSessions } from './ArchivedSessions'
 import s from './projects.module.css'
 
-type Tab = 'active' | 'files' | 'archive'
+type Tab = 'active' | 'files' | 'archive' | 'trash'
 type Panel =
   | { type: 'workspace' }
   | { type: 'project'; project?: Project }
-  | { type: 'file'; file?: ProjectFile; pid: string | null; version?: number }
+  | { type: 'file'; file?: ProjectFile; pid: string | null; version?: number; folder?: string }
+  | { type: 'path'; project: string; folder: string; file?: ProjectFile }
   | { type: 'task'; pid?: string; manual?: boolean; plan?: Plan; prefill?: boolean }
   | { type: 'confirm'; title: string; text: string; work: () => Promise<void> }
 
@@ -37,6 +39,8 @@ function title(panel: Panel) {
   switch (panel.type) {
     case 'project':
       return panel.project ? '编辑项目' : '新建项目'
+    case 'path':
+      return panel.file ? '移动或重命名' : '新建文件夹'
     case 'file':
       return panel.file?.name || '新建文档'
     case 'task':
@@ -57,7 +61,9 @@ export default function ProjectsPage() {
 function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
   const token = query.get('draft')
   const initial = query.get('project')
-  const [tab, setTab] = useState<Tab>(query.get('archive') === '1' ? 'archive' : 'active')
+  const [tab, setTab] = useState<Tab>(
+    query.get('archive') === '1' ? 'archive' : query.get('shared') === '1' ? 'files' : 'active'
+  )
   const [selected, setSelected] = useState(query.get('project') || '')
   const [workspaces, setWorkspaces] = useState<ChatWorkspaceRegistration[]>([])
   const [data, setData] = useState<Overview>()
@@ -65,15 +71,15 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [panel, setPanel] = useState<Panel | null>(
-    query.get('plan') === '1' ? { type: 'task', prefill: true } : null
+    token && query.get('plan') === '1' ? { type: 'task', prefill: true } : null
   )
   const [runs, setRuns] = useState<{ pid: string; list: Run[] }>()
   const archive = tab === 'archive'
-  const visible = data?.projects.filter(p => !!p.archived === archive || data.archived) || []
+  const visible = data?.projects.filter(p => !!p.archived === archive) || []
   const project = visible.find(p => p.id === selected) ?? visible[0]
-  const pid = tab !== 'files' ? project?.id : undefined
+  const pid = tab === 'active' || archive ? project?.id : undefined
   const readOnly = !!data?.archived
-  const plans = data?.plans.filter(p => p.project === pid) ?? []
+  const plans = data?.plans.filter(p => p.project === pid && !p.session_id) ?? []
   const history = runs?.pid === pid ? (runs?.list ?? []) : []
   const latest = history.find(r => r.status === 'ok')
   const running = history.some(r => r.status === 'running')
@@ -102,8 +108,9 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
           else setError('计划草案已过期或不在当前工作区。')
         }
         if (
-          result.archived ||
-          result.projects.some(p => p.archived && p.id === (result.draft?.project || initial))
+          !reload &&
+          (result.archived ||
+            result.projects.some(p => p.archived && p.id === (result.draft?.project || initial)))
         )
           setTab('archive')
       })
@@ -128,7 +135,7 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
     return () => {
       live = false
     }
-  }, [pid, reload])
+  }, [pid, data])
 
   useEffect(() => {
     if (!running || busy || panel) return
@@ -174,7 +181,10 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
       open({
         type: 'confirm',
         title: '归档项目',
-        text: '归档后所有计划暂停，文件和执行记录保留。恢复后需手动启用计划。',
+        text:
+          '「' +
+          item.name +
+          '」将移入归档区，文件和执行记录会保留。关联的定时任务会暂停，恢复后需手动启用。',
         work,
       })
   }
@@ -191,65 +201,56 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
       })
     } else void save(work)
   }
-  function fileBox(label: string, items: ProjectFile[], projectId: string | null, canAdd: boolean) {
+  function projectFiles(data: Overview, item?: Project) {
     return (
-      <section className={s.card}>
-        <div className={s.row}>
-          <h2>{label}</h2>
-          {canAdd && !readOnly && (
-            <div className={s.actions}>
-              <label className={s.upload}>
-                <Upload size={14} />
-                导入副本
-                <input
-                  type="file"
-                  disabled={busy}
-                  onChange={e => {
-                    const file = e.target.files?.[0]
-                    if (file)
-                      void save(async () => {
-                        await upload(file, projectId)
-                      })
-                    e.target.value = ''
-                  }}
-                />
-              </label>
-              <button onClick={() => open({ type: 'file', pid: projectId })}>新建文档</button>
-            </div>
-          )}
-        </div>
-        {items.map(file => (
-          <button className={s.file} key={file.id} onClick={() => showFile(file)}>
-            <FileText size={15} />
-            <span>{file.name}</span>
-            <small>
-              {file.kind === 'tracking'
-                ? '进度'
-                : file.kind === 'draft'
-                  ? '成果'
-                  : file.project
-                    ? '项目'
-                    : '共享'}{' '}
-              · v{file.version} · {stamp(file.updated)}
-            </small>
-          </button>
-        ))}
-        {!items.length && <p className={s.hint}>暂无文件。</p>}
-        {canAdd && (
-          <p className={s.hint}>
-            每份不超过 32 MB。文本可直接修改，PDF、PPTX 和 DOCX
-            可预览提取的文字。导入不会改动外部原件。
-          </p>
-        )}
-      </section>
+      <ProjectFiles
+        key={item?.id ?? 'shared'}
+        data={data}
+        project={item}
+        openFile={showFile}
+        save={save}
+        busy={busy}
+        addFile={folder => open({ type: 'file', pid: item?.id ?? null, folder })}
+        addFolder={folder => item && open({ type: 'path', project: item.id, folder })}
+        move={file => item && open({ type: 'path', project: item.id, folder: '', file })}
+        removeFolder={folder =>
+          item &&
+          open({
+            type: 'confirm',
+            title: '删除空文件夹',
+            text: '将删除「' + folder + '」。此操作无法撤销。',
+            work: async () => {
+              await api('/folders', 'DELETE', { project: item.id, name: folder })
+            },
+          })
+        }
+      />
     )
+  }
+
+  function removeProject(item: Project) {
+    open({
+      type: 'confirm',
+      title: '永久删除项目',
+      text:
+        '将永久删除「' +
+        item.name +
+        '」的全部文件、历史版本和执行记录，并取消关联的定时任务。原对话和共享文件会保留。此操作无法撤销。',
+      work: async () => {
+        await api('/items/' + item.id, 'DELETE', { revision: item.revision })
+        setData(old =>
+          old ? { ...old, projects: old.projects.filter(p => p.id !== item.id) } : old
+        )
+        setSelected('')
+      },
+    })
   }
 
   return (
     <FeaturePage className={s.surface}>
       <PageHeader
         title="项目"
-        description="在同一个工作区内共享资料，为每个长期目标保留独立的进展与成果。"
+        description="每个项目都有独立的文件夹。在对话中选定项目后，导师可以读写其中的文件。"
         icon={FolderOpen}
       />
       <div className={s.row}>
@@ -278,7 +279,7 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                   value={w.workspace_id}
                   disabled={(!w.follows_root && w.kind !== 'general') || w.status === 'invalid'}
                 >
-                  {w.display_name}
+                  {w.kind === 'general' ? '通用工作区' : w.display_name}
                   {w.archived ? ' · 已归档' : ''}
                 </option>
               ))}
@@ -297,10 +298,6 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
         </div>
         {data && !readOnly && (
           <div className={s.actions}>
-            <button onClick={() => open({ type: 'task' })}>
-              <CalendarClock size={15} />
-              新建计划
-            </button>
             <button className={s.primary} onClick={() => open({ type: 'project' })}>
               <Plus size={15} />
               新建项目
@@ -327,10 +324,12 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                 ['active', '项目'],
                 ['files', '共享文件'],
                 ['archive', '归档区'],
+                ['trash', '回收站'],
               ] as const
             ).map(([key, label]) => (
               <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
                 {key === 'archive' && <Archive size={14} />}
+                {key === 'trash' && <Trash2 size={14} />}
                 {label}
               </button>
             ))}
@@ -340,19 +339,16 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
           )}
           {tab === 'files' ? (
             <>
-              <p className={s.hint}>
-                本工作区的各项目可按需引用同一份文件。任务只能读取明确选中的共享材料。
-              </p>
-              {fileBox(
-                '共享文件',
-                files.filter(f => !f.project && !f.archived),
-                null,
-                true
-              )}
+              <p className={s.hint}>这里保留工作区原有的共享资料。不同项目各自维护自己的文件夹。</p>
+              {projectFiles(data)}
             </>
+          ) : tab === 'trash' ? (
+            <RecycleBin data={data} openFile={showFile} />
           ) : (
             <>
-              {archive && <ArchiveLinks workspaces={workspaces} change={setReload} />}
+              {archive && (
+                <ArchiveLinks workspaces={workspaces} readOnly={readOnly} change={setReload} />
+              )}
               <div className={s.layout}>
                 <aside>
                   <h2>
@@ -374,7 +370,7 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                   <section className={s.blank}>
                     <FolderOpen size={30} />
                     <h2>{archive ? '暂无归档项目' : '还没有进行中的项目'}</h2>
-                    {!archive && <p>从「新建计划」开始，可同时创建同名项目。</p>}
+                    {!archive && <p>新建项目后，即可在对话中选择它。</p>}
                   </section>
                 ) : (
                   <article className={s.stack}>
@@ -387,7 +383,7 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                           )}
                           {!readOnly && !project.archived && (
                             <button onClick={() => open({ type: 'project', project })}>
-                              编辑目标
+                              编辑目标与指令
                             </button>
                           )}
                           {!readOnly && (
@@ -395,9 +391,22 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                               {project.archived ? '恢复项目' : '归档'}
                             </button>
                           )}
+                          {!readOnly && !!project.archived && (
+                            <button
+                              disabled={busy}
+                              className={s.danger}
+                              onClick={() => removeProject(project)}
+                            >
+                              <Trash2 size={14} />
+                              永久删除项目
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <p>{project.goal || '尚未填写长期目标。'}</p>
+                      <p>
+                        {project.goal ||
+                          '可在「编辑目标与指令」中保存项目目标和导师需要遵循的要求。'}
+                      </p>
                       {history[0] && history[0].status !== 'ok' && (
                         <div role="status" className={s.notice}>
                           <strong>
@@ -418,132 +427,101 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
                           最新成果 · {drafts[0].name} · v{drafts[0].version}
                         </button>
                       )}
-                      <p className={s.hint}>
-                        下次执行 · {stamp(plans.find(p => p.enabled)?.next ?? null)}
-                      </p>
                     </section>
-
-                    <section className={s.card}>
-                      <div className={s.row}>
-                        <h2>执行计划</h2>
-                        {!project.archived && !readOnly && (
-                          <div className={s.actions}>
-                            <button
-                              disabled={busy || running}
-                              onClick={() => open({ type: 'task', manual: true, pid })}
-                            >
-                              立即执行任务
-                            </button>
-                            <button onClick={() => open({ type: 'task', pid })}>
-                              <Plus size={14} />
-                              添加计划
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                      {!plans.length && (
-                        <p className={s.hint}>
-                          尚未安排计划。可先手动执行一次，也可直接设置每天或每周的固定时间。
-                        </p>
-                      )}
-                      {plans.map(plan => (
-                        <div className={s.entry} key={plan.id}>
-                          <strong>{plan.name}</strong>
-                          <p className={s.hint}>
-                            {plan.weekday == null ? '每天' : '每' + weekdays[plan.weekday]}{' '}
-                            {plan.clock} · {plan.timezone} ·{' '}
-                            {plan.enabled ? '下次 ' + stamp(plan.next) : '已暂停'}
-                          </p>
-                          <p>{plan.instruction}</p>
-                          {plan.source && plan.source !== project.source && (
-                            <Link href={sourceHref(plan.source)}>关联话题</Link>
-                          )}
-                          {plan.files.length > 0 && (
+                    {projectFiles(data, project)}
+                    {plans.length > 0 && (
+                      <section className={s.card}>
+                        <h2>旧版项目计划</h2>
+                        <p className={s.hint}>此处保留原有计划。请在目标对话中安排新的定时任务。</p>
+                        {plans.map(plan => (
+                          <div className={s.entry} key={plan.id}>
+                            <strong>{plan.name}</strong>
                             <p className={s.hint}>
-                              只读材料 ·{' '}
-                              {plan.files
-                                .map(id => files.find(f => f.id === id)?.name ?? '文件不可用')
-                                .join('、')}
+                              {plan.weekday == null ? '每天' : '每' + weekdays[plan.weekday]}{' '}
+                              {plan.clock} · {plan.timezone} ·{' '}
+                              {plan.enabled ? '下次 ' + stamp(plan.next) : '已暂停'}
                             </p>
-                          )}
-                          {plan.error && <p className={s.hint}>{plan.error}</p>}
-                          {!readOnly && !project.archived && (
-                            <div className={s.actions}>
-                              <button
-                                disabled={busy || running}
-                                onClick={() => planAction(plan, 'trial')}
-                              >
-                                试跑并保存
-                              </button>
-                              <button onClick={() => open({ type: 'task', plan })}>编辑</button>
-                              <button
-                                disabled={busy}
-                                onClick={() => planAction(plan, plan.enabled ? 'pause' : 'resume')}
-                              >
-                                {plan.enabled ? '暂停' : '启用'}
-                              </button>
-                              <button disabled={busy} onClick={() => planAction(plan, 'cancel')}>
-                                取消计划
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                      {plans.length > 0 && <Link href="/calendar">在日历中查看排期</Link>}
-                    </section>
-                    {fileBox(
-                      '项目文件',
-                      files.filter(f => f.project === pid && !f.archived),
-                      project.id,
-                      !project.archived
+                            <p>{plan.instruction}</p>
+                            {plan.source && plan.source !== project.source && (
+                              <Link href={sourceHref(plan.source)}>关联话题</Link>
+                            )}
+                            {plan.files.length > 0 && (
+                              <p className={s.hint}>
+                                只读材料 ·{' '}
+                                {plan.files
+                                  .map(id => files.find(f => f.id === id)?.name ?? '文件不可用')
+                                  .join('、')}
+                              </p>
+                            )}
+                            {plan.error && <p className={s.hint}>{plan.error}</p>}
+                            {!readOnly && !project.archived && (
+                              <div className={s.actions}>
+                                <button
+                                  disabled={busy || running}
+                                  onClick={() => planAction(plan, 'trial')}
+                                >
+                                  试跑并保存
+                                </button>
+                                <button onClick={() => open({ type: 'task', plan })}>编辑</button>
+                                <button
+                                  disabled={busy}
+                                  onClick={() =>
+                                    planAction(plan, plan.enabled ? 'pause' : 'resume')
+                                  }
+                                >
+                                  {plan.enabled ? '暂停' : '启用'}
+                                </button>
+                                <button disabled={busy} onClick={() => planAction(plan, 'cancel')}>
+                                  取消计划
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        <Link href="/calendar">在日历中查看排期</Link>
+                      </section>
                     )}
-                    <section className={s.card}>
-                      <h2>执行记录</h2>
-                      {!history.length && <p className={s.hint}>暂无执行记录。</p>}
-                      {history.map(run => (
-                        <RunEntry
-                          key={run.id}
-                          run={run}
-                          pid={project.id}
-                          files={files}
-                          showFile={showFile}
-                        />
-                      ))}
-                      {history.length > 0 && history.length % 30 === 0 && (
-                        <button
-                          onClick={() => {
-                            void api<Run[]>(
-                              '/items/' +
-                                pid +
-                                '/runs?before=' +
-                                history[history.length - 1].started
-                            )
-                              .then(rows => {
-                                if (!rows.length) setError('已到最早记录。')
-                                else
-                                  setRuns(prev =>
-                                    prev?.pid === project.id
-                                      ? { pid: project.id, list: [...prev.list, ...rows] }
-                                      : prev
-                                  )
-                              })
-                              .catch(err => setError(err.message))
-                          }}
-                        >
-                          更早的记录
-                        </button>
-                      )}
-                    </section>
+                    {history.length > 0 && (
+                      <section className={s.card}>
+                        <h2>执行记录</h2>
+                        {history.map(run => (
+                          <RunEntry
+                            key={run.id}
+                            run={run}
+                            pid={project.id}
+                            files={files}
+                            showFile={showFile}
+                          />
+                        ))}
+                        {history.length > 0 && history.length % 30 === 0 && (
+                          <button
+                            onClick={() => {
+                              void api<Run[]>(
+                                '/items/' +
+                                  pid +
+                                  '/runs?before=' +
+                                  history[history.length - 1].started
+                              )
+                                .then(rows => {
+                                  if (!rows.length) setError('已到最早记录。')
+                                  else
+                                    setRuns(prev =>
+                                      prev?.pid === project.id
+                                        ? { pid: project.id, list: [...prev.list, ...rows] }
+                                        : prev
+                                    )
+                                })
+                                .catch(err => setError(err.message))
+                            }}
+                          >
+                            更早的记录
+                          </button>
+                        )}
+                      </section>
+                    )}
                   </article>
                 )}
               </div>
-              {archive &&
-                fileBox(
-                  '归档文件',
-                  files.filter(f => !!f.archived),
-                  null,
-                  false
-                )}
             </>
           )}
         </>
@@ -590,8 +568,18 @@ function Workspace({ wid, query }: { wid: string; query: URLSearchParams }) {
               busy={busy}
             />
           )}
+          {visiblePanel.type === 'path' && (
+            <PathEditor
+              project={visiblePanel.project}
+              folder={visiblePanel.folder}
+              file={visiblePanel.file}
+              save={save}
+              busy={busy}
+            />
+          )}
           {visiblePanel.type === 'file' && (
             <FileEditor
+              folder={visiblePanel.folder}
               project={visiblePanel.pid}
               original={visiblePanel.file}
               initialVersion={visiblePanel.version}
@@ -692,9 +680,11 @@ function RunEntry({
 
 function ArchiveLinks({
   workspaces,
+  readOnly,
   change,
 }: {
   workspaces: ChatWorkspaceRegistration[]
+  readOnly: boolean
   change: React.Dispatch<React.SetStateAction<number>>
 }) {
   const [courses, setCourses] = useState<ReactNode[]>([])
@@ -735,10 +725,15 @@ function ArchiveLinks({
   return (
     <section className={s.card}>
       <div className={s.row}>
-        <h2>其他归档</h2>
-        <Link href="/lifelong?archive=1">查阅已结束话题 →</Link>
+        <h2>归档区</h2>
+        <div className={s.actions}>
+          <Link href="/settings/archive">管理全部归档对话</Link>
+          <Link href="/lifelong?archive=1">查阅已结束话题</Link>
+          <Link href="/settings/workspace">管理工作区</Link>
+        </div>
       </div>
       <div className={s.actions}>本区课程 {courses.length ? courses : <small>暂无归档</small>}</div>
+      <ArchivedSessions readOnly={readOnly} />
       {workspaces
         .filter(w => w.archived && w.follows_root)
         .map(w => (
@@ -758,7 +753,6 @@ function ArchiveLinks({
             </button>
           </div>
         ))}
-      <Link href="/settings/workspace">管理工作区</Link>
       {error && <p role="alert">{error}</p>}
     </section>
   )

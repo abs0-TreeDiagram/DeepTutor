@@ -960,6 +960,7 @@ class AgenticLoopPipeline:
                 else None
             ),
             exclusive_capability=self._exclusive_capability_active(context),
+            allow_cli_apps=not context.requires_isolated_execution,
         )
 
     async def _pageindex_sdk_tool_bundles(self, context: UnifiedContext):
@@ -1020,6 +1021,8 @@ class AgenticLoopPipeline:
 
                 return exec_override() is not False
             if level is IsolationLevel.APPLICATION:
+                if context.requires_isolated_execution:
+                    return False
                 if is_partner:
                     return True
                 try:
@@ -1170,6 +1173,16 @@ class AgenticLoopPipeline:
         lookup_get = getattr(self.tool_lookup, "get", None)
         if callable(lookup_get) and lookup_get("workspace_export") is not None:
             composed.append("workspace_export")
+        if (
+            context.runtime.project_grant
+            and callable(lookup_get)
+            and lookup_get("project_files") is not None
+        ):
+            composed.append("project_files")
+        if context.metadata.get("cron_job_id"):
+            composed = [
+                name for name in composed if name not in {"ask_user", "workspace_export", "cron"}
+            ]
         # Locally deferred tools arrive through the loader (``attach``), never
         # through the composed list — even when this turn would have mounted
         # them — so their position and bytes never depend on the message.

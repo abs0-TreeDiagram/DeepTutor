@@ -13,6 +13,7 @@ import { masterySessionRoute, watchingRoute } from "@/lib/learning-routes";
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
+import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
   type KeyboardEvent,
@@ -150,6 +151,7 @@ import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatal
 import { browserStorage } from "@/shared/storage";
 import { downloadChatMarkdown } from "@/lib/chat-export";
 import { LifelongFrame } from "./LifelongFrame";
+import { ConversationProject, useConversationProject } from "./ConversationProject";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
@@ -312,6 +314,8 @@ function capabilityRequiresConfig(value: string | null | undefined): boolean {
 export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
+  const planQuery = useSearchParams();
+  const scheduleRequest = planQuery.get("plan") === "1" ? planQuery.get("draft") || "" : undefined;
   const { t } = useTranslation();
   const storedResponseLanguage = useSyncExternalStore(
     subscribeResponseLanguage,
@@ -374,6 +378,13 @@ export default function ChatWorkspace() {
 
   const entrySessionId = useRef(state.sessionId);
   const [closedTopic, setClosedTopic] = useState("");
+  const projectEnabled = !state.workspaceMode && !(closedTopic && closedTopic === state.sessionId)
+    && (!sessionIdParam || sessionIdParam === state.sessionId);
+  const projectSelection = useConversationProject({
+    sid: state.sessionId, workspace: state.workspaceId || "", sessionKey: state.sessionKey,
+    enabled: projectEnabled,
+  });
+  const selectedProject = projectSelection.current?.project;
   const [replyLanguageSavingKey, setReplyLanguageSavingKey] = useState<string | null>(null);
   const replyLanguageSaveRef = useRef<{ key: string; pending: Promise<void> } | null>(null);
   const handleReplyLanguageChange = useCallback((value: string) => {
@@ -830,6 +841,15 @@ export default function ChatWorkspace() {
   // only ever runs once there is something to continue. Cleared on session
   // switch so a prior chat's guess never lingers as this one's placeholder.
   const [askHint, setAskHint] = useState("");
+  useEffect(() => {
+    function refreshPlan(event: Event) {
+      if (event instanceof CustomEvent && state.sessionId && event.detail?.sessionId === state.sessionId && !state.isStreaming) {
+        void loadSession(state.sessionId, { revalidate: true });
+      }
+    }
+    window.addEventListener("dt:session-plan-complete", refreshPlan);
+    return () => window.removeEventListener("dt:session-plan-complete", refreshPlan);
+  }, [state.sessionId, state.isStreaming, loadSession]);
   useEffect(() => {
     setAskHint("");
   }, [state.sessionId]);
@@ -2138,6 +2158,7 @@ export default function ChatWorkspace() {
 
   const prepareSend = useCallback(
     async (content: string) => {
+      if (projectSelection.saving) return false;
       const targetKey = state.sessionKey;
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
@@ -2248,6 +2269,7 @@ export default function ChatWorkspace() {
       if (!state.sessionId && draftTaskIds.length) {
         config = { ...(config ?? {}), linked_task_ids: draftTaskIds };
       }
+      if (selectedProject !== undefined) config._selected_project = selectedProject;
       const memoryPayload = [...memoryReferencesPayload];
       const messageContent =
         content ||
@@ -2331,6 +2353,7 @@ export default function ChatWorkspace() {
     },
     [
       awaitingUserReply,
+      selectedProject, projectSelection.saving,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2858,6 +2881,8 @@ export default function ChatWorkspace() {
             <div className="flex w-full flex-1 min-h-0 flex-col">
               <LifelongFrame
                 sid={state.sessionId}
+                projectId={selectedProject}
+                scheduleRequest={scheduleRequest}
                 selection={selectedPassage}
                 streaming={state.isStreaming}
                 count={state.messages.length}
@@ -3065,9 +3090,13 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : null}
+              {projectEnabled && !sessionLoading && !sessionLoadFailed && (
+                <ConversationProject key={projectSelection.key} selection={projectSelection} scheduleRequest={scheduleRequest}
+                  disabled={state.isStreaming || sendPreflight} />
+              )}
               <ChatComposer
                 customizable
-                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || Boolean(closedTopic && closedTopic === state.sessionId)}
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || projectSelection.saving || Boolean(closedTopic && closedTopic === state.sessionId)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}

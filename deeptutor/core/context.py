@@ -77,6 +77,8 @@ class TurnRuntimeContext:
     answer_by: str | None = None
     min_loop_rounds: int = 0
     workspace: WorkspaceRuntimeContext | None = None
+    # Server-issued only, scoped to this turn. Never populated from model arguments.
+    project_grant: Any = field(default=None, repr=False)
     # None keeps normal attachment behavior. A course selection restricts
     # retrieval to UnifiedContext.knowledge_bases and, where listed here, to
     # exact paths relative to the corresponding KB's document root.
@@ -175,6 +177,14 @@ class UnifiedContext:
     metadata: dict[str, Any] = field(default_factory=dict)
     ui_language: str | None = None
     companion_context: str = ""
+
+    @property
+    def requires_isolated_execution(self) -> bool:
+        """Scoped projects and unattended jobs cannot use unconstrained host processes."""
+        return bool(
+            getattr(self.runtime.project_grant, "project", "")
+            or self.metadata.get("cron_job_id")
+        )
 
     @property
     def status_language(self) -> str:

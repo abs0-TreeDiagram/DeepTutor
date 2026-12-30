@@ -142,6 +142,7 @@
 .stack,
 .card,
 .entry,
+.schedule,
 .dialog form {
   display: flex;
   flex-direction: column;
@@ -163,6 +164,36 @@
 }
 .file small {
   margin-left: auto;
+}
+.fileRow,
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fileRow + .fileRow {
+  border-top: 1px solid var(--border);
+}
+.fileRow .file {
+  flex: 1;
+  min-width: 0;
+}
+.fileRow svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.breadcrumbs {
+  flex-wrap: wrap;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--project-soft);
+}
+.breadcrumbs button {
+  padding: 4px 7px;
+}
+.breadcrumbs button[aria-current='page'] {
+  font-weight: 600;
+  color: var(--project-accent);
 }
 .entry {
   border-top: 1px solid var(--border);
@@ -202,8 +233,10 @@
 .dialog h2 {
   font-size: 18px;
 }
-.dialog label:not(.upload, .check) {
+.dialog label:not(.upload, .check),
+.schedule label {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
   font-weight: 550;

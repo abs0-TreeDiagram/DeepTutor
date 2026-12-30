@@ -37,6 +37,7 @@ class ToolScope:
     #: An exclusive knowledge capability owns the turn and replaces the tool
     #: surface, so provider tools must not be advertised (see ``authorize``).
     exclusive_capability: bool = False
+    allow_cli_apps: bool = True
 
 
 __all__ = ["ToolScope"]

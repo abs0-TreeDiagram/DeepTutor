@@ -100,6 +100,9 @@ class CronJob:
     delete_after_run: bool = False
     created_at_ms: int = 0
     state: CronJobState = field(default_factory=CronJobState)
+    # Changing or pausing a plan revokes a running grant even if the user
+    # immediately restores exactly the previous schedule.
+    revision: int = 0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CronJob":
@@ -115,6 +118,7 @@ class CronJob:
             delete_after_run=bool(data.get("delete_after_run", False)),
             created_at_ms=int(data.get("created_at_ms", 0)),
             state=CronJobState(**state),
+            revision=int(data.get("revision", 0)),
         )
 
 
@@ -206,6 +210,7 @@ class CronService:
         self._loaded_revision = -1
         self._timer_task: asyncio.Task | None = None
         self._project_tasks: dict[tuple[str, str, str], asyncio.Task] = {}
+        self._busy_sessions: set[tuple[str, str, str]] = set()
         self._wake = asyncio.Event()
         self._running = False
 
@@ -344,7 +349,11 @@ class CronService:
                 job.owner.kind != "project"
                 or job.owner.key != owner.key
                 or job.owner.workspace_id != owner.workspace_id
-                or job.owner.project_id != owner.project_id
+                or job.owner.session_id != owner.session_id
+                or (
+                    job.owner.project_id != owner.project_id
+                    and not (owner.session_id and schedule is not None)
+                )
             ):
                 raise KeyError(job_id)
             if schedule is not None:
@@ -352,6 +361,7 @@ class CronService:
                 job.name, job.message = name, message
             if enabled is not None:
                 job.enabled = enabled
+            job.revision += 1
             job.state.next_run_at_ms = (
                 compute_next_run(job.schedule, _now_ms()) if job.enabled else None
             )
@@ -409,6 +419,7 @@ class CronService:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._project_tasks.clear()
+        self._busy_sessions.clear()
 
     async def _loop(self) -> None:
         while self._running:
@@ -438,12 +449,18 @@ class CronService:
 
     @staticmethod
     def _project_key(job: CronJob) -> tuple[str, str, str]:
-        return job.owner.key, job.owner.workspace_id, job.owner.project_id
+        folder = job.owner.project_id or f"chat:{job.owner.session_id}"
+        return job.owner.key, job.owner.workspace_id, folder
+
+    @staticmethod
+    def _session_key(job: CronJob) -> tuple[str, str, str]:
+        return job.owner.key, job.owner.workspace_id, job.owner.session_id
 
     def _project_busy(self, job: CronJob) -> bool:
         return job.owner.kind == "project" and (
             len(self._project_tasks) >= _MAX_PROJECTS_IN_FLIGHT
             or self._project_key(job) in self._project_tasks
+            or self._session_key(job) in self._busy_sessions
         )
 
     async def _run_project(self, job: CronJob) -> None:
@@ -453,6 +470,7 @@ class CronService:
             logger.exception("Project scheduler failed for %s", job.id)
         finally:
             self._project_tasks.pop(self._project_key(job), None)
+            self._busy_sessions.discard(self._session_key(job))
             self._wake.set()
 
     async def _tick(self) -> None:
@@ -478,6 +496,8 @@ class CronService:
             # queued plans on the next tick, including any changes during the wait.
             if self._running and job.owner.kind == "project":
                 if not self._project_busy(job):
+                    if job.owner.session_id:
+                        self._busy_sessions.add(self._session_key(job))
                     self._project_tasks[self._project_key(job)] = asyncio.create_task(
                         self._run_project(job), name=f"cron:project:{job.id}"
                     )
@@ -496,6 +516,8 @@ class CronService:
 
         def finish(raw):
             latest = CronJob.from_dict(raw)
+            if latest.revision != job.revision and job.owner.session_id:
+                return raw
             latest.state.last_run_at_ms = started
             latest.state.last_status = status
             latest.state.last_error = error

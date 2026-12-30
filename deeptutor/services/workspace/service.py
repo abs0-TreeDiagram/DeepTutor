@@ -363,9 +363,11 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
             raise WorkspaceError("Writes outside outputs require an explicit user grant.")
         candidate = (binding.root / Path(*PurePosixPath(relative).parts)).resolve()
         try:
-            candidate.relative_to(binding.root)
+            resolved = candidate.relative_to(binding.root)
         except ValueError as exc:
             raise WorkspaceError("The path leaves the selected workspace.") from exc
+        if any(part.rstrip(" .").casefold() == _INTERNAL_DIR for part in resolved.parts):
+            raise WorkspaceError("DeepTutor's internal workspace files are private.")
         return candidate
 
     def relative_path(self, binding: WorkspaceBinding, path: str | Path) -> str:
@@ -437,7 +439,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                 continue
             with entries:
                 for entry in entries:
-                    if entry.name == _INTERNAL_DIR or entry.is_symlink():
+                    if entry.name.casefold() == _INTERNAL_DIR or entry.is_symlink():
                         continue
                     candidate = Path(entry.path)
                     try:

@@ -88,13 +88,13 @@ export function ProjectEditor({ project, save, busy }: Editor & { project?: Proj
         <input name="name" defaultValue={project?.name} required maxLength={100} />
       </label>
       <label>
-        长期目标
+        项目目标与指令
         <textarea
           name="goal"
           defaultValue={project?.goal}
           rows={5}
           maxLength={6000}
-          placeholder="希望推进什么工作？"
+          placeholder="例如，每周整理一次错题。更新前先读追踪文档，按章节保存笔记。"
         />
       </label>
       <button className={s.primary} disabled={busy}>
@@ -287,6 +287,7 @@ export function TaskEditor({
 
 export function FileEditor({
   project,
+  folder,
   original,
   initialVersion,
   readOnly,
@@ -294,6 +295,7 @@ export function FileEditor({
   busy,
 }: Editor & {
   project: string | null
+  folder?: string
   original?: ProjectFile
   initialVersion?: number
   readOnly: boolean
@@ -301,13 +303,13 @@ export function FileEditor({
   const [copy, setCopy] = useState<Copy | null>(null)
   const [selected, setSelected] = useState(initialVersion ?? original?.version)
   const [body, setBody] = useState('')
-  const [name, setName] = useState(original?.name ?? '')
+  const [name, setName] = useState(original?.name ?? (folder ? folder + '/' : ''))
   const [notice, setNotice] = useState('')
   const [other, setOther] = useState(false)
   const [confirm, setConfirm] = useState<'delete' | 'archive' | null>(null)
   const [loading, setLoading] = useState(!!original)
   const dirty = body !== (copy?.body ?? '')
-  const archived = !!original?.archived
+  const archived = !!(copy ?? original)?.archived
   const latest = !original || copy?.selected === copy?.version
   const editable = !readOnly && !archived && latest && (!original || !!copy?.editable)
   useEffect(() => {
@@ -344,6 +346,7 @@ export function FileEditor({
     <form
       onSubmit={e => {
         e.preventDefault()
+        if (!editable || busy) return
         void save(async () => {
           await api('/files', 'PUT', {
             name,
@@ -400,15 +403,18 @@ export function FileEditor({
       )}
       {(!original || other) && (
         <label>
-          文件名
+          {project ? '文件路径' : '文件名'}
           <input
             required
             placeholder="例如，整理笔记.md"
             value={name}
-            maxLength={150}
+            maxLength={project ? 500 : 150}
             onChange={e => setName(e.target.value)}
           />
         </label>
+      )}
+      {(!original || other) && project && (
+        <p className={s.hint}>用 / 分隔各层文件夹，例如「笔记/第一章.md」。</p>
       )}
       {copy && !copy.editable && (
         <p className={s.hint}>
@@ -439,22 +445,23 @@ export function FileEditor({
             type="button"
             onClick={() => {
               setOther(true)
-              setName('副本-' + copy.name)
+              const start = copy.name.lastIndexOf('/') + 1
+              setName(copy.name.slice(0, start) + '副本-' + copy.name.slice(start))
             }}
           >
             另存为
           </button>
         )}
-        {copy && latest && !readOnly && !dirty && copy.kind !== 'tracking' && !confirm && (
+        {copy && latest && !readOnly && !dirty && !confirm && (
           <button
             type="button"
             disabled={busy}
             onClick={() => (archived ? archive() : setConfirm('archive'))}
           >
-            {archived ? '恢复文件' : '归档文件'}
+            {archived ? '恢复文件' : '移入回收站'}
           </button>
         )}
-        {copy && latest && !readOnly && archived && copy.kind === 'file' && !confirm && (
+        {copy && latest && !readOnly && archived && !confirm && (
           <button type="button" disabled={busy} onClick={() => setConfirm('delete')}>
             永久删除
           </button>
@@ -463,7 +470,7 @@ export function FileEditor({
           <>
             <p>
               {confirm === 'archive'
-                ? '归档会暂停引用该文件的计划，恢复后需手动启用。'
+                ? '文件可从回收站恢复。直接引用该文件的旧计划会暂停，恢复后需手动启用。'
                 : '将永久删除该文件的全部内部版本。'}
             </p>
             <button
@@ -478,7 +485,7 @@ export function FileEditor({
                     })
               }
             >
-              {confirm === 'archive' ? '确认归档' : '确认删除'}
+              {confirm === 'archive' ? '确认移入回收站' : '确认删除'}
             </button>
             <button type="button" onClick={() => setConfirm(null)}>
               返回

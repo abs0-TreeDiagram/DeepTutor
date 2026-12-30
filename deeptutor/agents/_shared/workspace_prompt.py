@@ -59,7 +59,7 @@ def workspace_system_note(
             "你可以用 workspace_list、workspace_search 和 workspace_read 查看用户允许读取的文件。"
             "在声称本地文件不可用前，必须先使用这些工具确认。\n"
             f"{writable}所有新建、下载、解压、代码和生成素材都必须"
-            "保存在其中。不要暴露或猜测宿主机绝对路径。\n"
+            "保存在其中。若本轮另有项目授权，项目文件须通过 project_files 维护。不要暴露或猜测宿主机绝对路径。\n"
             "exec 代码需读取 workspace 中已有的二进制文件时，用环境变量 "
             "DEEPTUTOR_WORKSPACE_ROOT 与 workspace 工具返回的精确相对路径拼接；"
             "不要输出该环境变量的值。\n"
@@ -86,13 +86,43 @@ def workspace_system_note(
         "Use workspace_list, workspace_search, and workspace_read to inspect files the user "
         "made available. Before saying a local file is unavailable, check with these tools.\n"
         f"{writable}Save every new, "
-        "downloaded, extracted, coded, or generated file there. Never expose or guess host "
+        "downloaded, extracted, coded, or generated file there. For separately authorized "
+        "project files use project_files. Never expose or guess host "
         "absolute paths.\n"
         "When exec code must open an existing binary workspace file, join the "
         "DEEPTUTOR_WORKSPACE_ROOT environment variable with the exact relative path returned "
         "by a workspace tool; never print the variable's value.\n"
         "To let the user open a file, call workspace_present first, then use the exact relative "
         f"path it returns in Markdown. Never paste an internal download URL. {export}"
+    )
+
+
+def _project_note(context: UnifiedContext, language: str) -> str:
+    grant = context.runtime.project_grant
+    if not grant:
+        return ""
+    if not grant.project:
+        return (
+            "\n[未选择项目。可用 project_files 只读查阅工作区共享资料。]"
+            if language.lower().startswith("zh")
+            else "\n[No project selected. Use project_files for read-only shared materials.]"
+        )
+    if language.lower().startswith("zh"):
+        return (
+            f"\n[本轮授权项目「{grant.name}」。以前轮次的项目选择不适用于本轮。"
+            "除临时输出外，可用 project_files 在该项目内持续整理和维护文件，无需逐次申请导出。"
+            "涉及项目工作时先列目录，按需阅读追踪文档。修改前读取最新版本，若有冲突先合并。"
+            "公共资料用 shared=true 读取。仅当本轮提供 exec 时，用 Python 处理 stage 取出的副本，成果用 save_output 存入项目。"
+            "只将与当前工作有关的资料和进展写入项目。]\n"
+            + (f"项目说明与指令：{grant.instructions}" if grant.instructions else "")
+        )
+    return (
+        f"\n[Active project for this turn: {grant.name}. Disregard prior project selections. "
+        "Use project_files for persistent work here without an export request. List first, "
+        "read relevant progress notes and merge conflicts against the latest version. "
+        "Shared materials are read-only (shared=true). Use stage for Python copies and "
+        "save_output to persist results. Keep unrelated content out of this project.]\n"
+        + (f"Project instructions: {grant.instructions}" if grant.instructions else "")
     )
 
 
@@ -114,12 +144,12 @@ def workspace_turn_note(context: UnifiedContext, *, language: str) -> str:
         return (
             "[本轮可写输出目录（workspace 相对路径）：`" + output + "/`。"
             "本轮新建、下载、解压、编写或生成的文件都保存在该目录下。]"
-        )
+        ) + _project_note(context, language)
     return (
         "[This turn's writable output folder (workspace-relative): `" + output + "/`. "
         "Save every new, downloaded, extracted, coded, or generated file of this turn "
         "under it.]"
-    )
+    ) + _project_note(context, language)
 
 
 __all__ = ["workspace_system_note", "workspace_turn_note"]

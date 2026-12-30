@@ -24,7 +24,9 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import HeaderActionButton from '@/features/chat/components/HeaderActionButton'
+import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
 import type { TaskCard } from '@/lib/task-board-api'
+import { scopedUrl } from '@/lib/workspace-scope'
 import { formatDate, formatTime, fromDateKey } from '../model/dates'
 import { describeEvery, describeReminder, describeWhen } from '../model/describe'
 import type { AutomationItem, CalendarItem, EventItem, ReviewItem, TaskItem } from '../model/items'
@@ -281,6 +283,7 @@ export function AutomationDetails({
   const { t, i18n } = useTranslation()
   const [confirming, setConfirming] = useState(false)
   const { run } = item
+  const workspaceId = useActiveWorkspaceId()
   const schedule =
     run.kind === 'at'
       ? t('Once')
@@ -302,12 +305,14 @@ export function AutomationDetails({
         </Row>
       )}
       <p className="dt-cal-detail-hint">
-        {run.project_id
-          ? '这项计划将在所属项目中运行。'
-          : t('Dito set this up in a conversation and runs it at that time.')}
+        {run.session_plan
+          ? '任务结果将写回安排任务的对话。'
+          : run.project_id
+            ? '这项计划将在所属项目中运行。'
+            : t('Dito set this up in a conversation and runs it at that time.')}
       </p>
       <div className="dt-cal-detail-buttons">
-        {run.session_id && (
+        {run.session_id && !run.session_plan && (
           <Link
             href={`/chat/${encodeURIComponent(run.session_id)}`}
             prefetch={false}
@@ -317,7 +322,16 @@ export function AutomationDetails({
             {t('Open conversation')}
           </Link>
         )}
-        {run.project_id ? (
+        {run.session_plan && run.session_id ? (
+          <Link
+            href={scopedUrl(`/chat/${encodeURIComponent(run.session_id)}?plan=1`, workspaceId)}
+            prefetch={false}
+            className="dt-cal-text-button"
+          >
+            <MessageSquare aria-hidden size={13} />
+            在对话中管理任务
+          </Link>
+        ) : run.project_id ? (
           <Link
             href={'/projects?project=' + encodeURIComponent(run.project_id)}
             className="dt-cal-text-button"

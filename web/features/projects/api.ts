@@ -30,6 +30,8 @@ export type Copy = ProjectFile & {
 }
 
 export type Plan = {
+  session_id?: string
+  last?: number | null
   source?: string
   id: string
   project: string
@@ -70,6 +72,7 @@ export type Overview = {
     | null
   projects: Project[]
   files: ProjectFile[]
+  folders?: { project: string; name: string }[]
   plans: Plan[]
   archived: boolean
 }
@@ -108,9 +111,10 @@ export async function api<T = { id: string }>(
   return (await request(path, method, body)).json()
 }
 
-export function upload(file: File, project: string | null, original?: ProjectFile) {
+export function upload(file: File, project: string | null, original?: ProjectFile, folder = '') {
   const params = new URLSearchParams()
   if (project) params.set('project', project)
+  if (folder) params.set('folder', folder)
   if (original) {
     params.set('file_id', original.id)
     params.set('version', String(original.version))
@@ -125,7 +129,7 @@ export async function download(file: Copy) {
   const url = URL.createObjectURL(await response.blob())
   const a = document.createElement('a')
   a.href = url
-  a.download = file.name
+  a.download = file.name.split('/').pop() || file.name
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }

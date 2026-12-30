@@ -55,6 +55,10 @@ def bind_workspace_tool_runtime(
     workspace = context.runtime.workspace
     task_dir = Path(workspace.output_dir) if workspace is not None else fallback_task_dir
 
+    if tool_name == "project_files":
+        kwargs["_project_grant"] = context.runtime.project_grant
+        kwargs["_workspace_dir"] = str(task_dir) if task_dir is not None else ""
+
     if tool_name.startswith("workspace_") and workspace is not None:
         kwargs["_workspace_id"] = workspace.workspace_id
         kwargs["_language"] = context.language or "en"
@@ -65,6 +69,8 @@ def bind_workspace_tool_runtime(
 
         if sandbox_user_id:
             kwargs["_sandbox_user_id"] = sandbox_user_id
+        if context.requires_isolated_execution:
+            kwargs["_require_isolation"] = True
         if task_dir is None:
             return kwargs
 
@@ -79,13 +85,15 @@ def bind_workspace_tool_runtime(
             kwargs["_sandbox_source_dir"] = str(state_dir / "exec_calls")
         kwargs["_sandbox_env"] = prepare_workspace_execution_env(
             task_dir,
-            workspace_root=workspace.root if workspace is not None else None,
+            workspace_root=workspace.root
+            if workspace is not None and not context.requires_isolated_execution
+            else None,
         )
         mounts = [
             Mount(host_path=str(workdir), sandbox_path=str(workdir), read_only=False),
             Mount(host_path=str(state_dir), sandbox_path=str(state_dir), read_only=False),
         ]
-        if workspace is not None:
+        if workspace is not None and not context.requires_isolated_execution:
             mounts.insert(
                 0,
                 Mount(

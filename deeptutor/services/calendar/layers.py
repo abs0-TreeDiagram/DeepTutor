@@ -138,6 +138,7 @@ def read_layers(workspace_id, start, end, tzid):
                     every_seconds=job.schedule.every_seconds,
                     session_id=job.owner.session_id or None,
                     project_id=job.owner.project_id or None,
+                    session_plan=job.owner.kind == "project" and bool(job.owner.session_id),
                 )
             )
             at = compute_next_run(job.schedule, at)

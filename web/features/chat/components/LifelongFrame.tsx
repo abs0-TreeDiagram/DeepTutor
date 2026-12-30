@@ -28,9 +28,12 @@ import MarkdownRenderer from '@/components/common/MarkdownRenderer'
 import { timeline, type Topics, type Slice, type SliceItem } from '@/lib/lifelong'
 import { listSessionThreads, type SessionSummary } from '@/lib/session-api'
 import { TopicContext, MergeRecord, TopicMarker } from './TopicMarker'
+import { ConversationSchedules } from '@/features/projects/ConversationSchedules'
 
 type Props = {
   sid?: string | null
+  projectId?: string
+  scheduleRequest?: string
   selection: { messageId: string | number | null; text: string } | null
   children: ReactNode
   count: number
@@ -44,7 +47,7 @@ const labels = {
   fork: '新建话题分支',
   merge: '结束并合并',
   abandon: '放弃分支',
-  plan: '安排项目任务',
+  plan: '定时任务',
   graph: '话题关系',
   archive: '已结束的话题',
   history: '回看历史',
@@ -72,6 +75,8 @@ export function LifelongFrame(props: Props) {
 
 function Frame({
   sid,
+  projectId,
+  scheduleRequest,
   selection,
   count,
   streaming,
@@ -86,7 +91,8 @@ function Frame({
   const [anchor, setAnchor] = useState<number>()
   const [quote, setQuote] = useState('')
   const [title, setTitle] = useState('')
-  const [task, setTask] = useState('')
+  const [planDraft, setPlanDraft] = useState('')
+  const [planVisited, setPlanVisited] = useState(false)
   const [thread, setThread] = useState<string>()
   const [summary, setSummary] = useState('')
   const [questions, setQuestions] = useState('')
@@ -176,6 +182,12 @@ function Frame({
     return () => window.removeEventListener('focus', update)
   }, [])
   useEffect(() => {
+    if (scheduleRequest === undefined) return
+    setPlanDraft(scheduleRequest)
+    setPlanVisited(true)
+    show('plan')
+  }, [scheduleRequest])
+  useEffect(() => {
     let live = true
     if (streaming) return
     void timeline<Topics>('?active=' + encodeURIComponent(sid))
@@ -253,6 +265,8 @@ function Frame({
   )
   function collapse() {
     if (busy) return
+    setPlanDraft('')
+    setPlanVisited(false)
     toolbar.current
       ?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')
       ?.focus({ preventScroll: true })
@@ -278,6 +292,7 @@ function Frame({
       'aria-controls': expanded ? panelId : undefined,
       disabled: busy || (streaming && (key === 'merge' || key === 'abandon')),
       onClick() {
+        if (key === 'plan') setPlanVisited(true)
         if (expanded) collapse()
         else if (key === 'history') inspect()
         else if (key === 'fork') fork(Number(selection?.messageId) || undefined, selection?.text)
@@ -297,10 +312,6 @@ function Frame({
     }
   }
   async function commit() {
-    if (panel === 'plan') {
-      router.push('/projects?' + new URLSearchParams({ plan: '1', task, source: sid }))
-      return
-    }
     const result = await timeline<{ session_id: string }>(
       '/' + sid + (panel === 'fork' ? '/fork' : '/close'),
       panel === 'fork'
@@ -310,7 +321,7 @@ function Frame({
     router.push('/chat/' + result.session_id)
   }
   const graph = panel === 'graph' || panel === 'archive'
-  const form = panel === 'fork' || panel === 'plan' || panel === 'merge' || panel === 'abandon'
+  const form = panel === 'fork' || panel === 'merge' || panel === 'abandon'
   return (
     <TopicContext.Provider value={topicActions}>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" ref={reader}>
@@ -336,10 +347,12 @@ function Frame({
             <GitBranch size={14} />
             {selection ? '从选文分出' : closed ? '从此继续' : '新分支'}
           </button>
-          <button className={button} {...control('plan')}>
-            <CalendarPlus size={14} />
-            安排任务
-          </button>
+          {!closed && (
+            <button className={button} {...control('plan')}>
+              <CalendarPlus size={14} />
+              安排任务
+            </button>
+          )}
           {current && !main && !closed && (
             <>
               <button className={button + ' ml-auto'} {...control('merge')}>
@@ -439,6 +452,17 @@ function Frame({
                   }
                 />
               )}
+              {planVisited && !closed && (
+                <div className="px-4 pb-4" hidden={panel !== 'plan'}>
+                  <ConversationSchedules
+                    embedded
+                    sessionId={sid}
+                    projectId={projectId}
+                    draft={planDraft}
+                    onClose={collapse}
+                  />
+                </div>
+              )}
               {form && (
                 <form
                   key={panel}
@@ -471,26 +495,6 @@ function Frame({
                         {thread
                           ? '分支会沿用这次侧聊的上下文。侧聊原文保留。'
                           : '分支会带入截至分出位置的近期对话。'}
-                      </p>
-                    </>
-                  )}
-                  {panel === 'plan' && (
-                    <>
-                      <label className="flex flex-col gap-1.5">
-                        任务内容
-                        <textarea
-                          autoFocus
-                          required
-                          className={field + ' resize-y'}
-                          rows={4}
-                          maxLength={500}
-                          placeholder="希望定期完成什么任务？"
-                          value={task}
-                          onChange={e => setTask(e.target.value)}
-                        />
-                      </label>
-                      <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                        在项目页确认资料、排期和写入范围。
                       </p>
                     </>
                   )}
@@ -543,7 +547,7 @@ function Frame({
                       busy || (panel === 'merge' && streaming) || (panel === 'abandon' && streaming)
                     }
                   >
-                    {panel === 'plan' ? '前往项目确认' : labels[panel]}
+                    {labels[panel]}
                   </button>
                 </form>
               )}

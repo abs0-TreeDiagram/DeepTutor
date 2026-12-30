@@ -216,6 +216,7 @@ class TurnRequestPreparer:
         if expected_head is not None:
             payload["_lifelong_head"] = expected_head
         linked_task_ids = raw_config.pop("linked_task_ids", None)
+        expected_project = raw_config.pop("_selected_project", None)
         resource_reuse = raw_config.pop("_resource_reuse", None)
         persistent_kbs = raw_config.pop("_persistent_knowledge_bases", None)
         per_turn_auto_route = payload.get("auto_route")
@@ -826,6 +827,25 @@ class TurnRequestPreparer:
                 raise ActiveTurnConflict("Session already has an active or recovering turn")
         row_write: asyncio.Task[dict[str, Any]] | None = None
         try:
+            from deeptutor.modules.catalog import module_enabled
+
+            if (
+                not workspace_mode
+                and not payload.get("selection_tutor_context")
+                and preferences.get("session_kind") != "selection_tutor"
+                and module_enabled("calendar")
+            ):
+                from deeptutor.services.projects import access
+
+                if expected_project is not None and not isinstance(expected_project, str):
+                    raise ValueError("项目编号无效。")
+                token = await asyncio.to_thread(
+                    access.admit, session["id"], expected_project, new=not payload.get("session_id")
+                )
+                if token:
+                    payload["_session_project_token"] = token
+            elif expected_project:
+                raise ValueError("当前模式无法使用学习项目。")
             if not payload.get("preserve_session_preferences"):
                 await self.store.update_session_preferences(session["id"], preference_update)
             elif persist_llm_selection_only and preference_update.get("llm_selection"):

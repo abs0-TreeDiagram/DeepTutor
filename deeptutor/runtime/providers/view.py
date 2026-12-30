@@ -244,7 +244,7 @@ def _cli_app_tools(scope: ToolScope) -> list[BaseTool]:
     An exclusive knowledge capability replaces the tool surface entirely, so it
     gets none of these (the same rule ``authorize_mcp_tools`` applies to MCP).
     """
-    if scope.exclusive_capability:
+    if scope.exclusive_capability or not scope.allow_cli_apps:
         return []
     try:
         from deeptutor.multi_user.tool_access import allowed_cli_apps, exec_override

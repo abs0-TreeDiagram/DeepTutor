@@ -1,9 +1,9 @@
-"""Versioned internal copies. Display names are never used as host paths."""
+"""Portable workspace names and previews of versioned internal documents."""
 
 from __future__ import annotations
 
 from io import BytesIO
-from pathlib import PurePath
+from pathlib import PurePath, PureWindowsPath
 import re
 from zipfile import ZipFile
 
@@ -41,6 +41,21 @@ def display_name(value: str) -> str:
         or value in {".", ".."}
     ):
         raise ValueError("请使用不含路径的文件名，长度不超过 150 字。")
+    return value
+
+
+def relative_name(value: str) -> str:
+    """Only accept canonical slash-separated paths on every host."""
+    if not value or len(value) > 500:
+        raise ValueError("项目内的相对路径长度须为 1 到 500 字。")
+    for part in value.split("/"):
+        if (
+            display_name(part) != part
+            or part.endswith(".")
+            or part.casefold() == ".deeptutor"
+            or PureWindowsPath(part).is_reserved()
+        ):
+            raise ValueError("请使用有效的文件名，并用 / 分隔各层目录。")
     return value
 
 

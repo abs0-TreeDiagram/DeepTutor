@@ -2489,10 +2489,10 @@ class CronTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="cron",
             description=(
-                "Schedule reminders or propose recurring project work. For daily/weekly "
+                "Schedule reminders or propose recurring work in this conversation. For daily/weekly "
                 "work in web chat use delivery='project' and a fixed cron_expr. Return the "
-                "tool's Markdown link verbatim so the learner can authorize files, choose a "
-                "project and enable the plan. A proposal alone schedules nothing. For simple "
+                "tool's Markdown link verbatim so the learner can optionally authorize a "
+                "project folder and enable the plan. A proposal alone schedules nothing. For simple "
                 "reminders use delivery='reminder' to notify here. action='schedule' needs "
                 "`message` plus EXACTLY ONE of `at`, `every_seconds` or "
                 "`cron_expr`; 'list' shows this conversation's tasks; "

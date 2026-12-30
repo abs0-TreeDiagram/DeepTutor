@@ -99,6 +99,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
       {filesOpen && (
         <WorkspaceFileManager
           workspaceId={row.workspace_id}
+          projectWorkspaceId={row.kind === 'general' ? '' : row.follows_root && row.kind === 'workspace' ? row.workspace_id : undefined}
           workspaceName={row.display_name}
           open={filesOpen}
           onClose={() => setFilesOpen(false)}

@@ -88,18 +88,31 @@ def run_cron_action(kwargs: dict[str, Any]) -> CronActionOutcome:
     elif action == "remove":
         action = "cancel"
 
-    if action == "list":
+    if action in {"list", "cancel"}:
         jobs = service.list_jobs(owner_key=owner.key)
+        if owner.kind == "chat":
+            if owner.session_id:
+                jobs.extend(service.list_jobs(owner_key=f"project:{owner.user_id or 'local-admin'}"))
+            jobs = [
+                job
+                for job in jobs
+                if job.owner.session_id == owner.session_id
+                and job.owner.workspace_id == owner.workspace_id
+            ]
+    if action == "list":
         if not jobs:
             return CronActionOutcome(ok=True, text="No scheduled tasks for this conversation.")
         lines = [f"{len(jobs)} scheduled task(s):"] + [_render_job(job) for job in jobs]
         return CronActionOutcome(ok=True, text="\n".join(lines), meta={"count": len(jobs)})
 
     if action == "cancel":
+        if kwargs.get("_cron_in_context"):
+            return CronActionOutcome(ok=False, text="A scheduled run cannot cancel other tasks.")
         job_id = str(kwargs.get("job_id") or "").strip()
         if not job_id:
             return CronActionOutcome(ok=False, text="cancel needs a job_id (see action='list').")
-        if service.cancel_job(job_id, owner_key=owner.key):
+        target = next((job for job in jobs if job.id == job_id), None)
+        if target and service.cancel_job(job_id, owner_key=target.owner.key):
             return CronActionOutcome(ok=True, text=f"Task `{job_id}` cancelled.")
         return CronActionOutcome(ok=False, text=f"No task `{job_id}` found for this conversation.")
 
@@ -130,9 +143,9 @@ def run_cron_action(kwargs: dict[str, Any]) -> CronActionOutcome:
                 return CronActionOutcome(
                     ok=True,
                     text=(
-                        f"[确认项目计划]({link})\n"
+                        f"[确认定时任务]({link})\n"
                         "请将上述链接原样提供给学习者。草案保留七天，"
-                        "须由学习者确认所属项目、资料与时间后才会启用。"
+                        "须由学习者在本对话确认后才会启用。学习者可按需选择工作项目。"
                     ),
                     meta={"project_draft": link},
                 )
