@@ -192,6 +192,7 @@ export function StudyMarkLayer({
   return (
     <>
       <SelectionSpeechToolbar
+        feedbackSessionId={session}
         rootRef={rootRef}
         markReply={busy ? undefined : mark}
         onAskDito={onAskDito && ((text, rawId) => {

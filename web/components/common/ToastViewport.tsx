@@ -22,6 +22,7 @@ export default function ToastViewport() {
   useEffect(() => {
     return subscribeNotifications((toast) => {
       setToasts((prev) => [...prev, toast]);
+      if (toast.actions && toast.durationMs === 0) return;
       const timer = window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
       }, toast.durationMs);
@@ -51,9 +52,10 @@ export default function ToastViewport() {
             toast.tone,
           )}`}
         >
-          <span className="flex-1 text-[13px] leading-relaxed">
+          <div className="min-w-0 flex-1 text-[13px] leading-relaxed">
             {toast.message}
-          </span>
+            {toast.actions?.(() => dismiss(toast.id))}
+          </div>
           <button
             type="button"
             onClick={() => dismiss(toast.id)}

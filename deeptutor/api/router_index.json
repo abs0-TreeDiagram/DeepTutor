@@ -1,5 +1,5 @@
 {
-  "fingerprint": "09cc3c09e40b5084712f3cb427b7ea0ca1982545d22df601b69327fcc45d8380",
+  "fingerprint": "90ffb0c40050124adcf613db65740d2b4cae50a1eb236dd5539aec8a089db4fc",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3764,6 +3764,22 @@
         ]
       },
       {
+        "path": "/{session_id}/reply-tree",
+        "name": "list_reply_tree",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/reply-tree/{node_id}",
+        "name": "delete_reply_subtree",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
         "path": "/{session_id}/read-ranges",
         "name": "session_read_ranges",
         "kind": "http",
@@ -3785,6 +3801,46 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/notation",
+        "name": "get_notation_setting",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/notation",
+        "name": "set_notation_setting",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/{session_id}/notation/status",
+        "name": "get_notation_status",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/messages/{message_id}/notation",
+        "name": "generate_notation",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/messages/{message_id}/notation",
+        "name": "correct_notation",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3984,6 +4040,64 @@
       {
         "path": "/categories/{category_id}",
         "name": "delete_category",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.teaching_feedback:router": [
+      {
+        "path": "",
+        "name": "list_feedback",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "",
+        "name": "mark_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/schedule",
+        "name": "schedule_feedback",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/review",
+        "name": "review_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{sample_id}",
+        "name": "feedback_detail",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{sample_id}",
+        "name": "change_feedback",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/{sample_id}",
+        "name": "withdraw_feedback",
         "kind": "http",
         "methods": [
           "DELETE"

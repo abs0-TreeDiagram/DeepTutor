@@ -12,6 +12,7 @@ import uuid
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.runtime.capability_routing import route_explicit_quiz_request
+from deeptutor.services.session import reply_tree
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
@@ -199,6 +200,11 @@ class TurnRequestPreparer:
         payload = TurnRequest.model_validate(
             {key: value for key, value in payload.items() if key != "type"}
         ).to_payload()
+        tree = None
+        if reply_tree.is_tree(payload.get("selection_tutor_context")):
+            if payload.get("session_id") and not payload.get("client_submission_id"):
+                raise RuntimeError("A follow-up needs a new conversation.")
+            tree = await reply_tree.prepare(self.store, payload)
         persona_explicit = "persona" in payload
         from deeptutor.services.settings.interface_settings import get_ui_language
 
@@ -216,6 +222,7 @@ class TurnRequestPreparer:
         if expected_head is not None:
             payload["_lifelong_head"] = expected_head
         linked_task_ids = raw_config.pop("linked_task_ids", None)
+        notation_draft = raw_config.pop("_notation_enabled", False) is True
         expected_project = raw_config.pop("_selected_project", None)
         resource_reuse = raw_config.pop("_resource_reuse", None)
         persistent_kbs = raw_config.pop("_persistent_knowledge_bases", None)
@@ -235,6 +242,17 @@ class TurnRequestPreparer:
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
         preferences = session.get("preferences") or {}
+        if preferences.get("session_kind") == reply_tree.KIND and not tree:
+            raise RuntimeError("Use the original reply to start another follow-up.")
+        # The application can reserve a session ID before the first message.
+        # A stale draft must never turn notation back on in an existing chat.
+        if notation_draft:
+            notation_draft = (
+                not tree
+                and "notation_enabled" not in preferences
+                and await self.store.get_last_message(session["id"]) is None
+            )
+        payload["_notation_enabled"] = notation_draft or preferences.get("notation_enabled") is True
         # A conversation-level choice wins over the account default that the
         # browser sends on every turn. Only the selector's explicit field may
         # change or clear this durable override (#1511).
@@ -662,6 +680,8 @@ class TurnRequestPreparer:
             # The client restates it every turn, so the last one is current.
             "answer_by": str(payload.get("answer_by") or ""),
         }
+        if notation_draft:
+            preference_update["notation_enabled"] = True
         if payload.get("capability_once"):
             # One turn in another mode; the conversation keeps its own.
             preference_update.pop("capability")
@@ -679,7 +699,9 @@ class TurnRequestPreparer:
             preference_update["note_document_id"] = payload["note_document_id"]
 
         raw_selection_context = payload.get("selection_tutor_context")
-        if isinstance(raw_selection_context, dict):
+        if tree:
+            preference_update["session_kind"] = reply_tree.KIND
+        elif isinstance(raw_selection_context, dict):
             selection_tutor_context = _extract_side_chat_context(
                 {"selection_tutor_context": dict(raw_selection_context)}
             )
@@ -846,7 +868,9 @@ class TurnRequestPreparer:
                     payload["_session_project_token"] = token
             elif expected_project:
                 raise ValueError("当前模式无法使用学习项目。")
-            if not payload.get("preserve_session_preferences"):
+            if tree:
+                await reply_tree.attach(self.store, session["id"], tree, payload, preference_update)
+            elif not payload.get("preserve_session_preferences"):
                 await self.store.update_session_preferences(session["id"], preference_update)
             elif persist_llm_selection_only and preference_update.get("llm_selection"):
                 # A recovered turn keeps the failed turn's context, but the model

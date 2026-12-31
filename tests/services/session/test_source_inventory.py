@@ -186,6 +186,40 @@ def test_render_manifest_does_not_advertise_answer_loop_source_tools() -> None:
 
 
 @pytest.mark.asyncio
+async def test_quotes_not_sources_even_on_reopen_or_with_identical_filename() -> None:
+    from deeptutor.services.session._turn_runtime_shared import _format_side_chat_context
+    from deeptutor.services.session.context_builder import expand_message_context
+
+    selection = {"id": "q", "type": "quote", "filename": "quote.md", "extracted_text": r"$\Omega$"}
+    file = {**selection, "id": "doc", "type": "file", "extracted_text": "Actual file"}
+    prior = {"role": "user", "content": "这是什么？", "attachments": [selection]}
+    for docs in ([], [file]):
+        inv = await build_inventory(
+            FakeStore(),
+            session_id="s1",
+            leaf_message_id=None,
+            current_turn_ordinal=2,
+            fresh_attachment_records=[{**selection, "id": "new"}, *docs],
+            fresh_notebook_records=[],
+            fresh_book_context_text="",
+            fresh_book_references=[],
+            fresh_history_session_ids=[],
+            fresh_question_entry_ids=[],
+            prior_user_messages=[prior],
+        )
+        manifest, index = render_manifest(inv)
+        assert index == ({"at-doc": "Actual file"} if docs else {})
+        assert manifest.count("quote.md") == len(docs)
+        assert "Omega" not in manifest
+    text = expand_message_context(prior)[0]["content"]
+    assert r"> $\Omega$" in text and text.endswith("这是什么？")
+    assert "extracted_chars" not in selection
+    zh = _format_side_chat_context({}, "zh")
+    assert "直接回答" in zh and "有明确出处时注明出处" in zh
+    assert "Skip routine disclaimers" in _format_side_chat_context({}, "en")
+
+
+@pytest.mark.asyncio
 async def test_build_inventory_fresh_attachments_only() -> None:
     store = FakeStore()
     inv = await build_inventory(

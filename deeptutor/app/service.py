@@ -135,6 +135,14 @@ class TurnApplicationService:
             and callable(submission_turn)
         ):
             submission_id = request.client_submission_id
+            if (request.selection_tutor_context or {}).get("scope") == "reply_tree":
+                from deeptutor.services.session import reply_tree
+
+                # A stale window must not leave an empty ordinary conversation
+                # behind. Recheck on admission and keep the wire digest intact.
+                if request.session_id and not await submission_turn(submission_id):
+                    raise RuntimeError("A follow-up needs a new conversation.")
+                await reply_tree.prepare(store, dict(payload))
             digest = self._submission_digest(payload)
             payload["session_id"] = await reserve(
                 request.client_submission_id, digest, request.session_id

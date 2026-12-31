@@ -16,7 +16,7 @@ from deeptutor.core.assessment import AssessmentResult
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
-from deeptutor.services.session import get_session_store, get_sqlite_session_store
+from deeptutor.services.session import get_session_store, get_sqlite_session_store, notation
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
@@ -557,6 +557,37 @@ async def list_session_threads(session_id: str):
     return {"threads": _with_source_workspace(threads)}
 
 
+@router.get("/{session_id}/reply-tree")
+async def list_reply_tree(session_id: str):
+    """Return only question rows. The compact viewer fetches one reply on demand."""
+    from deeptutor.services.session import reply_tree
+
+    try:
+        return {"nodes": await reply_tree.nodes(get_session_store(), session_id)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/{session_id}/reply-tree/{node_id}")
+async def delete_reply_subtree(session_id: str, node_id: str):
+    from deeptutor.services.session import reply_tree
+
+    try:
+        deleted = await reply_tree.delete(get_session_store(), session_id, node_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    for sid in deleted:
+        try:
+            await get_attachment_store().delete_session(sid)
+        except Exception:
+            logger.exception("Failed to remove follow-up attachments for %s", sid)
+    return {"deleted_ids": deleted}
+
+
 @router.get("/{session_id}/read-ranges", response_model=SessionReadRanges)
 async def session_read_ranges(session_id: str):
     store = get_session_store()
@@ -592,6 +623,84 @@ async def get_message_events(
     if trace is None:
         raise HTTPException(status_code=404, detail="Message not found")
     return trace
+
+
+class NotationSetting(BaseModel):
+    enabled: bool = Field(strict=True)
+
+
+class NotationLookup(BaseModel):
+    ids: list[int] = Field(max_length=100)
+
+
+class NotationEdit(BaseModel):
+    revision: str = Field(min_length=1, max_length=64)
+    rows: list[notation.Entry] = Field(min_length=1, max_length=48)
+
+
+async def _notation_session(session_id: str, *, editing: bool = False):
+    store = get_session_store()
+    if not getattr(store, "db_path", None):
+        raise HTTPException(status_code=501, detail="Notation requires local session storage")
+    session = await store.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    prefs = session.get("preferences") or {}
+    if editing and prefs.get("archived"):
+        raise HTTPException(status_code=409, detail="Restore the conversation before editing")
+    return store, prefs
+
+
+@router.get("/{session_id}/notation")
+async def get_notation_setting(session_id: str):
+    _, prefs = await _notation_session(session_id)
+    return {"enabled": prefs.get("notation_enabled") is True}
+
+
+@router.put("/{session_id}/notation")
+async def set_notation_setting(session_id: str, payload: NotationSetting):
+    store, _ = await _notation_session(session_id, editing=True)
+    ok = await store.update_session_preferences(
+        session_id, {"notation_enabled": payload.enabled}, touch=False
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"enabled": payload.enabled}
+
+
+@router.post("/{session_id}/notation/status")
+async def get_notation_status(session_id: str, payload: NotationLookup):
+    store, _ = await _notation_session(session_id)
+    return await asyncio.to_thread(notation.fetch, store, session_id, payload.ids)
+
+
+@router.post("/{session_id}/messages/{message_id}/notation")
+async def generate_notation(session_id: str, message_id: int):
+    store, prefs = await _notation_session(session_id, editing=True)
+    try:
+        item, start = await asyncio.to_thread(notation.claim, store, session_id, message_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Reply not found") from exc
+    if start:
+        notation.schedule(
+            store, session_id, message_id, item,
+            prefs.get("reply_language_override") or prefs.get("language") or "zh",
+            prefs.get("llm_selection"),
+        )
+    return item
+
+
+@router.put("/{session_id}/messages/{message_id}/notation")
+async def correct_notation(session_id: str, message_id: int, payload: NotationEdit):
+    store, _ = await _notation_session(session_id, editing=True)
+    try:
+        return await asyncio.to_thread(
+            notation.correct, store, session_id, message_id, payload.revision, payload.rows
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Reply not found") from exc
+    except notation.Conflict as exc:
+        raise HTTPException(status_code=409, detail="Notation has changed") from exc
 
 
 @router.get("/{session_id}/ask-hint")
@@ -646,6 +755,8 @@ async def update_session_organization(
     session = await store.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    if (session.get("preferences") or {}).get("session_kind") == "reply_tree":
+        raise HTTPException(status_code=409, detail="A follow-up stays with its source reply.")
 
     updates: dict[str, Any] = {}
     fields = payload.model_fields_set
@@ -773,8 +884,11 @@ async def update_session_organization(
 @router.delete("/{session_id}")
 async def delete_session(session_id: str):
     store = get_session_store()
-    if await store.get_session(session_id) is None:
+    session = await store.get_session(session_id)
+    if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    if (session.get("preferences") or {}).get("session_kind") == "reply_tree":
+        raise HTTPException(status_code=409, detail="Delete this follow-up from its original reply.")
 
     # Tutor threads belong to their parent conversation. Snapshot before any
     # deletion changes pagination, and walk descendants without revisiting cycles.

@@ -1842,6 +1842,8 @@ async def test_a_quote_is_read_back_in_front_of_the_question(monkeypatch, tmp_pa
     class FakeOrchestrator:
         async def handle(self, context):
             captured["message"] = context.user_message
+            captured["manifest"] = context.source_manifest
+            captured["sources"] = context.metadata.get("source_index")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1878,6 +1880,8 @@ async def test_a_quote_is_read_back_in_front_of_the_question(monkeypatch, tmp_pa
 
     message = str(captured["message"])
     assert "> fork() returns twice:\n> once in each process." in message
+    assert not captured["manifest"]
+    assert not captured["sources"]
     assert message.rstrip().endswith("Why twice?")
     assert "[Attached Documents]" not in message
     detail = await store.get_session_with_messages(session["id"])

@@ -19,6 +19,8 @@ import { useSideCompanion } from "@/hooks/useCompanion";
 import ResponderList from "@/components/chat/home/ResponderList";
 import { DITO, type SideChatResponder } from "@/lib/side-chat";
 import { PlayAudioButton } from "@/components/voice/SpeechButton";
+import { ReplySelection } from "../messages/ReplySelection";
+import { TeachingFeedback } from "../messages/TeachingFeedback";
 
 export interface SelectionAnchor {
   left: number;
@@ -27,7 +29,7 @@ export interface SelectionAnchor {
   bottom: number;
 }
 
-const BAR_WIDTH = 272;
+const BAR_WIDTH = 272 + 64 + 192;
 const BAR_HEIGHT = 36;
 const MENU_WIDTH = 248;
 const MENU_MAX_HEIGHT = 320;
@@ -36,9 +38,10 @@ const GAP = 8;
 
 /** Below the selection's last line, or above it when the bottom is near. */
 function place(anchor: SelectionAnchor) {
+  const width = Math.min(BAR_WIDTH, window.innerWidth - EDGE * 2);
   const left = Math.max(
     EDGE,
-    Math.min(anchor.right - BAR_WIDTH, window.innerWidth - BAR_WIDTH - EDGE),
+    Math.min(anchor.right - width, window.innerWidth - width - EDGE),
   );
   const below = anchor.bottom + GAP;
   const fitsBelow =
@@ -54,6 +57,7 @@ export default function SelectionActions({
   onAddToChat,
   onAsk,
   onDismiss,
+  feedbackSessionId,
 }: {
   anchor: SelectionAnchor;
   text: string;
@@ -62,6 +66,7 @@ export default function SelectionActions({
   onAddToChat: () => void;
   onAsk: (responder: SideChatResponder) => void;
   onDismiss: () => void;
+  feedbackSessionId?: string | null;
 }) {
   const { t } = useTranslation();
   const { ask } = useSideCompanion();
@@ -89,10 +94,10 @@ export default function SelectionActions({
       // Keep the selection: a press here must not collapse it before the click.
       onPointerDown={(event) => event.preventDefault()}
       className="fixed z-[45]"
-      style={{ left, top, width: BAR_WIDTH }}
+      style={{ left, top, width: "max-content", maxWidth: Math.min(BAR_WIDTH, window.innerWidth - EDGE * 2) }}
     >
       <div
-        className="flex items-stretch overflow-hidden rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
+        className="flex items-stretch overflow-x-auto whitespace-nowrap rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg [&>button]:shrink-0"
         style={{ height: BAR_HEIGHT }}
       >
         <PlayAudioButton
@@ -104,13 +109,16 @@ export default function SelectionActions({
           className={`${segment} w-10 justify-center`}
         />
         <span aria-hidden="true" className="my-2 w-px bg-[color-mix(in_srgb,var(--background)_22%,transparent)]" />
+        <ReplySelection text={text} dismiss={onDismiss}/>
+        <TeachingFeedback session={feedbackSessionId} text={text} dismiss={onDismiss}/>
         <button
           type="button"
           onClick={onAddToChat}
+          aria-label={t("Add to chat")}
           className={`${segment} flex-1 justify-center`}
         >
           <TextQuote size={14} strokeWidth={1.8} aria-hidden="true" />
-          {t("Add to chat")}
+          <span className="max-[410px]:hidden">{t("Add to chat")}</span>
         </button>
         <span
           aria-hidden="true"
@@ -119,10 +127,11 @@ export default function SelectionActions({
         <button
           type="button"
           onClick={() => onAsk(DITO)}
+          aria-label={ask}
           className={`${segment} pr-1.5`}
         >
           <MessagesSquare size={14} strokeWidth={1.8} aria-hidden="true" />
-          {ask}
+          <span className="max-[410px]:hidden">{ask}</span>
         </button>
         <button
           type="button"

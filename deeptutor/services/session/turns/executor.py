@@ -332,6 +332,7 @@ class TurnExecutor:
             raw_user_content = str(payload.get("content", "") or "")
             topic_background = ""
             private_memory = bool(side_chat_context)
+            tree_question = (side_chat_context or {}).get("scope") == "reply_tree"
             allowed_builtins = [] if side_chat_context else None
             if session_id.startswith("life_"):
                 from deeptutor.agents._shared.tool_composition import AUTO_MOUNTED_TOOLS
@@ -1032,7 +1033,7 @@ class TurnExecutor:
             ):
                 from deeptutor.modules.catalog import module_enabled
 
-                forest_enabled = module_enabled("memory")
+                forest_enabled = not tree_question and module_enabled("memory")
                 if forest_enabled:
                     from deeptutor.services.memory.forest import tutor_context
 
@@ -1405,6 +1406,23 @@ class TurnExecutor:
 
             replacement = execution.replace_assistant_message_id
             turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
+            notation_job = None
+            if (
+                payload.get("_notation_enabled")
+                and turn_status == "completed"
+                and not side_chat_context
+                and assistant_content
+                and getattr(self.store, "db_path", None)
+            ):
+                from deeptutor.services.session import notation
+
+                # Queue with the reply itself so the first client read after
+                # DONE cannot miss a job. Only visible text is ever analyzed.
+                if notation.has_symbols(assistant_content):
+                    notation_job = notation.pending()
+                    assistant_provider_metadata = {
+                        **(assistant_provider_metadata or {}), "notation": notation_job
+                    }
             if replacement is not None:
                 parent["replace_assistant_message_id"] = replacement
 
@@ -1513,8 +1531,13 @@ class TurnExecutor:
                 raise asyncio.CancelledError
             await self._publish_live_event(execution, pending_done_event)
             stream_done_sent = True
+            if notation_job and assistant_message_id:
+                notation.schedule(
+                    self.store, session_id, assistant_message_id, notation_job,
+                    str(payload.get("language") or "zh"),
+                )
             await self._flush_buffered_events(execution)
-            if not is_regenerate and turn_status == "completed":
+            if not is_regenerate and turn_status == "completed" and not tree_question:
                 if forest_enabled:
                     from deeptutor.services.memory.forest import schedule_maintenance
 

@@ -318,6 +318,25 @@ class SQLiteSessionStore:
 
                 CREATE INDEX IF NOT EXISTS idx_messages_session_created
                     ON messages(session_id, created_at, id);
+                -- A tree node owns one ordinary durable turn. Its logical parent
+                -- is independent of the version links between chat messages.
+                CREATE TABLE IF NOT EXISTS reply_tree_nodes (
+                    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                    root_id TEXT NOT NULL,
+                    message_id INTEGER NOT NULL,
+                    parent_id TEXT,
+                    question TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_reply_tree_root
+                    ON reply_tree_nodes(root_id, message_id);
+                CREATE TRIGGER IF NOT EXISTS delete_reply_tree_anchor
+                AFTER DELETE ON messages WHEN OLD.role='assistant'
+                BEGIN
+                    DELETE FROM sessions WHERE id IN (
+                        SELECT session_id FROM reply_tree_nodes
+                        WHERE root_id=OLD.session_id AND message_id=OLD.id
+                    );
+                END;
                 CREATE TABLE IF NOT EXISTS lifelong_lines (
                     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
                     kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
@@ -3336,6 +3355,7 @@ class SQLiteSessionStore:
     # so they belong in the list like everything else.
     _WHERE_NATIVE = r"""
         WHERE s.id NOT LIKE 'imported\_%' ESCAPE '\' AND s.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM reply_tree_nodes n WHERE n.session_id=s.id)
     """
     _WHERE_IMPORTED = r"WHERE s.id LIKE 'imported\_%' ESCAPE '\' AND s.deleted_at IS NULL"
 
@@ -3427,6 +3447,7 @@ class SQLiteSessionStore:
         match_condition = r"""
             s.id NOT LIKE 'imported\_%' ESCAPE '\'
             AND s.deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM reply_tree_nodes n WHERE n.session_id=s.id)
             AND (
                 INSTR(LOWER(COALESCE(s.title, '')), LOWER(?)) > 0
                 OR EXISTS (

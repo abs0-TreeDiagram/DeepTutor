@@ -175,6 +175,17 @@
       "order": 683
     },
     {
+      "reference": "deeptutor.api.routers.teaching_feedback:router",
+      "options": {
+        "prefix": "/api/teaching-feedback",
+        "tags": [
+          "teaching-feedback"
+        ]
+      },
+      "auth": "learning",
+      "order": 689
+    },
+    {
       "reference": "deeptutor.api.routers.settings:public_router",
       "options": {
         "prefix": "/api/settings",

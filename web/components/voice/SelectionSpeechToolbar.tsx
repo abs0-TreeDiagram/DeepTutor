@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next'
 import { useSideCompanion } from '@/hooks/useCompanion'
 import { textFromDomSelection } from '@/lib/selection-text'
 import Tooltip from '@/shared/ui/Tooltip'
+import { ReplySelection } from '@/features/chat/messages/ReplySelection'
+import { TeachingFeedback } from '@/features/chat/messages/TeachingFeedback'
 import { PlayAudioButton } from './SpeechButton'
 
 type Passage = {
@@ -18,7 +20,8 @@ type Passage = {
 }
 
 /** Learning transcripts can opt into persistent annotations alongside speech. */
-export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
+export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito, feedbackSessionId }: {
+  feedbackSessionId?: string
   rootRef: RefObject<HTMLDivElement | null>
   markReply?: (style: "yellow" | "green" | "blue" | "underline" | "plain", edit?: boolean) => void
   onAskDito?: (text: string, messageId: string | undefined) => void
@@ -76,6 +79,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
         ? message(selection.anchorNode) ?? undefined
         : undefined
       const width = (markable && canMark ? 286 : 40) + (source ? 98 : 0)
+        + (anchor ? 64 : 0) + (anchor && feedbackSessionId ? 192 : 0)
       setPassage({
         text,
         markable,
@@ -108,7 +112,7 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
       window.removeEventListener('resize', update)
       document.removeEventListener('selectionchange', clear)
     }
-  }, [rootRef, canMark, canAsk])
+  }, [rootRef, canMark, canAsk, feedbackSessionId])
 
   useEffect(() => {
     if (!passage) return
@@ -131,6 +135,14 @@ export function SelectionSpeechToolbar({ rootRef, markReply, onAskDito }: {
       className="fixed z-[70] flex h-10 max-w-[calc(100vw-16px)] items-center overflow-x-auto whitespace-nowrap rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg [&>button]:shrink-0"
       style={{ left: passage.left, top: passage.top }}
     >
+      <ReplySelection text={passage.text} dismiss={() => {
+        window.getSelection()?.removeAllRanges()
+        setPassage(null)
+      }}/>
+      <TeachingFeedback session={feedbackSessionId} text={passage.text} dismiss={() => {
+        window.getSelection()?.removeAllRanges()
+        setPassage(null)
+      }}/>
       {passage.source && onAskDito && (
         <button
           type="button"

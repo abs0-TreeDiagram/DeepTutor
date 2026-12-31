@@ -258,6 +258,15 @@ def expand_message_context(message: dict[str, Any]) -> list[dict[str, Any]]:
     """Expand one stored row into its true assistant/user chronology."""
     role = str(message.get("role", "user"))
     content = str(message.get("content", "") or "")
+    if role == "user" and message.get("attachments"):
+        # Old turns without a saved model exchange must retain the referent
+        # of short questions even though it is absent from the source index.
+        from .quote_attachments import is_quote, read_quotes, with_quotes
+
+        records = [
+            dict(item) for item in message["attachments"] if isinstance(item, dict) and is_quote(item)
+        ]
+        content = with_quotes(content, read_quotes(records))
     blocks = extract_ask_user_clarification_blocks(message)
     if role != "assistant" or not blocks:
         return [{"role": role, "content": content}] if content.strip() else []

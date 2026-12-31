@@ -35,6 +35,7 @@ import logging
 from typing import Any, Sequence
 
 from deeptutor.services.session.protocol import SessionStoreProtocol
+from deeptutor.services.session.quote_attachments import is_quote
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +315,9 @@ def _add_fresh(
     )
 
     for record in attachment_records:
-        if str(record.get("type", "")).lower() == "image":
+        # Selections are already in the question. Listing them here also
+        # starts document investigation, even for a two-word follow-up.
+        if is_quote(record) or str(record.get("type", "")).lower() == "image":
             continue
         mime = str(record.get("mime_type", "")).lower()
         if mime.startswith(_IMAGE_MIME_PREFIX):
@@ -459,6 +462,8 @@ async def _collect_from_user_message(
     # Attachments — extracted_text was persisted at upload time, no
     # external lookup needed.
     for att in msg.get("attachments") or []:
+        if is_quote(att):
+            continue
         att_id = str(att.get("id", "") or "").strip()
         if not att_id:
             continue

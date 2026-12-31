@@ -293,18 +293,22 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     from deeptutor.modules.services import module_service_callbacks
     from deeptutor.runtime.background_leader import BackgroundLeaderSupervisor
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
+    from deeptutor.services.feedback_review import FeedbackScheduler
 
     catalog_scheduler = CodexCatalogRefreshScheduler()
+    feedback_scheduler = FeedbackScheduler()
     background_supervisor = BackgroundLeaderSupervisor(
         application_container.coordinator,
         application_container.worker_id,
         start_callbacks=[
             *module_service_callbacks("start", application_container),
             catalog_scheduler.start,
+            feedback_scheduler.start,
         ],
         stop_callbacks=[
             *module_service_callbacks("stop", application_container),
             catalog_scheduler.stop,
+            feedback_scheduler.stop,
         ],
         recovery_callback=application_container.recover_once,
         control_callback=_handle_background_command,

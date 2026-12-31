@@ -20,6 +20,7 @@ export interface Notification {
   message: string;
   tone: NotificationTone;
   durationMs: number;
+  actions?: (dismiss: () => void) => import("react").ReactNode;
 }
 
 type Listener = (n: Notification) => void;
@@ -29,7 +30,7 @@ let counter = 0;
 
 export function notify(
   message: string,
-  options: { tone?: NotificationTone; durationMs?: number } = {},
+  options: { tone?: NotificationTone; durationMs?: number; actions?: Notification["actions"] } = {},
 ): void {
   if (!message) return;
   counter += 1;
@@ -38,6 +39,7 @@ export function notify(
     message,
     tone: options.tone ?? "info",
     durationMs: options.durationMs ?? 4000,
+    actions: options.actions,
   };
   for (const listener of Array.from(listeners)) {
     try {

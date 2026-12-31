@@ -429,6 +429,13 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     children: AGENT_CHILDREN,
   },
   {
+    key: "teaching-feedback",
+    label: "Teaching feedback",
+    blurb: "Review selected passages and teaching suggestions.",
+    icon: MessagesSquare,
+    href: "/settings/teaching-feedback",
+  },
+  {
     key: "progress",
     label: "Learning progress",
     blurb: "Review your reading and learning activity.",

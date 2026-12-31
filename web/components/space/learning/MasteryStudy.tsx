@@ -204,6 +204,10 @@ export function MasteryStudy({
   const hasMessages = state.messages.length > 0;
   const noteRouter = useRouter();
   const session = state.sessionId ?? "";
+  const followUps = useMemo(() => ({
+    model: state.llmSelection, language: state.language,
+    override: state.replyLanguageOverride, persona: state.personaSelection,
+  }), [state.llmSelection, state.language, state.replyLanguageOverride, state.personaSelection]);
   const [modeBusy, setModeBusy] = useState(false);
   const [manualModeSession, setManualModeSession] = useState("");
   const point = sessionMode !== "outline" && currentStep?.action !== "complete" ? currentStep : null;
@@ -931,6 +935,7 @@ export function MasteryStudy({
                     )}
                     <ChatMessageList
                       readRanges
+                      followUps={followUps}
                       masteryStudy
                       key={archived ? "history" : "study"}
                       readOnly={archived}

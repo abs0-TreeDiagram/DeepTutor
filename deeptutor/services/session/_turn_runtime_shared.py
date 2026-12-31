@@ -1171,6 +1171,9 @@ def _extract_side_chat_context(
     raw = config.pop("selection_tutor_context", None)
     if not isinstance(raw, dict):
         return None
+    if raw.get("scope") == "reply_tree":
+        # Tree admission has already normalized and validated these identifiers.
+        return dict(raw)
     if raw.get("selected_text") and raw.get("scope") != "conversation":
         return _extract_selection_tutor_context({"selection_tutor_context": raw})
     parent_session_id = str(raw.get("parent_session_id", "") or "").strip()
@@ -1230,6 +1233,10 @@ async def _resolve_side_chat_context(
 ) -> dict[str, Any]:
     """Read the parent conversation a side chat is about, fresh every turn so
     the thread never answers from a stale copy."""
+    if context.get("scope") == "reply_tree":
+        from .reply_tree import context as resolve_tree_context
+
+        return await resolve_tree_context(store, context)
     if context.get("selected_text"):
         return await _resolve_selection_tutor_context(store, context)
     resolved = dict(context)
@@ -1415,7 +1422,8 @@ def _format_side_chat_context(context: dict[str, Any], language: str = "en") -> 
         lines = [
             "学习者在主对话旁边开了一个侧边聊天，想在不打断主对话的前提下追问。",
             "下面的主对话记录是这里所有问题的共同背景；“这个/刚才/上面”默认指主对话里的内容；学习者引用的段落是他们这一问具体指的地方。",
-            "优先依据主对话里已有的定义、推导、代码和结论回答；主对话没有提供的信息不要臆造，需要时说明这超出了主对话的范围。",
+            "按主对话中的符号和约定，结合通用知识直接回答选文所指的问题。选文用于定位，不能据此推断学习者上传了文件。",
+            "有明确出处时注明出处，避免虚构引文。仅在要求核对指定资料或缺失的条件会改变结论时说明限制，日常解答不用先交代选文缺少什么。",
             "不要读取、引用或写入全局记忆；这里的问答不会写回主对话。",
             "回答要简明、循序渐进。",
             "",
@@ -1426,13 +1434,28 @@ def _format_side_chat_context(context: dict[str, Any], language: str = "en") -> 
         lines = [
             "The learner opened a side chat next to the main conversation to ask follow-up questions without interrupting it.",
             "The main conversation below is the shared background for every question here; 'this', 'that', or 'above' refer to it by default, and a passage the learner quotes is what that question is about.",
-            "Ground answers in the definitions, derivations, code, and conclusions the main conversation already has. Do not invent what it does not contain; say so when a question goes beyond it.",
+            "Answer the point indicated by the selection directly, using the main conversation's notation and general knowledge as needed. Do not treat selected text as an uploaded file.",
+            "Cite identifiable sources accurately. Mention missing information only when checking a specific source or when it would change the answer. Skip routine disclaimers about what the passage lacks.",
             "Do not read, cite, or write global memory. Nothing said here is written back into the main conversation.",
             "Answer clearly and step by step.",
             "",
             "[Main conversation, oldest first]",
         ]
         labels = {"user": "Learner", "assistant": "Tutor", "omitted": "(earlier messages omitted)"}
+    if context.get("scope") == "reply_tree":
+        lines[0:2] = (
+            [
+                "学习者正在针对一条回复追问。下方依次列出相关主对话和通向当前问题的上级问答。",
+                "本轮选文优先定位疑问。未引用时，“这里”“为什么”指最后一条导师回复。"
+                "只解释所问的疑点，不推进主对话，不出题或发起交互卡。",
+            ]
+            if zh else [
+                "The learner is following up on a reply. The transcript follows just the "
+                "path from the main conversation through its ancestor questions.",
+                "Address the current quote, or the last tutor reply if there is no quote. "
+                "Explain only the requested point. Do not advance the course or start a quiz.",
+            ]
+        )
     if not messages:
         lines.append("（主对话还没有内容）" if zh else "(the main conversation is still empty)")
     for message in messages:

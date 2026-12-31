@@ -211,6 +211,7 @@ const SEND_STATE_CLASS: Record<SendState, string> = {
 };
 
 export default memo(function ChatComposer({
+  notationControl,
   taskSessionId,
   draftTaskIds = [],
   onDraftTaskIdsChange,
@@ -327,6 +328,7 @@ export default memo(function ChatComposer({
   modelSelectorInTray = false,
 }: {
   taskSessionId?: string | null;
+  notationControl?: ReactNode;
   draftTaskIds?: string[];
   onDraftTaskIdsChange?: (ids: string[]) => void;
   onTasksLinked?: () => void;
@@ -1611,6 +1613,7 @@ export default memo(function ChatComposer({
                   />
                 }
 
+                {notationControl}
                 {selectedKnowledgeNames.length > 0 ? (
                   <ComposerKnowledgeChip
                     names={selectedKnowledgeNames}

@@ -26,7 +26,7 @@ def sessions(conn):
         f"SELECT id,title,updated_at,{column} FROM sessions {active} ORDER BY updated_at DESC"
     ):
         prefs = preferences(row[3])
-        if prefs is None or prefs.get("archived"):
+        if prefs is None or prefs.get("archived") or prefs.get("session_kind") == "reply_tree":
             continue
         if prefs.get("lifelong_kind") == "branch" and prefs.get("lifelong_state") != "merged":
             continue

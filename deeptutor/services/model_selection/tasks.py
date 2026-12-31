@@ -64,6 +64,7 @@ class TaskKind(StrEnum):
     SESSION_TITLE = "session_title"
     CHAT_STARTERS = "chat_starters"
     CHAT_ASK_HINT = "chat_ask_hint"
+    NOTATION = "notation"
     CODE_REVIEW = "code_review"
     MASTERY_ASK_HINT = "mastery_ask_hint"
     MASTERY_GOAL_NAME = "mastery_goal_name"
@@ -89,6 +90,7 @@ TASK_KINDS: tuple[TaskKindSpec, ...] = (
     TaskKindSpec(TaskKind.SESSION_TITLE, "chat"),
     TaskKindSpec(TaskKind.CHAT_STARTERS, "chat"),
     TaskKindSpec(TaskKind.CHAT_ASK_HINT, "chat"),
+    TaskKindSpec(TaskKind.NOTATION, "chat"),
     TaskKindSpec(TaskKind.CODE_REVIEW, "chat"),
     TaskKindSpec(TaskKind.MASTERY_GOAL_NAME, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_ASK_HINT, "mastery"),

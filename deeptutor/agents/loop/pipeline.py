@@ -1041,6 +1041,11 @@ class AgenticLoopPipeline:
             return False
 
     def _compose_enabled_tools(self, context: UnifiedContext) -> list[str]:
+        metadata = getattr(context, "metadata", None) or {}
+        if (metadata.get("side_chat_context") or {}).get("scope") == "reply_tree":
+            # Each node is a single answer. In particular, never park a node on
+            # an ask_user card which its compact viewer cannot resume.
+            return []
         is_partner = self._is_partner_turn(context)
         from deeptutor.modules.catalog import module_enabled
 

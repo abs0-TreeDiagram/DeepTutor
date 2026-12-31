@@ -47,6 +47,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Composer hint",
     detail: "Predicts the line you are likely to type next.",
   },
+  notation: {
+    label: "Notation",
+    detail: "Explains symbols in one reply using relevant earlier definitions.",
+  },
   code_review: {
     label: "Code execution review",
     detail: "Automatic review sends this model the complete code, standard input and a short excerpt from the task before execution.",

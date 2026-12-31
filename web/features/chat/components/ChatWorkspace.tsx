@@ -40,6 +40,7 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
+import { NotationSwitch } from "@/features/chat/messages/Notation";
 import { ChatMessageList } from "@/features/chat/messages";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
@@ -379,6 +380,10 @@ export default function ChatWorkspace() {
   } = useChatStateAdapter();
 
   const entrySessionId = useRef(state.sessionId);
+  const followUps = useMemo(() => ({
+    model: state.llmSelection, language: state.language,
+    override: state.replyLanguageOverride, persona: state.personaSelection,
+  }), [state.llmSelection, state.language, state.replyLanguageOverride, state.personaSelection]);
   const [closedTopic, setClosedTopic] = useState("");
   const projectEnabled = !state.workspaceMode && !(closedTopic && closedTopic === state.sessionId)
     && (!sessionIdParam || sessionIdParam === state.sessionId);
@@ -443,6 +448,7 @@ export default function ChatWorkspace() {
   // conversation's workspace already allows.
   const resourceCatalog = useComposerResources(state.workspaceId, workspaces);
   const [draftTaskSelections, setDraftTaskSelections] = useState<Record<string, string[]>>({});
+  const [notationDraft, setNotationDraft] = useState<string | null>(null);
   const draftTaskIds = useMemo(
     () => draftTaskSelections[state.sessionKey] ?? [],
     [draftTaskSelections, state.sessionKey],
@@ -1974,7 +1980,7 @@ export default function ChatWorkspace() {
           "[data-chat-message-id]",
         ),
       );
-    if (text.length < 2 || !inMessage(selection.anchorNode) || !inMessage(selection.focusNode)) {
+    if (!text || !inMessage(selection.anchorNode) || !inMessage(selection.focusNode)) {
       setSelectedPassage(null);
       return;
     }
@@ -2297,6 +2303,7 @@ export default function ChatWorkspace() {
       if (!state.sessionId && draftTaskIds.length) {
         config = { ...(config ?? {}), linked_task_ids: draftTaskIds };
       }
+      if (!state.sessionId && notationDraft === state.sessionKey) config._notation_enabled = true;
       if (selectedProject !== undefined) config._selected_project = selectedProject;
       const memoryPayload = [...memoryReferencesPayload];
       const messageContent =
@@ -2382,6 +2389,7 @@ export default function ChatWorkspace() {
     [
       awaitingUserReply,
       selectedProject, projectSelection.saving,
+      notationDraft,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2998,6 +3006,7 @@ export default function ChatWorkspace() {
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList
                         readRanges
+                        followUps={followUps}
                         readOnly={Boolean(closedTopic && closedTopic === state.sessionId)}
                         masteryStudy={state.workspaceMode === "mastery_path"}
                         messages={displayMessages}
@@ -3058,6 +3067,7 @@ export default function ChatWorkspace() {
                   </div>
                   {selectedPassage ? (
                     <SelectionActions
+                      feedbackSessionId={state.sessionId}
                       text={selectedPassage.text}
                       anchor={selectedPassage.anchor}
                       agents={agentOptions}
@@ -3188,6 +3198,9 @@ export default function ChatWorkspace() {
                 onToggleKB={handleToggleKB}
                 onSelectLLM={setLLMSelection}
                 taskSessionId={state.sessionId}
+                notationControl={<NotationSwitch key={state.sessionKey} session={state.sessionId}
+                  draft={notationDraft === state.sessionKey}
+                  onDraft={enabled => setNotationDraft(enabled ? state.sessionKey : null)} />}
                 draftTaskIds={draftTaskIds}
                 onDraftTaskIdsChange={ids => setDraftTaskSelections(value => ({ ...value, [state.sessionKey]: ids }))}
                 onTasksLinked={ensureActivityPanelOpen}

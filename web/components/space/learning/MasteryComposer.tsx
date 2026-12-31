@@ -28,6 +28,7 @@ import StandaloneComposer, {
 } from "@/components/chat/home/StandaloneComposer";
 import { MASTERY_CAPABILITY_VALUE } from "@/features/capabilities/presentation";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
+import { NotationSwitch } from "@/features/chat/messages/Notation";
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useComposerResources } from "@/hooks/useComposerResources";
 import { useContextBudget } from "@/hooks/useContextBudget";
@@ -135,6 +136,7 @@ export function MasteryComposer({
 
   return (
     <StandaloneComposer
+      notationControl={<NotationSwitch key={state.sessionId} session={state.sessionId} />}
       seedAttachments={seedAttachments}
       showCapabilityChip={false}
       hasMessages={state.messages.length > 0}

@@ -48,6 +48,10 @@ const Knowledge = dynamic(
   () => import("@/features/settings/sections/DocumentParsingSettingsSection"),
   { loading },
 );
+const TeachingFeedback = dynamic(
+  () => import("@/features/settings/sections/TeachingFeedbackSection"),
+  { loading },
+);
 const Memory = dynamic(
   () => import("@/features/settings/sections/MemorySettingsSection"),
   {
@@ -185,6 +189,7 @@ const PAGES: Record<string, React.ComponentType> = {
   workspace: Workspace,
   knowledge: Knowledge,
   memory: Memory,
+  "teaching-feedback": TeachingFeedback,
   about: About,
   "learner-profile": Learner,
   guardian: Guardian,

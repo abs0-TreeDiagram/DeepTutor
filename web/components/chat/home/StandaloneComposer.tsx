@@ -154,6 +154,7 @@ const CHAT_ONLY_CAPABILITY = {
 } satisfies CapabilityDef;
 
 interface StandaloneComposerProps {
+  notationControl?: React.ReactNode;
   /** Route a send. The composer clears its own transient selections after. */
   onSubmit: (submission: StandaloneComposerSubmission) => void;
   onCancelStreaming: () => void;
@@ -238,6 +239,7 @@ function StandaloneComposerImpl({
   awaitingUserReply = false,
   inputPlaceholder,
   inputPlaceholderCompletion,
+  notationControl,
   inputHeader,
   capabilities,
   activeCapValue,
@@ -898,6 +900,7 @@ function StandaloneComposerImpl({
     <ResourceReuseContext.Provider value={resourceReuse}>
       {capabilityConfigSection}
       <ChatComposer
+        notationControl={notationControl}
         composerRef={composerRef}
         capMenuRef={capMenuRef}
         capBtnRef={capBtnRef}

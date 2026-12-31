@@ -5,7 +5,11 @@ import { DraftTextarea } from "@/components/common/DraftTextarea";
 import { UsageFooter } from "./UsageFooter";
 import { filterThinkingEvents, useThinkingDisplay } from "@/lib/thinking-display";
 import { ReadRail } from "./ReadRail";
+import { ReplyTree, useReplyIndex } from "./ReplyTree";
+import type { TreeConfig } from "./reply-tree";
 import { useReadRanges } from "./useReadRanges";
+import { NotationAction, NotationPanel } from "./Notation";
+import { NotationStore, mayUseSymbols } from "./notation-store";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
   memo,
@@ -629,6 +633,7 @@ export function GeneratedFileCards({
 
 export const AssistantMessage = memo(function AssistantMessage({
   msg,
+  notation,
   masteryStudy = msg.capability === "mastery_path",
   readOnly = false,
   isStreaming,
@@ -654,6 +659,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     trace?: MessageTraceMetadata;
   };
   masteryStudy?: boolean;
+  notation?: NotationStore;
   readOnly?: boolean;
   isStreaming?: boolean;
   /**
@@ -1080,6 +1086,10 @@ export const AssistantMessage = memo(function AssistantMessage({
         }
         processSummary={headerProcessSummary}
       />
+      {notation && typeof msg.id === "number" && (
+        <NotationPanel key={JSON.stringify([sessionId, msg.id])}
+          store={notation} id={msg.id} readOnly={readOnly}/>
+      )}
       {outlinePreview && outlinePreview.sub_topics.length > 0 ? (
         <>
           {/* Layout for the merged research bubble:
@@ -1905,6 +1915,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
+  followUps,
   readRanges = false,
   masteryStudy = false,
   readOnly = false,
@@ -1944,6 +1955,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   messages: ChatMessageItem[];
   /** Explicit reading marks are private to the main chat and learning transcript. */
   readRanges?: boolean;
+  followUps?: TreeConfig;
   /** The workspace can be in Mastery even when its live chat action has no capability. */
   masteryStudy?: boolean;
   /** Keep the transcript and its grades visible without actions that change the conversation. */
@@ -2032,6 +2044,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDetachThread?: (thread: SessionSummary) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const treeIndex = useReplyIndex(followUps && sessionId ? sessionId : null);
   // One lookup for both bubbles; the map is memoized by the chat page, so a
   // message without threads costs a miss and no render branch.
   const threadsForMessage = (messageId?: MessageId) =>
@@ -2222,6 +2235,10 @@ export const ChatMessageList = memo(function ChatMessageList({
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
   const reading = useReadRanges(readRanges ? sessionId : null);
+  const notationStore = useMemo(
+    () => readRanges && sessionId ? new NotationStore(sessionId) : undefined,
+    [readRanges, sessionId],
+  );
 
   return (
     <>
@@ -2357,6 +2374,8 @@ export const ChatMessageList = memo(function ChatMessageList({
           : null;
         const turnKey = turnId ? `turn:${turnId}` : null;
         const savedId = isPersistedMessageId(msg.id) ? String(msg.id) : null;
+        const notation = notationStore && savedId && msgDone && typeof msg.id === "number"
+          && mayUseSymbols(msg.content) ? notationStore : undefined;
         const readId = savedId
           ? msgDone ? savedId : null
           : turnKey && msg.content && hasPendingAskUser(msg.events, turnId) ? turnKey : null;
@@ -2385,6 +2404,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               onOpen={onPreviewAttachment}
             >
               <AssistantMessage
+                notation={notation}
                 readOnly={readOnly}
                 msg={msg}
                 masteryStudy={isMastery}
@@ -2466,6 +2486,9 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onCopy={onCopyAssistantMessage}
                       />
                     )}
+                    {showActions && !readOnly && notation && typeof msg.id === "number" && (
+                      <NotationAction key={JSON.stringify([sessionId,msg.id])} store={notation} id={msg.id}/>
+                    )}
                     {showActions && !compactActions && (
                       <>
                         <PlayAudioButton
@@ -2532,6 +2555,10 @@ export const ChatMessageList = memo(function ChatMessageList({
               </div>
             )}
             {sessionId?.startsWith("life_") && <TopicMarker id={msg.id} />}
+            {treeIndex && followUps && savedId && showActions && (
+              <ReplyTree key={JSON.stringify([treeIndex.session, savedId])} index={treeIndex}
+                message={savedId} config={followUps} readOnly={readOnly} />
+            )}
             {(() => {
               const threads = threadsForMessage(msg.id);
               return threads?.length && onOpenThread && onDeleteThread ? (
