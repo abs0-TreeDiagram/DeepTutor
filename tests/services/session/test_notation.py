@@ -54,6 +54,71 @@ def test_entries_require_reply_evidence_and_preserve_local_redefinitions():
         notation._entries("not JSON", "$x$")
 
 
+def test_tex_escapes_do_not_turn_into_controls_or_damage_valid_json():
+    raw = r'''{"rows":[
+      {"symbol":"\theta","meaning":"\u89d2度"},
+      {"symbol":"\\nabla","meaning":"梯度","note":"$\nu$ 是法向量"},
+      {"symbol":"\frac{a}{b}","meaning":"商"}
+    ]}'''
+    body = r"$\theta,\nabla,\frac{a}{b}$"
+    assert notation._entries(raw, body) == [
+        row("角度", r"\theta"),
+        row("梯度", r"\nabla", r"$\nu$ 是法向量"),
+        row("商", r"\frac{a}{b}"),
+    ]
+    assert notation._compact(r"\left(x\right)\rightarrow y") == r"(x)\rightarrowy"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dedicated", [True, False])
+async def test_flash_uses_visible_output_budget_without_changing_profile(monkeypatch, dedicated):
+    from contextlib import nullcontext
+
+    from deeptutor.services.llm import config
+    from deeptutor.services.model_selection import tasks
+
+    flash = config.LLMConfig(
+        binding="deepseek", model="deepseek-flash", api_key="test", reasoning_effort="max"
+    )
+    monkeypatch.setattr(tasks, "task_llm_scope", lambda kind: nullcontext(flash if dedicated else None))
+    monkeypatch.setattr(config, "get_llm_config", lambda: flash)
+    complete = AsyncMock(return_value=json.dumps({"rows": [row("variable")]}))
+    monkeypatch.setattr("deeptutor.services.llm.complete", complete)
+    assert await notation._generate({"reply": "$x$"}, "zh") == [row("variable")]
+    complete.assert_awaited_once()
+    options = complete.await_args.kwargs
+    assert options["reasoning_effort"] == "none"
+    assert options["response_format"] == {"type": "json_object"}
+    assert options["max_tokens"] == 8192
+    assert flash.reasoning_effort == "max"
+
+
+@pytest.mark.asyncio
+async def test_unusable_output_retries_once_but_empty_table_and_transport_errors_do_not(monkeypatch):
+    from deeptutor.services.llm import LLMReasoningBudgetExhausted
+
+    material = {"reply": "$x$"}
+    other = SimpleNamespace(binding="openai", model="other")
+    good = json.dumps({"rows": [row("variable")]})
+    for first in ("", "invalid JSON", LLMReasoningBudgetExhausted("budget")):
+        complete = AsyncMock(side_effect=[first, good])
+        monkeypatch.setattr("deeptutor.services.llm.complete", complete)
+        assert await notation._request_entries(material, "zh", other) == [row("variable")]
+        initial, retry = [call.kwargs for call in complete.await_args_list]
+        assert initial["max_tokens"] == 4096 and retry["max_tokens"] == 8192
+        assert initial["prompt"] == retry["prompt"]
+        assert "16 essential" in retry["system_prompt"]
+        assert "reasoning_effort" not in initial and "response_format" not in initial
+    complete = AsyncMock(side_effect=['{"rows":[]}', ConnectionError("offline"), "", ""])
+    monkeypatch.setattr("deeptutor.services.llm.complete", complete)
+    assert await notation._request_entries(material, "zh", other) == []
+    with pytest.raises(ConnectionError):
+        await notation._request_entries(material, "zh", other)
+    with pytest.raises(ValueError, match="Empty notation response"):
+        await notation._request_entries(material, "zh", other)
+    assert complete.await_count == 4
+
+
 @pytest.mark.asyncio
 async def test_history_correction_follows_parent_and_does_not_leak(store, monkeypatch):
     sid = (await store.create_session())["id"]
