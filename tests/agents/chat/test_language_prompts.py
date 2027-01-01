@@ -48,6 +48,23 @@ def test_tool_call_limit_reaches_each_loop_prompt(language: str, mode: str) -> N
         assert "Calls beyond the limit\nare not executed" in prompt
 
 
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("mode", ["chat", "mastery_path"])
+def test_focus_and_reading_history_reach_tutor_prompt(language: str, mode: str) -> None:
+    pipeline_type = MasteryLoopPipeline if mode == "mastery_path" else AgenticChatPipeline
+    prompt = pipeline_type(language=language)._build_system_prompt(
+        [], UnifiedContext(active_capability=mode)
+    )
+    if language == "zh":
+        assert "从所问对象讲起" in prompt
+        assert "不能当作学习者" in prompt
+        assert "表格、观点或选择归于学习者" in prompt
+    else:
+        assert "derivation and sources" in prompt
+        assert "the learner read" in prompt
+        assert "tables, claims or choices to the learner" in prompt
+
+
 def test_agentic_chat_final_prompt_uses_selected_language(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
