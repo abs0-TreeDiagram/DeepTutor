@@ -8,8 +8,9 @@ import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { useModules } from '@/hooks/useModules'
 import { usePageCustomization } from '@/context/PageCustomizationContext'
 import { PageCustomizeButton } from '@/components/customization/PageCustomizeButton'
-import { navigateTask } from '@/lib/workspace-scope'
-import { LEARNING_SURFACES } from './surfaces'
+import { navigateTask, scopedUrl } from '@/lib/workspace-scope'
+import { canOpenYanhe, LEARNING_SURFACES, YANHE_PAGE } from './surfaces'
+import { LearningCard } from './LearningCard'
 import {
   LearningShell,
   LearningSkeleton,
@@ -100,6 +101,16 @@ export default function NewLearningPage() {
             action={<PageCustomizeButton page="learning" learningKinds={learningKinds} />}
           />
         )
+      )}
+      {!loading && canOpenYanhe(auth, inventory.available) && (
+        <div className="mt-4 lg:mt-5">
+          <LearningCard
+            href={scopedUrl(YANHE_PAGE.href)}
+            icon={<YANHE_PAGE.icon size={20} aria-hidden />}
+            title={YANHE_PAGE.label}
+            subtitle="导入课堂回放，按主题观看，随时向导师提问。"
+          />
+        </div>
       )}
       {!loading && (
         <p className="mt-6 text-xs leading-relaxed text-muted-foreground">

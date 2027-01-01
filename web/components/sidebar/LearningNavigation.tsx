@@ -6,7 +6,7 @@ import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
-import { learningSurface } from '@/components/learning/surfaces'
+import { learningSurface, YANHE_PAGE } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
@@ -51,9 +51,11 @@ function readOpen(): Record<string, boolean> {
 export function LearningNavigation({
   sessions,
   active = true,
+  showYanhe = false,
 }: {
   sessions?: LearningSessions
   active?: boolean
+  showYanhe?: boolean
 }) {
   const { t } = useTranslation()
   const { sources, loading, failed, retry } = useLearningIndex(active)
@@ -111,6 +113,7 @@ export function LearningNavigation({
         label={t('navigation.allLearning')}
         icon={LayoutGrid}
       />
+      {showYanhe && <OverviewRow {...YANHE_PAGE} />}
       <RecordHeader
         title={t('navigation.learningRecords')}
         count={rows.length}

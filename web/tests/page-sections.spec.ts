@@ -1,10 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import { locatePage, pageSections, switchDestination } from '@/components/sidebar/page-sections'
+import { canOpenYanhe } from '@/components/learning/surfaces'
 
 const sections = (allowedSurfaces: string[] | null = null) =>
   pageSections({ t: key => key, zh: false, allowedSurfaces, isAvailable: () => false })
 
 describe('page sections', () => {
+  it('opens Yanhe for local or admin users without adding a learning activity filter', () => {
+    const local = {
+      enabled: false, isAdmin: false, statusAvailable: true, learningPolicy: null,
+      authenticated: false, userId: null, loading: false,
+    }
+    const available = (path: string) => path === '/learning/yanhe'
+    expect(canOpenYanhe(local, available)).toBe(true)
+    expect(canOpenYanhe({ ...local, enabled: true }, available)).toBe(false)
+    expect(canOpenYanhe({ ...local, enabled: true, isAdmin: true }, available)).toBe(true)
+    expect(canOpenYanhe({ ...local, learningPolicy: { allowedSurfaces: ['reading'] } }, available)).toBe(false)
+    expect(canOpenYanhe(local, () => false)).toBe(false)
+    const admin = pageSections({
+      t: key => key, zh: true, allowedSurfaces: null, isAvailable: () => true, showYanhe: true,
+    })
+    expect(locatePage('/learning/yanhe', admin)?.page.label).toBe('延河之舟')
+    expect(switchDestination('/learning/yanhe')).toBe('/learning/yanhe')
+    expect(locatePage('/learning/yanhe', sections(['reading']))?.page.href).toBe('/learning')
+  })
+
   it('places each index page in the shelf the sidebar shows it under', () => {
     expect(locatePage('/space/journal', sections())?.section.id).toBe('resources')
     expect(locatePage('/learning', sections())?.section.id).toBe('learning')

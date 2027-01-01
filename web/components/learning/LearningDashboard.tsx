@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { BookOpen, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
-import { LearningCreateMenu } from './LearningCreateMenu'
+import { LearningCreateMenu, YanheEntry } from './LearningCreateMenu'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { bookRoute } from '@/lib/learning-routes'
 import {
@@ -46,7 +46,7 @@ export function LearningDashboard() {
       back={false}
       title={t('navigation.learning')}
       subtitle={t('navigation.learningDescription')}
-      action={<LearningCreateMenu />}
+      action={<><YanheEntry /><LearningCreateMenu /></>}
     >
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('navigation.learningFilter')}>

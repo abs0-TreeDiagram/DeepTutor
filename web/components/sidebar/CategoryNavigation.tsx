@@ -19,6 +19,8 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { categoryForPath, type NavigationCategory } from '@/lib/navigation'
 import { navVisibleUnderPolicy } from './nav-entries'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
+import { useModules } from '@/hooks/useModules'
+import { canOpenYanhe } from '@/components/learning/surfaces'
 import { navigateTask } from '@/lib/workspace-scope'
 import { NavigationRow, OverviewRow, Section } from './NavigationPrimitives'
 import { SHORTCUTS } from '@/lib/shortcuts'
@@ -59,7 +61,9 @@ export const CATEGORIES = [
 
 export function useCategoryNavigation() {
   const pathname = usePathname()
-  const { learningPolicy } = useAuthStatus()
+  const auth = useAuthStatus()
+  const { learningPolicy } = auth
+  const { available } = useModules()
   const categories = CATEGORIES.filter(item =>
     navVisibleUnderPolicy(item.href, learningPolicy?.allowedSurfaces ?? null)
   )
@@ -81,6 +85,7 @@ export function useCategoryNavigation() {
       })
     },
     allowedSurfaces: learningPolicy?.allowedSurfaces ?? null,
+    showYanhe: canOpenYanhe(auth, available),
   }
 }
 type Navigation = ReturnType<typeof useCategoryNavigation>
@@ -257,7 +262,7 @@ export function CategoryBody({
       )}
       {(nav.category === 'learning' || nav.visited.includes('learning')) && (
         <div hidden={nav.category !== 'learning'} className="dt-category-panel">
-          <LearningNavigation active={nav.category === 'learning'} sessions={learningSessions} />
+          <LearningNavigation active={nav.category === 'learning'} sessions={learningSessions} showYanhe={nav.showYanhe} />
         </div>
       )}
       {(nav.category === 'partners' || nav.visited.includes('partners')) && (

@@ -13,7 +13,7 @@ import {
   visibleGroups,
   type DashboardGroup,
 } from '@/components/space/dashboard-groups'
-import { LEARNING_SURFACES } from '@/components/learning/surfaces'
+import { LEARNING_SURFACES, YANHE_PAGE } from '@/components/learning/surfaces'
 import { categoryForPath } from '@/lib/navigation'
 import { navVisibleUnderPolicy } from './nav-entries'
 
@@ -47,11 +47,13 @@ export function pageSections({
   zh,
   allowedSurfaces,
   isAvailable,
+  showYanhe = false,
 }: {
   t: (key: string) => string
   zh: boolean
   allowedSurfaces: readonly string[] | null
   isAvailable: ((name: string) => boolean) | null
+  showYanhe?: boolean
 }): PageSection[] {
   const surfaceAllowed = (kind: string) =>
     !allowedSurfaces || allowedSurfaces.includes(kind === 'mastery' || kind === 'practice' ? 'chat' : kind)
@@ -86,6 +88,7 @@ export function pageSections({
           label: t(surface.title),
           icon: surface.icon,
         })),
+        ...(showYanhe && !allowedSurfaces ? [YANHE_PAGE] : []),
       ],
     },
     {
@@ -155,7 +158,7 @@ function ownerOf(pathname: string, sections: PageSection[], workspaceOnly = fals
   return owner
 }
 
-const EVERY_PAGE = pageSections({ t: key => key, zh: false, allowedSurfaces: null, isAvailable: () => true })
+const EVERY_PAGE = pageSections({ t: key => key, zh: false, allowedSurfaces: null, isAvailable: () => true, showYanhe: true })
 
 /**
  * Where a workspace switch lands: the same page, or the index page the

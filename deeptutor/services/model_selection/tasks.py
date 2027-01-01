@@ -71,6 +71,7 @@ class TaskKind(StrEnum):
     MASTERY_HISTORY_SUMMARY = "mastery_history_summary"
     READING_ASK_HINT = "reading_ask_hint"
     READING_QUIZ = "reading_quiz"
+    YANHE_REBUILD = "yanhe_rebuild"
     READING_VOCABULARY = "reading_vocabulary"
     READING_TRANSLATION = "reading_translation"
     READING_GUIDANCE = "reading_guidance"
@@ -100,6 +101,7 @@ TASK_KINDS: tuple[TaskKindSpec, ...] = (
     TaskKindSpec(TaskKind.READING_TRANSLATION, "reading"),
     TaskKindSpec(TaskKind.READING_GUIDANCE, "reading"),
     TaskKindSpec(TaskKind.READING_QUIZ, "reading"),
+    TaskKindSpec(TaskKind.YANHE_REBUILD, "yanhe"),
 )
 
 # The three ways a task model can be chosen, global or per kind. A fourth state

@@ -87,6 +87,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Reading questions",
     detail: "Writes practice questions from what you are reading.",
   },
+  yanhe_rebuild: {
+    label: "课堂重建",
+    detail: "结合课程资料校正字幕，按授课主题整理回放大纲。",
+  },
 };
 
 /** Section heading per task group, in the order the backend returns them. */
@@ -94,6 +98,7 @@ const GROUP_TEXT: Record<string, string> = {
   chat: "Conversation",
   mastery: "Mastery path",
   reading: "Immersive reading",
+  yanhe: "延河之舟",
 };
 
 type TaskChoice = NonNullable<RegistryEdit["task"]>;

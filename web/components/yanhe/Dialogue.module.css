@@ -1,0 +1,176 @@
+.dialogue {
+  --wash: color-mix(in srgb, var(--primary) 9%, var(--card));
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.dialogue button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dialogue :is(button, textarea, input):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.dialogue svg {
+  flex-shrink: 0;
+}
+.body {
+  flex: 1;
+  min-height: 95px;
+  position: relative;
+}
+.history {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding-inline: 3px 7px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.empty {
+  max-width: 260px;
+  margin: 20px auto;
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  padding: 8px;
+}
+.empty svg {
+  margin: 0 auto 10px;
+  color: var(--primary);
+}
+.turn {
+  padding: 13px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.turn > * {
+  min-width: 0;
+}
+.user {
+  align-self: flex-end;
+  padding: 7px 12px 8px;
+  background: var(--wash);
+  border-radius: 14px 14px 3px 14px;
+  max-width: 95%;
+  white-space: pre-wrap;
+}
+.user button {
+  font-variant-numeric: tabular-nums;
+}
+.user button:hover,
+.retry button:hover {
+  text-decoration: underline;
+}
+.wait,
+.row,
+.row label,
+.refs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.refs button {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  border-radius: 7px;
+  max-width: 100%;
+  text-align: left;
+}
+.refs time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.refs button:hover,
+.earlier:hover {
+  background: var(--wash);
+}
+.dialogue .earlier {
+  display: block;
+  margin: 2px auto;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.latest {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border-radius: 15px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 12%);
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+.form {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 14px;
+  padding: 10px 11px;
+}
+.form:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+}
+.form textarea {
+  width: 100%;
+  min-height: 50px;
+  max-height: min(145px, 24vh);
+  resize: vertical;
+  color: var(--foreground);
+  background: transparent;
+  display: block;
+  font: inherit;
+  margin-bottom: 5px;
+}
+.form .row {
+  justify-content: space-between;
+}
+.row label {
+  cursor: pointer;
+}
+.row input {
+  accent-color: var(--primary);
+}
+.form .row button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  width: 29px;
+  height: 29px;
+}
+.row button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hint {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.retry {
+  color: var(--destructive);
+  font-size: 12px;
+  margin-bottom: 7px;
+  max-height: 90px;
+  overflow-y: auto;
+}

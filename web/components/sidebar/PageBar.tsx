@@ -3,6 +3,8 @@
 import { usePathname } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
+import { useModules } from '@/hooks/useModules'
+import { canOpenYanhe } from '@/components/learning/surfaces'
 import { useDevice } from '@/hooks/useDevice'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
@@ -11,12 +13,14 @@ import { locatePage, pageSections } from './page-sections'
 
 function useShelves() {
   const { t, i18n } = useTranslation()
-  const { learningPolicy } = useAuthStatus()
+  const auth = useAuthStatus()
+  const { available } = useModules()
   const isAvailable = useCapabilityFilter()
   return pageSections({
     t,
     zh: (i18n?.language ?? '').startsWith('zh'),
-    allowedSurfaces: learningPolicy?.allowedSurfaces ?? null,
+    allowedSurfaces: auth.learningPolicy?.allowedSurfaces ?? null,
+    showYanhe: canOpenYanhe(auth, available),
     isAvailable,
   })
 }

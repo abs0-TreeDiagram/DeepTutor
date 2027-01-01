@@ -1,5 +1,5 @@
 {
-  "fingerprint": "90ffb0c40050124adcf613db65740d2b4cae50a1eb236dd5539aec8a089db4fc",
+  "fingerprint": "af1612dfd6f6d7bd06564195af84eaf519d62ed5695d4b6cb71b98d2acdf9e28",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3365,6 +3365,168 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.yanhe:router": [
+      {
+        "path": "",
+        "name": "library",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/status",
+        "name": "status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/available",
+        "name": "available",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/courses",
+        "name": "create",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/courses/{cid}/sync",
+        "name": "sync",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/courses/{cid}/lectures",
+        "name": "add",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/courses/{cid}/search",
+        "name": "search",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}",
+        "name": "lecture",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/courses/{cid}/export",
+        "name": "export",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/job",
+        "name": "process",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/progress",
+        "name": "progress",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/video/{kind}",
+        "name": "video",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/video/{kind}",
+        "name": "remove",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/courses/{cid}/materials",
+        "name": "upload_material",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/materials/{mid}",
+        "name": "material",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/materials/{mid}",
+        "name": "forget_material",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/upload/{kind}",
+        "name": "upload_media",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/bookmarks",
+        "name": "mark",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/bookmarks/{mid}",
+        "name": "unmark",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/ask",
+        "name": "ask",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],

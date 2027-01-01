@@ -12,6 +12,8 @@
   "paths": [
     "deeptutor/capabilities/reading",
     "deeptutor/reading",
+    "deeptutor/yanhe",
+    "deeptutor/api/routers/yanhe.py",
     "deeptutor/video_learning",
     "deeptutor/api/routers/reading.py",
     "deeptutor/api/routers/reading_extensions.py",
@@ -91,6 +93,12 @@
   },
   "routes": [
     {
+      "reference": "deeptutor.api.routers.yanhe:router",
+      "options": { "prefix": "/api/yanhe", "tags": ["yanhe"] },
+      "auth": "learning",
+      "order": 657
+    },
+    {
       "reference": "deeptutor.api.routers.reading:router",
       "options": {
         "prefix": "/api/reading",
@@ -150,6 +158,7 @@
   "navigation": [
     "/reading",
     "/learning/reading",
+    "/learning/yanhe",
     "/learning/watching"
   ],
   "services": [],

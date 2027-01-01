@@ -1,6 +1,14 @@
-import { BookOpen, BookText, ClipboardCheck, Route, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookText, ClipboardCheck, Route, Sailboat, type LucideIcon } from 'lucide-react'
+import type { AuthStatusState } from '@/hooks/useAuthStatus'
 import type { LearningKind } from '@/lib/learning-dashboard'
 import { BOOKS_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
+
+// The replay library has its own course store, outside the learning activity filters.
+export const YANHE_PAGE = { href: '/learning/yanhe', label: '延河之舟', icon: Sailboat }
+
+export function canOpenYanhe(auth: AuthStatusState, available: (path: string) => boolean) {
+  return auth.statusAvailable && (!auth.enabled || auth.isAdmin) && !auth.learningPolicy && available(YANHE_PAGE.href)
+}
 
 export interface LearningSurface {
   kind: LearningKind | "practice"

@@ -6,6 +6,21 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { pageActionClass } from '@/components/layout/FeaturePage'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { scopedUrl, activeWorkspaceId } from '@/lib/workspace-scope'
+import { useAuthStatus } from '@/hooks/useAuthStatus'
+import { useModules } from '@/hooks/useModules'
+import { canOpenYanhe, YANHE_PAGE } from './surfaces'
+
+export function YanheEntry() {
+  const auth = useAuthStatus()
+  const { available } = useModules()
+  if (!canOpenYanhe(auth, available)) return null
+  return (
+    <Link href={scopedUrl(YANHE_PAGE.href)} prefetch={false} className={pageActionClass('secondary')}>
+      <YANHE_PAGE.icon size={16} aria-hidden />
+      {YANHE_PAGE.label}
+    </Link>
+  )
+}
 
 /** All creation entry points share a bookmarkable page instead of a transient menu. */
 export function LearningCreateMenu({ compact = false }: { compact?: boolean }) {

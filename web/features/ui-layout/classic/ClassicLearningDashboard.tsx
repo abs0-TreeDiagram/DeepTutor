@@ -31,6 +31,7 @@ import {
 } from '@/components/learning/LearningShell'
 import { LearningCard } from '@/components/learning/LearningCard'
 import { LearningWays } from '@/components/learning/LearningWays'
+import { YanheEntry } from '@/components/learning/LearningCreateMenu'
 import { LEARNING_SURFACES, learningSurface } from '@/components/learning/surfaces'
 
 export function ClassicLearningDashboard() {
@@ -96,6 +97,7 @@ export function ClassicLearningDashboard() {
       back={false}
       title={t('Personalized Learning')}
       subtitle={t('One tutor, your own way to learn.')}
+      action={<YanheEntry />}
     >
       {/* The ways in lead the page: everything below them assumes you already
           chose one. Each opens its own introduction before it commits you. */}
