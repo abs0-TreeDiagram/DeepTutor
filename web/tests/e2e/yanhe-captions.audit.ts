@@ -119,11 +119,20 @@ test('Yanhe captions keep video, controls and player fixed in page and fullscree
   await expect.poll(media).toEqual({ play: false, rate: 10, mute: true })
   await rates.getByText('0.75×').click()
   await expect.poll(media).toEqual({ play: true, rate: 0.75, mute: false })
+  await page.keyboard.press('[')
+  await expect.poll(media).toEqual({ play: false, rate: 0.75, mute: false })
+  await page.keyboard.press('[')
+  await expect.poll(media).toEqual({ play: false, rate: 0.75, mute: false })
+  await page.keyboard.press(']')
+  await expect.poll(media).toEqual({ play: true, rate: 0.75, mute: false })
+  await page.keyboard.press(']')
+  await expect.poll(media).toEqual({ play: true, rate: 1, mute: false })
   await page.keyboard.press('p')
-  await page.setViewportSize({ width: 450, height: 840 })
-  await expect.poll(() => rates.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
-  await page.setViewportSize({ width: 1440, height: 930 })
-
+  await expect.poll(media).toEqual({ play: false, rate: 1, mute: false })
+  await page.keyboard.press(']')
+  await expect.poll(media).toEqual({ play: true, rate: 0.75, mute: false })
+  await page.keyboard.press('p')
+  await expect.poll(media).toEqual({ play: false, rate: 0.75, mute: false })
   for (const fullscreen of [false, true]) {
     if (fullscreen) {
       await page.getByRole('button', { name: '全屏', exact: true }).click()
@@ -162,4 +171,9 @@ test('Yanhe captions keep video, controls and player fixed in page and fullscree
   await page.goto('/learning/yanhe?course=course&lecture=layout&t=5&clock=subtitle')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(7)
   await expect(caption).toHaveText(captions[1])
+
+  // Keep the sidebar's viewport transition out of the caption geometry checks.
+  await page.setViewportSize({ width: 450, height: 840 })
+  await expect(rates).toBeVisible()
+  await expect.poll(() => rates.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
 })

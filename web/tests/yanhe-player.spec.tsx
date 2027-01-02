@@ -26,11 +26,23 @@ function lecture() {
 
 function video(name = '屏幕录像') {
   const el = screen.getByLabelText(name) as HTMLVideoElement
+  let paused = true
   Object.defineProperties(el, {
     duration: { configurable: true, value: 200 },
     readyState: { configurable: true, value: 4 },
-    play: { configurable: true, value: vi.fn().mockResolvedValue(undefined) },
-    pause: { configurable: true, value: vi.fn() },
+    paused: { configurable: true, get: () => paused },
+    play: {
+      configurable: true,
+      value: vi.fn(async () => {
+        paused = false
+      }),
+    },
+    pause: {
+      configurable: true,
+      value: vi.fn(() => {
+        paused = true
+      }),
+    },
   })
   fireEvent.loadedMetadata(el)
   return el
@@ -98,6 +110,43 @@ describe('课堂回放', () => {
     expect(second.playbackRate).toBe(2)
   })
 
+  it('steps through every rate and pause without wrapping or resuming the previous rate', () => {
+    render(<Player {...lecture()} />)
+    const media = video()
+    const step = (key: string) => fireEvent.keyDown(document, { key })
+    const rates = [0.75, 1, 1.5, 2, 3, 4, 5, 10]
+    step('[')
+    expect(media.play).not.toHaveBeenCalled()
+    for (const rate of rates) {
+      step(']')
+      expect(media.paused).toBe(false)
+      expect(media.playbackRate).toBe(rate)
+    }
+    step(']')
+    expect(media.playbackRate).toBe(10)
+    for (const rate of rates.slice(0, -1).reverse()) {
+      step('[')
+      expect(media.playbackRate).toBe(rate)
+      expect(media.paused).toBe(false)
+    }
+    step('[')
+    step('[')
+    expect(media.paused).toBe(true)
+    expect(media.pause).toHaveBeenCalledTimes(1)
+    click('4×')
+    fireEvent.keyDown(document, { code: 'KeyP' })
+    step('[')
+    expect(media.paused).toBe(true)
+    step(']')
+    expect(media.paused).toBe(false)
+    expect(media.playbackRate).toBe(0.75)
+    step('【')
+    expect(media.paused).toBe(true)
+    step('】')
+    expect(media.paused).toBe(false)
+    expect(media.playbackRate).toBe(0.75)
+  })
+
   it('resumes the selected rate after P or the pause stop and seeks 10s while paused', () => {
     window.localStorage.setItem('dt:yanhe:playback-rate', '0.6')
     render(<Player {...lecture()} />)
@@ -105,7 +154,6 @@ describe('课堂回放', () => {
     expect(media.playbackRate).toBe(0.75)
     click('4×')
     expect(media.play).toHaveBeenCalledTimes(1)
-    Object.defineProperty(media, 'paused', { configurable: true, value: false })
     fireEvent.play(media)
     const button = screen.getByRole('button', { name: '4×' })
     fireEvent.keyDown(button, { code: 'KeyF' })
@@ -113,7 +161,6 @@ describe('课堂回放', () => {
     fireEvent.keyDown(button, { code: 'KeyP', repeat: true })
     fireEvent.keyUp(button, { code: 'KeyF' })
     expect(media.pause).toHaveBeenCalledTimes(1)
-    Object.defineProperty(media, 'paused', { configurable: true, value: true })
     fireEvent.pause(media)
     expect(screen.getByRole('button', { name: '暂停档' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.keyDown(button, { key: 'ArrowRight' })

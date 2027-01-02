@@ -681,13 +681,19 @@ function SessionPlayer({
         return
       }
       if (!url) return
+      const slower = e.key === '[' || e.key === '【'
+      const faster = e.key === ']' || e.key === '】'
       if (e.code === 'KeyF') {
         e.preventDefault()
         if (!e.repeat) setBoost(e.shiftKey ? 10 : Math.max(5, rate))
-      } else if (e.key === '[' || e.key === ']') {
+      } else if (slower || faster) {
         e.preventDefault()
-        const i = SPEEDS.indexOf(rate) + (e.key === '[' ? -1 : 1)
-        if (!e.repeat && SPEEDS[i]) chooseRate(SPEEDS[i])
+        if (e.repeat || !main.current) return
+        // Pause sits one step before the first rate. P still remembers the last rate.
+        const current = main.current.paused ? -1 : SPEEDS.indexOf(speed)
+        const next = current + (slower ? -1 : 1)
+        if (next === -1) pause()
+        else if (SPEEDS[next] !== undefined) chooseRate(SPEEDS[next])
       } else if (!e.shiftKey) {
         if (
           e.code === 'KeyP' ||
@@ -714,7 +720,7 @@ function SessionPlayer({
       document.removeEventListener('keyup', up)
       window.removeEventListener('blur', release)
     }
-  }, [url, rate, toggle, mark, currentTime, chooseRate, seek])
+  }, [url, rate, speed, toggle, pause, mark, currentTime, chooseRate, seek])
 
   return (
     <section className={s.player} aria-label="课堂播放器">
@@ -1017,7 +1023,7 @@ function SessionPlayer({
         </div>
         {url && (
           <p className={s.hint}>
-            按 [ 或 ] 逐档调速，按住 F 临时加速至 5×，按住 Shift + F 加速至 10×。10× 时自动静音。
+            按 [ 或 ] 在暂停与 10× 之间逐档切换。按 P 暂停或恢复原倍速。按住 F 临时加速至 5×，按住 Shift + F 加速至 10×。10× 时自动静音。
           </p>
         )}
       </div>
