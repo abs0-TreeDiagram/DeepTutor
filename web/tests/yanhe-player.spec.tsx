@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Player from '@/components/yanhe/Player'
 
@@ -113,6 +113,33 @@ describe('课堂回放', () => {
     activeCamera.currentTime = 27
     fireEvent.pause(activeCamera)
     expect(props.onProgress).toHaveBeenLastCalledWith(27, 200)
+  })
+
+  it('keeps the caption strip through gaps and starts each long cue at the top', () => {
+    const first = '第一段较长的字幕。'.repeat(20)
+    const second = '第二段较长的字幕。'.repeat(20)
+    const cues = [
+      { start: 0, end: 8, text: first },
+      { start: 8, end: 12, text: second },
+      { start: 16, end: 24, text: '短句' },
+    ]
+    render(<Player {...lecture()} cues={cues} />)
+    const media = video()
+    const strip = screen.getByRole('group', { name: '当前字幕' })
+    within(strip).getByText(first).scrollTop = 45
+    media.currentTime = 9
+    fireEvent.timeUpdate(media)
+    expect(within(strip).getByText(second).scrollTop).toBe(0)
+    media.currentTime = 14
+    fireEvent.timeUpdate(media)
+    expect(strip).toBeInTheDocument()
+    expect(strip).toBeEmptyDOMElement()
+    media.currentTime = 17
+    fireEvent.timeUpdate(media)
+    expect(strip).toHaveTextContent('短句')
+    expect(screen.getByLabelText('屏幕录像')).toBe(media)
+    click('显示字幕')
+    expect(strip).not.toBeInTheDocument()
   })
 
   it('retains corrected and original text and lets the learner navigate even without a video', () => {

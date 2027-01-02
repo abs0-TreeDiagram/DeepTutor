@@ -794,8 +794,10 @@ function SessionPlayer({
               )}
             </div>
             {captions && cues.length > 0 && (
-              <div className={s.caption}>
-                {activeCue && activeCue.end >= time ? cueText(activeCue, original) : ''}
+              <div className={s.caption} role="group" aria-label="当前字幕">
+                {activeCue && activeCue.end >= time && (
+                  <span key={`${current}:${original}`}>{cueText(activeCue, original)}</span>
+                )}
               </div>
             )}
           </>
