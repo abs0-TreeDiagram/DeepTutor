@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.session_handoff import is_loopback_host
-from deeptutor.yanhe import jobs, sources, tutor
+from deeptutor.yanhe import jobs, sources, timing, tutor
 from deeptutor.yanhe import library as lib
 
 
@@ -63,9 +63,16 @@ class Name(BaseModel):
 
 
 class Job(BaseModel):
-    kind: Literal["screen", "camera", "subtitles", "rebuild"]
+    kind: Literal["screen", "camera", "subtitles", "rebuild", "align"]
+    source: Video | None = None
     use_audio: bool = False
     use_frames: bool = False
+
+
+class TimingChange(BaseModel):
+    action: Literal["accept", "adjust", "restore", "discard"]
+    revision: int = Field(ge=0)
+    delta: float = Field(default=0, ge=-86400, le=86400, allow_inf_nan=False)
 
 
 class Mark(BaseModel):
@@ -169,6 +176,15 @@ def export(cid: str):
 async def process(lid: str, body: Job):
     with _errors():
         return jobs.enqueue(lib.root(), lid, **body.model_dump())
+
+
+@router.post("/lectures/{lid}/timing")
+def save_timing(lid: str, body: TimingChange):
+    with _errors(), lib.database(lib.root(), write=True) as db:
+        lib.idle(db, lid)
+        row = lib.get(db, "lectures", lid)
+        timing.change(db, row, **body.model_dump())
+        return {"ok": True}
 
 
 @router.post("/lectures/{lid}/progress")
@@ -330,3 +346,14 @@ async def ask(lid: str, body: Question):
         raise HTTPException(400, "请检查课次及提问内容。") from exc
     except Exception as exc:
         raise HTTPException(502, "导师暂时未能回复，请检查模型设置后重试。") from exc
+
+
+class NoClass(BaseModel):
+    no_class: bool = Field(strict=True)
+
+
+@router.post("/lectures/{lid}/no-class")
+def mark_no_class(lid: str, body: NoClass):
+    with _errors(), lib.database(lib.root(), write=True) as db:
+        lib.set_no_class(db, lid, body.no_class)
+        return {"no_class": body.no_class}

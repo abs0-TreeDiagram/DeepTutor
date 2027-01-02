@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from deeptutor.utils.secret_files import ensure_private_directory, ensure_private_file
 
+from . import timing
+
 
 def root() -> Path:
     from deeptutor.multi_user.paths import get_current_path_service
@@ -50,6 +52,13 @@ def database(folder: Path, *, write=False):
           position REAL DEFAULT 0, duration REAL DEFAULT 0, cues TEXT DEFAULT '[]',
           chapters TEXT DEFAULT '[]', warnings TEXT DEFAULT '[]', revision INTEGER DEFAULT 0,
           created REAL, UNIQUE(course,origin)
+        );
+        CREATE TABLE IF NOT EXISTS caption_timing (
+          lecture TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE,
+          applied TEXT, proposal TEXT
+        );
+        CREATE TABLE IF NOT EXISTS no_class (
+          lecture TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE
         );
         CREATE TABLE IF NOT EXISTS media (
           lecture TEXT REFERENCES lectures(id), kind TEXT, file TEXT, managed INTEGER,
@@ -147,6 +156,10 @@ def remove_video(db, folder, lid, kind):
     if row and row["managed"]:
         media_path(folder, row).unlink(missing_ok=True)
     db.execute("DELETE FROM media WHERE lecture=? AND kind=?", (lid, kind))
+    # A pending estimate refers to the exact recording that was just removed.
+    if (timing.read(db, lid)["proposal"] or {}).get("source") == kind:
+        row = get(db, "lectures", lid)
+        timing.change(db, row, revision=row["revision"], action="discard")
 
 
 def job(db, lid):
@@ -166,6 +179,15 @@ def idle(db, lid):
         raise ValueError("本节课正在处理，请等待任务结束。")
 
 
+def set_no_class(db, lid: str, value: bool):
+    """Keep local labels separate from the metadata refreshed by course sync."""
+    get(db, "lectures", lid)
+    if value:
+        db.execute("INSERT OR IGNORE INTO no_class(lecture) VALUES(?)", (lid,))
+    else:
+        db.execute("DELETE FROM no_class WHERE lecture=?", (lid,))
+
+
 def listing(folder):
     with database(folder) as db:
         courses = [dict(r) for r in db.execute("SELECT * FROM courses ORDER BY created DESC")]
@@ -181,12 +203,14 @@ def listing(folder):
             c["lectures"] = []
             for r in db.execute(
                 """SELECT id,origin,title,date,position,duration,
+                EXISTS (SELECT 1 FROM no_class WHERE lecture=lectures.id) AS no_class,
                 json_array_length(cues) AS lines,json_array_length(chapters) AS topics
                 FROM lectures WHERE course=? ORDER BY date,created""",
                 (cid,),
             ):
                 d = dict(r)
                 lid = d["id"]
+                d["no_class"] = bool(d["no_class"])
                 d["media"] = {
                     m["kind"]: {"size": m["size"], "managed": bool(m["managed"])}
                     for m in db.execute("SELECT * FROM media WHERE lecture=?", (lid,))
@@ -205,10 +229,23 @@ def listing(folder):
         return courses
 
 
-def detail(db, lid):
+def playback(db, lid, *, include_source=False):
+    """A tutor reads the same times as the player, including across lectures."""
     item = get(db, "lectures", lid)
     for field in ("cues", "chapters", "warnings"):
         item[field] = json.loads(item[field])
+    item["timing"] = timing.read(db, lid)
+    timing.project(
+        item["cues"], item["chapters"], item["timing"]["applied"], include_source=include_source
+    )
+    return item
+
+
+def detail(db, lid):
+    item = playback(db, lid, include_source=True)
+    item["no_class"] = (
+        db.execute("SELECT 1 FROM no_class WHERE lecture=?", (lid,)).fetchone() is not None
+    )
     item["turns"] = [
         {**dict(r), "refs": json.loads(r["refs"])}
         for r in db.execute("SELECT * FROM turns WHERE lecture=? ORDER BY id", (lid,))
@@ -231,6 +268,8 @@ def set_contents(db, lid, cues, chapters=(), warnings=(), revision=None):
 
         if original(json.loads(prev[1])) == original(cues):
             return
+        db.execute("DELETE FROM caption_timing WHERE lecture=?", (lid,))
+        db.execute("DELETE FROM jobs WHERE lecture=? AND kind='align'", (lid,))
     db.execute(
         """UPDATE lectures SET cues=?,chapters=?,warnings=?,revision=revision+1 WHERE id=?""",
         (encode(cues), encode(chapters), encode(warnings), lid),
@@ -269,12 +308,14 @@ def search(db, cid, query, limit=32):
         lid, title = row["id"], row["title"]
         for b in db.execute("SELECT * FROM bookmarks WHERE lecture=?", (lid,)):
             add(lid, title, b["start"], b["tag"] + " " + b["note"], "书签")
-        for ch in json.loads(row["chapters"]):
+        cues, chapters = json.loads(row["cues"]), json.loads(row["chapters"])
+        timing.project(cues, chapters, timing.read(db, lid)["applied"])
+        for ch in chapters:
             for node in (ch, *ch.get("children", [])):
                 add(
                     lid, title, node["start"], node["title"] + " " + node.get("summary", ""), "大纲"
                 )
-        for cue in json.loads(row["cues"]):
+        for cue in cues:
             content = cue_text(cue)
             add(
                 lid,

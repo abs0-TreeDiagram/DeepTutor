@@ -108,6 +108,166 @@ async def test_admin_gate_applies_before_every_auto_and_library_operation(client
     assert not lib.root().exists()
 
 
+async def test_align_preview_then_save_keeps_absolute_media_records_and_tutor_in_sync(
+    client, monkeypatch
+):
+    from deeptutor.yanhe import alignment, tutor
+
+    cid, lid = await _local(client)
+    base = f"/yanhe/lectures/{lid}"
+    subtitle = _TEXT.encode()
+    assert (await client.post(base + "/job", json={"kind": "align"})).status_code == 400
+    assert (
+        await client.post(base + "/upload/subtitles", files={"file": ("a.srt", subtitle)})
+    ).is_success
+    assert (
+        await client.post(base + "/job", json={"kind": "align", "source": "screen"})
+    ).status_code == 400
+    for stream in ["screen", "camera"]:
+        assert (
+            await client.post(
+                base + "/upload/" + stream, files={"file": ("v.mp4", stream.encode())}
+            )
+        ).is_success
+    await client.post(base + "/progress", json={"seconds": 24, "duration": 600})
+    await client.post(base + "/bookmarks", json={"start": 15, "note": "能量笔记"})
+    with lib.database(lib.root(), write=True) as db:
+        row = lib.detail(db, lid)
+        lib.set_contents(
+            db,
+            lid,
+            [{**row["cues"][0], "corrected": "能量恒等式"}],
+            [{"start": 14.2, "title": "能量法", "children": [{"title": "证明", "start": 14.2}]}],
+            revision=row["revision"],
+        )
+        db.execute(
+            "INSERT INTO turns(lecture,position,question,answer,refs,created) VALUES(?,?,?,?,?,?)",
+            (lid, 15, "何时？", "此前。", '[{"start":15}]', 1),
+        )
+
+    async def estimate(video, cues, *, use_audio, progress):
+        assert video.read_bytes() == b"camera"
+        assert cues[0]["start"] == 14.2
+        assert not use_audio
+        progress(65)
+        return {"offset": 2.5, "scale": 1.01, "summary": "测试结果", "method": "local"}
+
+    monkeypatch.setattr(alignment, "estimate", estimate)
+    before = (await client.get(base)).json()
+    assert (await _run(client, lid, "align", source="camera"))["state"] == "done"
+    pending = (await client.get(base)).json()
+    assert pending["timing"]["proposal"]["source"] == "camera"
+    assert pending["timing"]["applied"] is None
+    assert before["cues"] == pending["cues"]
+    assert (
+        await client.post(
+            base + "/timing", json={"action": "accept", "revision": before["revision"]}
+        )
+    ).status_code == 400
+    accept = {"action": "accept", "revision": pending["revision"], "delta": -0.5}
+    assert (await client.post(base + "/timing", json=accept)).is_success
+    assert (await client.post(base + "/timing", json=accept)).status_code == 400
+    after = (await client.get(base)).json()
+    for key in ("bookmarks", "turns", "position", "duration"):
+        assert after[key] == before[key]
+    assert after["timing"]["proposal"] is None
+    assert after["cues"][0]["start"] == 16.342
+    assert after["cues"][0]["end"] == 19.195
+    assert after["cues"][0]["sourceStart"] == 14.2
+    assert after["cues"][0]["corrected"] == "能量恒等式"
+    assert after["chapters"][0]["children"][0]["start"] == 16.342
+    hits = (await client.get(f"/yanhe/courses/{cid}/search", params={"q": "能量"})).json()
+    assert {r["kind"]: r["start"] for r in hits} == {"书签": 15, "字幕": 16.342, "大纲": 16.342}
+    turn, ctx = tutor._snapshot(lib.root(), lid, 17, False)
+    assert ctx["cues"][0]["start"] == ctx["outline"][0]["start"] == 16.342
+    assert turn.lookup({"tool": "transcript", "start": 17})["cues"][0]["start"] == 16.342
+    assert not tutor._snapshot(lib.root(), lid, 15, False)[1]["cues"]
+    assert (
+        await client.post(base + "/upload/subtitles", files={"file": ("again.srt", subtitle)})
+    ).is_success
+    assert (await client.get(base)).json() == after
+    assert (await _run(client, lid, "align", source="camera"))["state"] == "done"
+    assert (await client.delete(base + "/video/camera")).is_success
+    detached = (await client.get(base)).json()
+    assert detached["timing"]["proposal"] is None
+    assert detached["cues"] == after["cues"]
+    assert (
+        await client.post(
+            base + "/timing", json={"action": "restore", "revision": detached["revision"]}
+        )
+    ).is_success
+    restored = (await client.get(base)).json()
+    assert restored["cues"] == before["cues"]
+    assert restored["chapters"] == before["chapters"]
+
+
+async def test_manual_timing_survives_rebuild_and_resets_only_for_new_captions(client, monkeypatch):
+    _, lid = await _local(client)
+    base = f"/yanhe/lectures/{lid}"
+
+    async def upload(text):
+        assert (
+            await client.post(base + "/upload/subtitles", files={"file": ("s.srt", text.encode())})
+        ).is_success
+
+    await upload(_TEXT)
+
+    async def edit(action, delta=0):
+        revision = (await client.get(base)).json()["revision"]
+        return await client.post(
+            base + "/timing", json={"action": action, "revision": revision, "delta": delta}
+        )
+
+    assert (await edit("accept")).status_code == 400
+    assert (await edit("adjust", -20)).status_code == 400
+    assert (await edit("adjust", -2.1)).is_success
+    assert (await edit("adjust", 0.6)).is_success
+
+    async def rebuild(cues, **opts):
+        assert opts["clock"]["offset"] == -1.5
+        assert cues[0]["start"] == 14.2
+        return dict(cues=cues, chapters=[{"title": "重建后的主题", "start": 14.2}])
+
+    monkeypatch.setattr(jobs.rebuild, "rebuild", rebuild)
+    assert (await _run(client, lid, "rebuild"))["state"] == "done"
+    rebuilt = (await client.get(base)).json()
+    assert rebuilt["cues"][0]["start"] == rebuilt["chapters"][0]["start"] == 12.7
+    await upload(_TEXT.replace("等式", "恒等式"))
+    fresh = (await client.get(base)).json()
+    assert fresh["cues"][0]["start"] == 14.2
+    assert fresh["timing"] == {"applied": None, "proposal": None}
+
+
+async def test_inconclusive_analysis_preserves_saved_timing_and_can_retry(client, monkeypatch):
+    from deeptutor.yanhe import alignment
+
+    _, lid = await _local(client)
+    base = f"/yanhe/lectures/{lid}"
+    await client.post(base + "/upload/subtitles", files={"file": ("s.srt", _TEXT.encode())})
+    await client.post(base + "/upload/screen", files={"file": ("s.mp4", b"empty")})
+    row = (await client.get(base)).json()
+    await client.post(
+        base + "/timing", json={"action": "adjust", "revision": row["revision"], "delta": -0.5}
+    )
+    initial = (await client.get(base)).json()
+    estimate = AsyncMock(side_effect=ValueError("证据不足。"))
+    monkeypatch.setattr(alignment, "estimate", estimate)
+    failed = await _run(client, lid, "align", source="screen", use_audio=True)
+    assert failed["state"] == "failed" and failed["error"] == "证据不足。"
+    assert estimate.await_args.kwargs["use_audio"] is True
+    assert (await client.get(base)).json() == initial
+    estimate.side_effect = None
+    estimate.return_value = dict(offset=2.5, scale=1, summary="建议", method="local")
+    assert (await _run(client, lid, "align", source="screen"))["state"] == "done"
+    pending = (await client.get(base)).json()
+    assert (
+        await client.post(
+            base + "/timing", json={"action": "discard", "revision": pending["revision"]}
+        )
+    ).is_success
+    assert (await client.get(base)).json()["timing"] == initial["timing"]
+
+
 async def test_sync_keeps_existing_id_progress_and_bookmarks(client):
     assert (await client.get("/yanhe/status")).json()["signed_in"]
     assert (await client.get("/yanhe/available")).json() == [_COURSE]

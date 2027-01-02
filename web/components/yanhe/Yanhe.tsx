@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useState, useRef, useCallback, type ReactNode } from 'react'
+import { useEffect, useState, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import {
   Sailboat,
+  AudioLines,
   Plus,
   ChevronRight,
   Download,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react'
 import { formatMediaTime as clock } from '@/lib/reading-media-time'
 import Player from './Player'
+import CaptionAlignment, { previewLesson, type Preview } from './CaptionAlignment'
 import Dialogue from './Dialogue'
 import {
   api,
@@ -43,7 +45,8 @@ import s from './Yanhe.module.css'
 
 const streams: Stream[] = ['screen', 'camera']
 const errorText = (e: unknown) => (e instanceof Error ? e.message : '操作未完成。')
-const friendly = (l: Lecture) => [l.date.slice(0, 16), l.title].filter(Boolean).join('　')
+const friendly = (l: Lecture) =>
+  [l.no_class ? '未上课' : '', l.date.slice(0, 16), l.title].filter(Boolean).join('　')
 function Panel({
   title,
   close,
@@ -255,7 +258,16 @@ export default function Yanhe() {
     detailRev = useRef(0)
   const course = courses.find(c => c.id === cid),
     lecture = course?.lectures.find(l => l.id === lid)
-  const current = data?.id === lid ? data : undefined
+  const [aligning, setAligning] = useState(false)
+  const [audioSource, setAudioSource] = useState<Stream>('screen')
+  const [draft, setDraft] = useState<Preview>()
+  const lesson = data?.id === lid ? data : undefined
+  const preview =
+    aligning && draft && draft.id === lid && draft.revision === lesson?.revision ? draft : undefined
+  const current = useMemo(
+    () => (lesson && preview ? previewLesson(lesson, preview) : lesson),
+    [lesson, preview]
+  )
   const activeJob = courses.some(c => c.lectures.some(l => l.job?.state === 'running'))
   const working = lecture?.job?.state === 'running'
   const coursePath = '/courses/' + cid,
@@ -304,6 +316,8 @@ export default function Yanhe() {
   }
   function open(id: string, seconds?: number) {
     if (lid !== id) {
+      setAligning(false)
+      setDraft(undefined)
       setData(undefined)
       setLid(id)
       setOutline(true)
@@ -353,6 +367,20 @@ export default function Yanhe() {
       return
     void act(() => api(path + '/job', { kind, use_audio: audio, use_frames: frames }))
   }
+  function showAlignment(show: boolean) {
+    setDraft(undefined)
+    setAligning(show)
+  }
+  function saveTiming(action: Preview['action'] | 'discard', delta: number) {
+    if (!lesson) return
+    void act(async () => {
+      await api(path + '/timing', { action, delta, revision: lesson.revision })
+      if (active.current === lid) {
+        setDraft(undefined)
+        await loadDetail(lid)
+      }
+    })
+  }
   function send(file: File, kind?: Kind) {
     if (
       kind === 'subtitles' &&
@@ -386,6 +414,7 @@ export default function Yanhe() {
           await api('/lectures/' + l.id + '/video/' + k, undefined, 'DELETE')
       } finally {
         setSelected([])
+        if (lid && active.current === lid) await loadDetail(lid)
         await reload()
       }
     }, false)
@@ -412,13 +441,26 @@ export default function Yanhe() {
       clearTimeout(timeout)
     }
   }, [cid, query])
+  const lessons = course?.lectures.filter(l => !l.no_class) ?? []
+  const skipped = course?.lectures.filter(l => l.no_class) ?? []
+  const grouped = (render: (l: Lecture, i: number) => ReactNode) => (
+    <>
+      {lessons.map(render)}
+      {skipped.length > 0 && (
+        <details className={s.noClass} open={lecture?.no_class}>
+          <summary>未上课（{skipped.length}）</summary>
+          {skipped.map(render)}
+        </details>
+      )}
+    </>
+  )
   const chooser = (
     <div className={s.options}>
-      {course?.lectures.map((l, i) => (
+      {grouped((l, i) => (
         <button key={l.id} aria-current={l.id === lid} onClick={() => open(l.id)}>
           <span>
             <small>
-              第 {i + 1} 讲　{l.date.slice(0, 16)}
+              {l.no_class ? '未上课' : `第 ${i + 1} 讲`}　{l.date.slice(0, 16)}
             </small>
             {l.title}
             <Status lecture={l} />
@@ -484,11 +526,30 @@ export default function Yanhe() {
             <Download size={15} />
             录像与字幕
           </button>
-          <button disabled={working || !lecture.lines} onClick={() => modal('rebuild')}>
+          <button
+            disabled={!current?.cues.length}
+            aria-pressed={aligning}
+            onClick={() => showAlignment(!aligning)}
+          >
+            <AudioLines size={15} />
+            字幕对齐{lesson?.timing?.proposal && !aligning ? ' · 待确认' : ''}
+          </button>
+          <button
+            disabled={working || !lecture.lines || !!preview}
+            onClick={() => modal('rebuild')}
+          >
             <Sparkles size={15} />
             重建
           </button>
-          <button aria-pressed={chat} onClick={() => setChat(v => !v)}>
+          <button
+            aria-pressed={chat && !aligning}
+            onClick={() => {
+              if (aligning) {
+                showAlignment(false)
+                setChat(true)
+              } else setChat(v => !v)
+            }}
+          >
             <MessagesSquare size={16} />
             导师
           </button>
@@ -521,7 +582,7 @@ export default function Yanhe() {
           style={
             {
               '--rail': left ? 'minmax(190px, 18%)' : '[no-rail]',
-              '--chat': chat ? 'minmax(300px, 27%)' : '[no-chat]',
+              '--chat': chat || aligning ? 'minmax(300px, 27%)' : '[no-chat]',
             } as React.CSSProperties
           }
         >
@@ -584,6 +645,7 @@ export default function Yanhe() {
               cues={current.cues}
               chapters={current.chapters}
               bookmarks={current.bookmarks}
+              onAudioSource={setAudioSource}
               onTime={v => {
                 time.current = v
               }}
@@ -600,8 +662,28 @@ export default function Yanhe() {
               }}
             />
           </div>
+          {aligning && lesson && (
+            <aside className={s.chat} aria-label="字幕对齐设置">
+              <CaptionAlignment
+                key={lid + ':' + lesson.revision}
+                lesson={lesson}
+                shown={current}
+                source={lecture.media[audioSource] ? audioSource : undefined}
+                preview={preview}
+                busy={working || busy}
+                setPreview={setDraft}
+                analyze={(source, speech) => {
+                  setDraft(undefined)
+                  void act(() => api(path + '/job', { kind: 'align', source, use_audio: speech }))
+                }}
+                save={saveTiming}
+                seek={at => open(lid, at)}
+                close={() => showAlignment(false)}
+              />
+            </aside>
+          )}
           {chat && (
-            <aside className={s.chat}>
+            <aside className={s.chat} style={aligning ? { display: 'none' } : undefined}>
               <Dialogue
                 sessionId={lid}
                 turns={current.turns}
@@ -629,7 +711,7 @@ export default function Yanhe() {
           <div>
             <h1>{course.title}</h1>
             <p>
-              {[course.teacher, course.term, course.lectures.length + ' 节回放']
+              {[course.teacher, course.term, lessons.length + ' 节回放']
                 .filter(Boolean)
                 .join(' · ')}
             </p>
@@ -664,16 +746,32 @@ export default function Yanhe() {
           <p>暂无回放，可以添加本地录像或稍后重新同步。</p>
         ) : (
           <div className={s.list}>
-            {course.lectures.map((l, i) => (
-              <button key={l.id} onClick={() => open(l.id)}>
-                <span className={s.no}>{String(i + 1).padStart(2, '0')}</span>
-                <span className={s.info}>
-                  <strong>{l.title}</strong>
-                  <small>{l.date.slice(0, 16) || '本地回放'}</small>
-                </span>
-                <Status lecture={l} />
-                <ChevronRight size={17} />
-              </button>
+            {grouped((l, i) => (
+              <div key={l.id} className={s.lectureRow}>
+                <button onClick={() => open(l.id)}>
+                  <span className={s.no}>{l.no_class ? '—' : String(i + 1).padStart(2, '0')}</span>
+                  <span className={s.info}>
+                    <strong>{l.title}</strong>
+                    <small>{l.date.slice(0, 16) || '本地回放'}</small>
+                  </span>
+                  <Status lecture={l} />
+                  <ChevronRight size={17} />
+                </button>
+                <button
+                  className={s.attendance}
+                  disabled={busy}
+                  aria-label={`${l.no_class ? '恢复课次' : '标为未上课'} · ${l.title} ${l.date}`}
+                  title={l.no_class ? '恢复到原来的课次顺序' : '折叠此课次，保留录像、字幕和笔记'}
+                  onClick={() =>
+                    act(
+                      () => api('/lectures/' + l.id + '/no-class', { no_class: !l.no_class }),
+                      false
+                    )
+                  }
+                >
+                  {l.no_class ? '恢复课次' : '标为未上课'}
+                </button>
+              </div>
             ))}
           </div>
         ))}
@@ -779,7 +877,7 @@ export default function Yanhe() {
           <button
             onClick={() => {
               setErr('')
-              void reload().catch(e => setErr(errorText(e)))
+              void (lid ? refreshLesson(lid) : reload()).catch(e => setErr(errorText(e)))
             }}
           >
             刷新
@@ -830,8 +928,9 @@ export default function Yanhe() {
                           (c.origin ? '延河 2.0' : '本地课程')}
                       </span>
                       <small>
-                        {c.lectures.length} 节回放　{c.lectures.filter(l => l.topics).length}{' '}
-                        节已重建　{c.bookmarks.length} 条书签
+                        {c.lectures.filter(l => !l.no_class).length} 节回放{'　'}
+                        {c.lectures.filter(l => !l.no_class && l.topics).length} 节已重建　
+                        {c.bookmarks.length} 条书签
                       </small>
                     </button>
                   ))}

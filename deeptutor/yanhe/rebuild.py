@@ -15,6 +15,8 @@ import shutil
 import subprocess
 from typing import Any
 
+from . import timing
+
 logger = logging.getLogger(__name__)
 
 _CLOCK = r"(?:\d{1,3}:)?[0-5]?\d:[0-5]\d(?:[.,]\d{1,3})?"
@@ -364,7 +366,11 @@ def _sample_checks(cues: list[dict], checks: list[tuple[int, str]], kind: str) -
 
 
 async def _review(
-    cues: list[dict], checks: list[tuple[int, str]], video: Path, warnings: list[str]
+    cues: list[dict],
+    checks: list[tuple[int, str]],
+    video: Path,
+    warnings: list[str],
+    clock: dict | None = None,
 ) -> None:
     evidence: dict[int, dict] = {}
     for kind, extract, warning in [
@@ -373,7 +379,7 @@ async def _review(
     ]:
         for i in _sample_checks(cues, checks, kind):
             cue = cues[i - 1]
-            seconds = (cue["start"] + cue["end"]) / 2
+            seconds = timing.seconds((cue["start"] + cue["end"]) / 2, clock)
             try:
                 async with asyncio.timeout(90):
                     extra = _line(await extract(video, seconds), 1000)
@@ -438,6 +444,7 @@ async def rebuild(
     progress: Callable[[int], None] | None = None,
     use_audio: bool = False,
     use_frames: bool = False,
+    clock: dict | None = None,
 ) -> dict:
     """Build a fresh version, leaving the original and any earlier result untouched."""
     if not cues or len(cues) > _MAX_CUES:
@@ -464,7 +471,12 @@ async def rebuild(
     references = _references(materials)
     for ids in _batches(clean):
         batch = [
-            {"id": i, "start": clean[i - 1]["start"], "text": clean[i - 1]["text"]} for i in ids
+            {
+                "id": i,
+                "start": timing.seconds(clean[i - 1]["start"], clock),
+                "text": clean[i - 1]["text"],
+            }
+            for i in ids
         ]
         payload = {
             "lecture": title[:300],
@@ -502,7 +514,7 @@ async def rebuild(
     if not successes:
         raise ValueError("后台模型未能生成课堂大纲，请检查模型配置后重试。原始字幕已保留。")
     if checks and video:
-        await _review(clean, checks, video, warnings)
+        await _review(clean, checks, video, warnings, clock)
     report(90)
     chapters = await _chapters(topics, clean, warnings)
     report(100)

@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from . import library as lib
-from . import rebuild, sources
+from . import rebuild, sources, timing
 
 logger = logging.getLogger(__name__)
 _tasks = set()
@@ -19,11 +19,14 @@ def enqueue(folder, lid, kind, **options):
     with lib.database(folder, write=True) as db:
         row = lib.get(db, "lectures", lid)
         lib.idle(db, lid)
-        if kind == "rebuild" and row["cues"] == "[]":
+        if kind in ("rebuild", "align") and row["cues"] == "[]":
             raise ValueError("请先下载或导入带时间的字幕。")
-        if kind != "rebuild" and not row["origin"]:
+        if kind not in ("rebuild", "align") and not row["origin"]:
             raise ValueError("本地课次请直接上传文件。")
-        if kind in lib.media_files(folder, db, lid):
+        files = lib.media_files(folder, db, lid)
+        if kind == "align" and options.get("source") not in files:
+            raise ValueError("请先下载或导入要对齐的录像。")
+        if kind in files:
             raise ValueError("该画面已下载。")
         db.execute(
             "INSERT OR REPLACE INTO jobs VALUES(?,?,?,0,'running','',?)",
@@ -62,7 +65,7 @@ def materials(db, cid):
     return "\n".join(pieces)[:100000]
 
 
-async def run(folder: Path, lid, token, kind, *, use_audio=False, use_frames=False):
+async def run(folder: Path, lid, token, kind, *, use_audio=False, use_frames=False, source=None):
     def update(progress, state="running", error=""):
         with lib.database(folder, write=True) as db:
             db.execute(
@@ -85,10 +88,19 @@ async def run(folder: Path, lid, token, kind, *, use_audio=False, use_frames=Fal
             row = lib.get(db, "lectures", lid)
             course = lib.get(db, "courses", row["course"])
             files = lib.media_files(folder, db, lid)
+            clock = timing.read(db, lid)["applied"]
             reference = materials(db, row["course"]) if kind == "rebuild" else ""
         update(2)
-        if kind == "rebuild":
-            video = files.get("screen") or files.get("camera")
+        if kind == "align":
+            from .alignment import estimate
+
+            result = await estimate(
+                files[source], json.loads(row["cues"]), use_audio=use_audio, progress=update
+            )
+        elif kind == "rebuild":
+            video = (
+                files.get((clock or {}).get("source")) or files.get("screen") or files.get("camera")
+            )
             result = await rebuild.rebuild(
                 json.loads(row["cues"]),
                 title=course["title"] + " · " + row["title"],
@@ -97,6 +109,7 @@ async def run(folder: Path, lid, token, kind, *, use_audio=False, use_frames=Fal
                 progress=update,
                 use_audio=use_audio,
                 use_frames=use_frames,
+                clock=clock,
             )
         else:
             path, new = await sources.download_info(course["origin"], row["origin"], kind)
@@ -107,7 +120,9 @@ async def run(folder: Path, lid, token, kind, *, use_audio=False, use_frames=Fal
                 "SELECT 1 FROM jobs WHERE lecture=? AND token=?", (lid, token)
             ).fetchone():
                 return
-            if kind in ("rebuild", "subtitles"):
+            if kind == "align":
+                timing.propose(db, row, source, result)
+            elif kind in ("rebuild", "subtitles"):
                 lib.set_contents(
                     db, lid, revision=row["revision"] if kind == "rebuild" else None, **result
                 )

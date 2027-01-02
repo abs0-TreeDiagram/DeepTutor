@@ -1,0 +1,32 @@
+.panel,
+.panel section {
+  display: grid;
+  gap: 10px;
+}
+.panel section {
+  border-top: 1px solid var(--border);
+  padding-block: 14px 4px;
+}
+.panel label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.panel section.result {
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+  background: var(--wash);
+  border-radius: 10px;
+  padding: 12px;
+}
+.panel .result strong,
+.panel a {
+  color: var(--primary);
+}
+.panel a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.panel button {
+  background: var(--muted);
+}

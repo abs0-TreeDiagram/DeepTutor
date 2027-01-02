@@ -217,6 +217,27 @@
 .list strong {
   font-size: 15px;
 }
+.lectureRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.root .list .attendance,
+.noClass summary {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.noClass summary {
+  padding: 12px 8px;
+  cursor: pointer;
+}
+.noClass summary:hover,
+.root .list .attendance:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.options .noClass button {
+  width: 100%;
+}
 .info {
   flex: 1;
   min-width: 0;

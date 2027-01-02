@@ -61,7 +61,7 @@ class _Turn:
         self, lecture: str, record: dict, start: float, end: float, *, latest: bool = False
     ) -> list[dict]:
         rows, budget = [], 9600
-        cues = json.loads(record["cues"])
+        cues = record["cues"]
         for cue in reversed(cues) if latest else cues:
             if cue["start"] > end or cue["end"] < start:
                 continue
@@ -74,7 +74,7 @@ class _Turn:
 
     def outline(self, lecture: str, record: dict, start: float = 0) -> list[dict]:
         result, budget = [], 6000
-        chapters = json.loads(record["chapters"])
+        chapters = record["chapters"]
         for index, chapter in enumerate(chapters):
             if index + 1 < len(chapters) and chapters[index + 1]["start"] <= start:
                 continue
@@ -164,7 +164,7 @@ class _Turn:
             if alias not in self.lectures:
                 return {"error": "当前课程没有该课次。"}
             lid = self.lectures[alias]["id"]
-            record = lib.get(db, "lectures", lid)
+            record = lib.playback(db, lid)
             if record["course"] != self.course:
                 return {"error": "当前课程没有该课次。"}
             start = call.get(
@@ -236,7 +236,7 @@ class _Turn:
 
 def _snapshot(folder: Path, lid: str, seconds: float, frames: bool) -> tuple[_Turn, dict]:
     with lib.database(folder) as db:
-        record = lib.get(db, "lectures", lid)
+        record = lib.playback(db, lid)
         cid = record["course"]
         course = lib.get(db, "courses", cid)
         lectures = {
@@ -262,7 +262,7 @@ def _snapshot(folder: Path, lid: str, seconds: float, frames: bool) -> tuple[_Tu
         alias = next(key for key, row in lectures.items() if row["id"] == lid)
         turn = _Turn(folder, cid, alias, seconds, lectures, documents, frames)
         chapter = next(
-            (node for node in reversed(json.loads(record["chapters"])) if node["start"] <= seconds),
+            (node for node in reversed(record["chapters"]) if node["start"] <= seconds),
             None,
         )
         current = {}

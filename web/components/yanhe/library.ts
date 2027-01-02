@@ -4,9 +4,17 @@ import type { Bookmark, Chapter, Cue } from './Player'
 
 export type Remote = { id: string; title: string; teacher: string; term: string }
 export type Video = 'screen' | 'camera'
-export type Kind = Video | 'subtitles' | 'rebuild'
+export type Kind = Video | 'subtitles' | 'rebuild' | 'align'
+export type CaptionClock = {
+  offset: number
+  scale: number
+  source?: Video
+  summary: string
+  method: string
+}
 export type Lecture = {
   id: string
+  no_class: boolean
   origin: string | null
   title: string
   date: string
@@ -25,6 +33,9 @@ export type Course = Remote & {
 }
 export type Detail = {
   id: string
+  no_class: boolean
+  revision: number
+  timing?: { applied: CaptionClock | null; proposal: CaptionClock | null }
   position: number
   cues: Cue[]
   chapters: Chapter[]
@@ -53,6 +64,7 @@ export const labels = {
   camera: '教室录像',
   subtitles: '平台字幕',
   rebuild: '回放重建',
+  align: '字幕对齐',
 }
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const form = body instanceof FormData

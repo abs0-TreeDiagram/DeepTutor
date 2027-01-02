@@ -17,6 +17,7 @@ function lecture() {
     ],
     bookmarks: [{ id: 'book', start: 12, end: 20, note: '旧笔记', tag: '重点' }],
     onTime: vi.fn(),
+    onAudioSource: vi.fn(),
     onProgress: vi.fn(),
     onBookmark: vi.fn().mockResolvedValue(undefined),
     onDeleteBookmark: vi.fn().mockResolvedValue(undefined),
@@ -68,9 +69,13 @@ describe('课堂回放', () => {
     const props = lecture()
     const view = render(<Player {...props} />)
     const screenVideo = video()
-    for (const rate of [0.6, 1, 2, 3, 5, 10]) {
+    const rates = [0.6, 1, 1.5, 2, 3, 10]
+    const buttons = within(screen.getByRole('group', { name: '播放倍速' })).getAllByRole('button')
+    expect(buttons.map(b => b.textContent)).toEqual(rates.map(r => r + '×'))
+    for (const rate of rates) {
       click(rate + '×')
       expect(screenVideo.playbackRate).toBe(rate)
+      expect(screenVideo.muted).toBe(rate === 10)
     }
     view.rerender(<Player {...props} sessionId="lecture-2" />)
     const second = video()
@@ -79,20 +84,54 @@ describe('课堂回放', () => {
     expect(second.playbackRate).toBe(2)
     fireEvent.keyDown(document, { code: 'KeyF' })
     expect(second.playbackRate).toBe(5)
+    expect(second.muted).toBe(false)
     fireEvent.keyUp(document, { code: 'KeyF' })
     expect(second.playbackRate).toBe(2)
     fireEvent.keyDown(document, { code: 'KeyF', shiftKey: true })
     expect(second.playbackRate).toBe(10)
+    expect(second.muted).toBe(true)
     fireEvent.blur(window)
     expect(second.playbackRate).toBe(2)
+    expect(second.muted).toBe(false)
     fireEvent.keyDown(screen.getByLabelText('搜索字幕'), { key: ']' })
     expect(second.playbackRate).toBe(2)
+  })
+
+  it('restores volume and manual mute independently when leaving 10×', () => {
+    const props = lecture()
+    const view = render(<Player {...props} />)
+    const media = video()
+    fireEvent.change(screen.getByLabelText('音量'), { target: { value: '0.35' } })
+    click('3×')
+    fireEvent.keyDown(document, { key: ']' })
+    expect(media.playbackRate).toBe(10)
+    expect(media.muted).toBe(true)
+    expect(screen.getByLabelText('音量')).toBeDisabled()
+    expect(screen.getByLabelText('10× 自动静音')).toBeDisabled()
+    fireEvent.keyDown(document, { key: '[' })
+    expect(media.playbackRate).toBe(3)
+    expect(media.muted).toBe(false)
+    expect(media.volume).toBe(0.35)
+    click('静音')
+    fireEvent.keyDown(document, { code: 'KeyF', shiftKey: true })
+    fireEvent.keyUp(document, { code: 'KeyF' })
+    expect(media.muted).toBe(true)
+    click('10×')
+    click('1.5×')
+    expect(media.muted).toBe(true)
+    click('打开声音')
+    expect(media.muted).toBe(false)
+    expect(media.volume).toBe(0.35)
+    click('10×')
+    view.rerender(<Player {...props} sessionId="lecture-2" />)
+    expect(video().playbackRate).toBe(1.5)
   })
 
   it('keeps the camera silent and on the same clock in dual mode, then carries the position to camera mode', () => {
     const props = lecture()
     render(<Player {...props} cameraUrl="/media/camera" />)
     const screenVideo = video()
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('screen')
     click('双画面')
     const camera = video('教室录像')
     expect(camera.muted).toBe(true)
@@ -100,19 +139,46 @@ describe('课堂回放', () => {
     screenVideo.currentTime = 18
     fireEvent.timeUpdate(screenVideo)
     expect(camera.currentTime).toBe(18)
-    click('5×')
-    expect(camera.playbackRate).toBe(5)
+    click('10×')
+    expect(camera.playbackRate).toBe(10)
+    expect(screenVideo.muted).toBe(true)
     click('教室')
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('camera')
     expect(screen.queryByLabelText('屏幕录像')).toBeNull()
     const activeCamera = screen.getByLabelText('教室录像') as HTMLVideoElement
     Object.defineProperties(activeCamera, { duration: { value: 182 }, readyState: { value: 4 } })
     fireEvent.loadedMetadata(activeCamera)
     expect(activeCamera.currentTime).toBe(18)
+    expect(activeCamera.muted).toBe(true)
+    expect(activeCamera.playbackRate).toBe(10)
+    click('2×')
     expect(activeCamera.muted).toBe(false)
-    expect(activeCamera.playbackRate).toBe(5)
     activeCamera.currentTime = 27
     fireEvent.pause(activeCamera)
     expect(props.onProgress).toHaveBeenLastCalledWith(27, 200)
+    click('双画面')
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('screen')
+    expect(video('教室录像').muted).toBe(true)
+  })
+
+  it('reports the actual audio source when a recording is added, removed or too short', () => {
+    const props = lecture()
+    const view = render(<Player {...props} screenUrl={undefined} />)
+    expect(props.onAudioSource).not.toHaveBeenCalled()
+    view.rerender(<Player {...props} screenUrl={undefined} cameraUrl="/media/camera" />)
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('camera')
+    view.rerender(<Player {...props} cameraUrl="/media/camera" />)
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('screen')
+    const media = video()
+    media.currentTime = 175
+    click('教室')
+    const short = screen.getByLabelText('教室录像')
+    Object.defineProperty(short, 'duration', { value: 150 })
+    fireEvent.loadedMetadata(short)
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('screen')
+    expect(video().currentTime).toBe(175)
+    view.rerender(<Player {...props} screenUrl={undefined} cameraUrl="/media/camera" />)
+    expect(props.onAudioSource).toHaveBeenLastCalledWith('camera')
   })
 
   it('keeps the caption strip through gaps and starts each long cue at the top', () => {

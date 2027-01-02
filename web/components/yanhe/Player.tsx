@@ -38,12 +38,20 @@ import { browserStorage } from '@/shared/storage'
 import Tooltip from '@/shared/ui/Tooltip'
 import s from './Player.module.css'
 
-export type Cue = { start: number; end: number; text: string; corrected?: string }
+export type Cue = {
+  start: number
+  end: number
+  sourceStart?: number
+  sourceEnd?: number
+  text: string
+  corrected?: string
+}
 export type Chapter = {
   start: number
+  sourceStart?: number
   title: string
   summary?: string
-  children?: { start: number; title: string }[]
+  children?: { start: number; sourceStart?: number; title: string }[]
 }
 export type Bookmark = { id: string; start: number; end?: number | null; note: string; tag: string }
 type Draft = Omit<Bookmark, 'id'> & { id?: string }
@@ -58,12 +66,13 @@ type PlayerProps = {
   initialDuration?: number
   seekTo?: { seconds: number; seq: number }
   onTime: (seconds: number) => void
+  onAudioSource?: (kind: 'screen' | 'camera') => void
   onProgress: (seconds: number, duration: number) => void
   onBookmark: (item: Draft) => Promise<void>
   onDeleteBookmark: (id: string) => Promise<void>
 }
 
-const SPEEDS = [0.6, 1, 2, 3, 5, 10]
+const SPEEDS = [0.6, 1, 1.5, 2, 3, 10]
 const SPEED_KEY = 'dt:yanhe:playback-rate'
 const modes = { screen: '屏幕', camera: '教室', both: '双画面' }
 
@@ -430,6 +439,7 @@ function SessionPlayer({
   initialDuration = 0,
   seekTo,
   onTime,
+  onAudioSource,
   onProgress,
   onBookmark,
   onDeleteBookmark,
@@ -463,14 +473,21 @@ function SessionPlayer({
   const lastWrite = useRef(0)
   const resume = useRef(false)
   const notice = useRef<number | undefined>(undefined)
-  const callbacks = useRef({ onProgress, onTime })
+  const callbacks = useRef({ onProgress, onTime, onAudioSource })
   useLayoutEffect(() => {
-    callbacks.current = { onProgress, onTime }
-  }, [onProgress, onTime])
+    callbacks.current = { onProgress, onTime, onAudioSource }
+  }, [onProgress, onTime, onAudioSource])
   const both = Boolean(screenUrl && cameraUrl)
   const dual = both && mode === 'both'
-  const url = both ? (mode === 'camera' ? cameraUrl : screenUrl) : screenUrl || cameraUrl
+  const audioSource = cameraUrl && (!screenUrl || mode === 'camera') ? 'camera' : 'screen'
+  const url = audioSource === 'camera' ? cameraUrl : screenUrl
+  useLayoutEffect(() => {
+    if (url) callbacks.current.onAudioSource?.(audioSource)
+  }, [audioSource, dual, url])
   const speed = boost || rate
+  // Browsing at 10× must not change the learner's own mute or volume setting.
+  const autoMuted = speed === 10
+  const outputMuted = autoMuted || muted
   const current = activeIndex(cues, time)
   const activeCue = cues[current]
   const chapter = chapters[activeIndex(chapters, time)]
@@ -576,7 +593,7 @@ function SessionPlayer({
     if (main.current) main.current.volume = volume
   }, [volume, url])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!main.current) return
     try {
       main.current.defaultPlaybackRate = main.current.playbackRate = speed
@@ -698,17 +715,17 @@ function SessionPlayer({
                 src={url}
                 key={'main:' + url}
                 ref={main}
-                muted={muted}
+                muted={outputMuted}
                 preload="metadata"
                 playsInline
-                aria-label={url === screenUrl ? '屏幕录像' : '教室录像'}
+                aria-label={audioSource === 'screen' ? '屏幕录像' : '教室录像'}
                 onClick={toggle}
                 onLoadedMetadata={e => {
                   const media = e.currentTarget
                   if (Number.isFinite(media.duration) && media.duration > 0) {
                     setMediaLength(media.duration)
                     // Keep one canonical duration when the two recordings have different lengths.
-                    if (url === screenUrl || (!screenUrl && !storedLength.current)) {
+                    if (audioSource === 'screen' || (!screenUrl && !storedLength.current)) {
                       if (
                         storedLength.current &&
                         Math.abs(storedLength.current - media.duration) > 5
@@ -795,7 +812,7 @@ function SessionPlayer({
             </div>
             {captions && cues.length > 0 && (
               <div className={s.caption} role="group" aria-label="当前字幕">
-                {activeCue && activeCue.end >= time && (
+                {activeCue && activeCue.end > time && (
                   <span key={`${current}:${original}`}>{cueText(activeCue, original)}</span>
                 )}
               </div>
@@ -866,7 +883,8 @@ function SessionPlayer({
                 </div>
                 <button
                   type="button"
-                  aria-label={muted || !volume ? '打开声音' : '静音'}
+                  aria-label={autoMuted ? '10× 自动静音' : muted || !volume ? '打开声音' : '静音'}
+                  disabled={autoMuted}
                   onClick={() => {
                     if (volume === 0) {
                       setVolume(1)
@@ -874,7 +892,7 @@ function SessionPlayer({
                     } else setMuted(!muted)
                   }}
                 >
-                  {muted || !volume ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                  {outputMuted || !volume ? <VolumeX size={17} /> : <Volume2 size={17} />}
                 </button>
                 <input
                   className={s.volume}
@@ -883,7 +901,8 @@ function SessionPlayer({
                   min="0"
                   max="1"
                   step="0.05"
-                  value={muted ? 0 : volume}
+                  disabled={autoMuted}
+                  value={outputMuted ? 0 : volume}
                   onChange={e => {
                     setVolume(+e.target.value)
                     setMuted(false)
@@ -918,7 +937,7 @@ function SessionPlayer({
           </div>
           <div className={s.tools}>
             <span>{chapter?.title}</span>
-            <span role="status">{status}</span>
+            <span role="status">{status || (boost === 5 ? '临时 5×' : '')}</span>
             <Tooltip label="按 B 快速标记当前位置">
               <button type="button" onClick={() => void mark(false)}>
                 <BookmarkPlus size={14} />
@@ -976,7 +995,7 @@ function SessionPlayer({
         </div>
         {url && (
           <p className={s.hint}>
-            按 [ 或 ] 逐档调速，按住 F 临时加速至 5×，按住 Shift + F 加速至 10×。
+            按 [ 或 ] 逐档调速，按住 F 临时加速至 5×，按住 Shift + F 加速至 10×。10× 时自动静音。
           </p>
         )}
       </div>

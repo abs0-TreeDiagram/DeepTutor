@@ -1,5 +1,5 @@
 {
-  "fingerprint": "af1612dfd6f6d7bd06564195af84eaf519d62ed5695d4b6cb71b98d2acdf9e28",
+  "fingerprint": "003118f5930240c64ac11755b47e67ce4f3d2b8aab484ab7b86603d4f0c5df58",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3450,6 +3450,14 @@
         ]
       },
       {
+        "path": "/lectures/{lid}/timing",
+        "name": "save_timing",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/lectures/{lid}/progress",
         "name": "progress",
         "kind": "http",
@@ -3524,6 +3532,14 @@
       {
         "path": "/lectures/{lid}/ask",
         "name": "ask",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/lectures/{lid}/no-class",
+        "name": "mark_no_class",
         "kind": "http",
         "methods": [
           "POST"
