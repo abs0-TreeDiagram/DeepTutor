@@ -381,14 +381,14 @@
   resize: vertical;
   min-height: 74px;
 }
-@container (max-width: 699px) {
+@container (max-width: 839px) {
   .speeds {
     width: 100%;
     order: 2;
     margin-top: 4px;
   }
   .speeds button {
-    flex: 1;
+    flex: 1 0 auto;
     font-size: 13px;
   }
   .controls time {
@@ -396,6 +396,14 @@
   }
 }
 @container (max-width: 470px) {
+  .controls .row .speeds button {
+    padding-inline: 2px;
+    font-size: clamp(10px, 3.2cqw, 13px);
+    white-space: nowrap;
+  }
+  .speeds {
+    flex-wrap: wrap;
+  }
   .volume {
     display: none;
   }

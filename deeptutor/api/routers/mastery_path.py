@@ -29,6 +29,7 @@ from deeptutor.learning.models import (
     MasteryTopic,
     ProjectPolicy,
     ProjectSpec,
+    QuizSettings,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
     TopicMetadata,
@@ -326,7 +327,8 @@ class TopicStatusRequest(BaseModel):
 
 class EditTopicMapRequest(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
-    modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
+    # The limit is checked against the stored path type in edit_topic_map.
+    modules: list[ModuleInput]
 
 
 class EditTopicSourcesRequest(BaseModel):
@@ -525,6 +527,7 @@ def _topic_payload_from_snapshot(
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
+        **({"classroom": progress.classroom.model_dump()} if progress.classroom else {}),
         "project_policy": progress.project_policy.model_dump() if progress.project_policy else None,
         "tutorial_projects": [p.model_dump() for p in progress.tutorial_projects],
         "retired_project_ids": progress.retired_project_ids,
@@ -861,6 +864,26 @@ async def edit_topic_sources(path_id: str, body: EditTopicSourcesRequest):
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
+@router.get("/topics/{path_id}/quiz-settings")
+async def get_quiz_settings(path_id: str) -> QuizSettings:
+    _validate_book_id(path_id)
+    store = LearningStore()
+    if not await asyncio.to_thread(store.exists, path_id):
+        raise HTTPException(404, "Topic not found")
+    return await asyncio.to_thread(store.quiz_settings, path_id)
+
+
+@router.put("/topics/{path_id}/quiz-settings")
+async def update_quiz_settings(path_id: str, body: QuizSettings) -> QuizSettings:
+    _validate_book_id(path_id)
+    store = LearningStore()
+    if await asyncio.to_thread(store.is_topic_archived, path_id):
+        raise HTTPException(409, "Restore this topic before changing its quiz settings.")
+    if not await asyncio.to_thread(store.set_quiz_settings, path_id, body):
+        raise HTTPException(404, "Topic not found")
+    return body
+
+
 @router.get("/topics/{path_id}/review-settings")
 async def get_review_settings(path_id: str):
     _validate_book_id(path_id)
@@ -1111,11 +1134,18 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
     if body.expected_revision is not None and body.expected_revision != progress.version:
         raise HTTPException(status_code=409, detail=conflict)
     existing_modules = {module.id: module for module in progress.modules}
+    if progress.classroom:
+        ids = [m.id for m in body.modules]
+        requested = set(ids)
+        if ids != [mid for mid in existing_modules if mid in requested]:
+            raise HTTPException(422, "请通过更新大纲按课次加入章节。")
+        if not ids and body.expected_revision is None:
+            raise HTTPException(409, conflict)
     existing_points = {
         point.id: point for module in progress.modules for point in module.knowledge_points
     }
     try:
-        modules = materialize_modules(
+        modules = [] if progress.classroom and not body.modules else materialize_modules(
             path_id,
             _module_payloads(body.modules),
             strict=True,
@@ -1124,11 +1154,13 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
             existing_objective_counts={
                 module.id: len(module.knowledge_points) for module in progress.modules
             },
-            module_limit=MAX_MODULE_LIMIT,
+            module_limit=None if progress.classroom else MAX_MODULE_LIMIT,
         )
     except TopicGenerationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     for module, submitted in zip(modules, body.modules, strict=True):
+        if progress.classroom:
+            module.name = existing_modules[module.id].name
         if module.id in existing_modules and "objective" not in submitted.model_fields_set:
             module.objective = existing_modules[module.id].objective
         for point, item in zip(module.knowledge_points, submitted.knowledge_points, strict=True):
@@ -1245,6 +1277,8 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     if await asyncio.to_thread(store.is_topic_archived, path_id):
         raise HTTPException(status_code=409, detail=str(ArchivedTopicError()))
     progress = await asyncio.to_thread(store.load, path_id)
+    if requested == "outline" and progress and progress.classroom:
+        raise HTTPException(409, "课堂大纲由学习者按课次更新。")
     has_outline = progress is not None and any(
         module.knowledge_points for module in progress.modules
     )

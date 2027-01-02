@@ -67,6 +67,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Study history summary",
     detail: "Summarizes earlier messages in this study session for the tutor.",
   },
+  mastery_quiz_review: {
+    label: "Quiz review",
+    detail: "Solves each question independently and checks for ambiguity before publication.",
+  },
   reading_ask_hint: {
     label: "Reading composer hint",
     detail: "Offers a question grounded in the page you are on.",

@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Soru tercihleri",
+  "Strict quiz verification": "Sıkı soru doğrulaması",
+  "All questions are solved independently. Strict mode also checks course sources.": "Tüm sorular bağımsız çözülür. Sıkı modda ders kaynakları da denetlenir.",
+  "Preferred difficulty": "Tercih edilen zorluk",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Eğitmen zorluğu ayarlayabilir. Seçimi kaldırmak için aynı düzeyi tekrar seçin.",
+  "The tutor chooses the difficulty.": "Zorluğu eğitmen belirler.",
+  "Could not load or save quiz preferences.": "Soru tercihleri yüklenemedi veya kaydedilemedi.",
+  "Quiz review": "Soru doğrulaması",
+  "Solves each question independently and checks for ambiguity before publication.": "Yayımlamadan önce her soruyu bağımsız çözer ve belirsizlikleri denetler.",
   "studyProgress.title": "Öğrenme ilerlemesi",
   "studyProgress.open": "Öğrenme ilerlemesi, {{total}} konudan {{mastered}} tanesi öğrenildi",
   "studyProgress.course": "Ders",

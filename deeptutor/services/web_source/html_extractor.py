@@ -323,7 +323,75 @@ def _remove_element(el) -> None:
         parent.remove(el)
 
 
-def extract_article_markdown(raw_html: str, base_url: str = "") -> tuple[str, str]:
+def _mathml_text(el) -> str:
+    """Recover common expressions when there is no TeX annotation."""
+    tag = _tag_name(el)
+    if not tag or tag in ("annotation", "annotation-xml", *_STRIP_TAGS):
+        return ""
+    parts = [_mathml_text(child) for child in el]
+    if len(parts) == 2:
+        left, right = parts
+        if tag == "mfrac":
+            return rf"\frac{{{left}}}{{{right}}}"
+        if tag in ("msup", "msub"):
+            return left + ("^" if tag == "msup" else "_") + "{" + right + "}"
+    if len(parts) == 3 and tag == "msubsup":
+        return f"{parts[0]}_{{{parts[1]}}}^{{{parts[2]}}}"
+    if tag == "msqrt":
+        return r"\sqrt{" + "".join(parts) + "}"
+    return (el.text or "").strip() + "".join(parts)
+
+
+def _preserve_math(root) -> None:
+    """Keep TeX in MathJax/KaTeX and mathematical HTML instead of flattening glyphs."""
+    for el in root.xpath(".//math | .//script[@type] | .//sup | .//sub"):
+        tag = _tag_name(el)
+        if tag == "script":
+            mime, _, options = el.get("type", "").partition(";")
+            if mime.strip().lower() != "math/tex":
+                continue
+            tex = (el.text or "").strip()
+            display = "display" in options.lower()
+        elif tag == "math":
+            tex = (el.get("alttext") or "").strip()
+            for annotation in el.xpath(".//annotation[@encoding]"):
+                if annotation.get("encoding", "").lower() in ("application/x-tex", "text/x-tex"):
+                    tex = (annotation.text or "").strip() or tex
+                    break
+            if not tex:
+                tex = _mathml_text(el)
+            if not tex:
+                continue
+            display = el.get("display") == "block"
+            # KaTeX and MediaWiki ship an accessible formula plus a visual copy.
+            for parent in el.iterancestors():
+                if parent is root:
+                    break
+                classes = set((parent.get("class") or "").split())
+                if classes.intersection(("katex", "mwe-math-element")):
+                    el = parent
+                    break
+        elif tag in ("sub", "sup"):
+            if el.xpath("./a | ancestor::pre | ancestor::code"):
+                continue
+            text = el.text_content().strip()
+            if text:
+                el.clear(keep_tail=True)
+                el.tag = "span"
+                el.text = ("^" if tag == "sup" else "_") + "{" + text + "}"
+            continue
+        else:
+            continue
+        if tex:
+            # Convert only the non-executable math/tex payload into plain text.
+            el.clear(keep_tail=True)
+            el.tag = "span"
+            el.text = f"\n\n$$\n{tex}\n$$\n\n" if display else "$" + tex + "$"
+
+
+def extract_article_markdown(
+    raw_html: str, base_url: str = "", *, preserve_math: bool = False
+) -> tuple[str, str]:
     """Extract ``(title, markdown)`` from a doc-site HTML page.
 
     Falls back to full-body text if no article container is found, but
@@ -356,6 +424,8 @@ def extract_article_markdown(raw_html: str, base_url: str = "") -> tuple[str, st
     # mutating the whole document first can detach the only useful root because
     # a framework happened to use a chrome-like word in an ancestor class.
     content_el = _select_content_element(tree)
+    if preserve_math:
+        _preserve_math(content_el)
 
     # Remove boilerplate elements within the selected article only.  Site-wide
     # navigation is normally outside this root; these rules handle embedded

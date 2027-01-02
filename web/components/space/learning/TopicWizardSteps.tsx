@@ -118,6 +118,7 @@ export function GoalStep({
 }
 
 export function SourcesStep({
+  knowledgeOnly = false,
   library,
   loading,
   selected,
@@ -125,6 +126,7 @@ export function SourcesStep({
   childLists,
   onExpand,
 }: {
+  knowledgeOnly?: boolean
   library: SourceLibrary
   loading: boolean
   selected: Set<string>
@@ -197,6 +199,7 @@ export function SourcesStep({
         className="flex gap-1 overflow-x-auto border-b border-border"
       >
         {groups
+            .filter(item => !knowledgeOnly || item.key === 'knowledgeBases')
           .filter(item => item.key !== 'partners' || library.partners.length)
           .map(item => (
             <button

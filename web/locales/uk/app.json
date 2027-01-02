@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Налаштування запитань",
+  "Strict quiz verification": "Сувора перевірка",
+  "All questions are solved independently. Strict mode also checks course sources.": "Усі завдання розв’язуються незалежно. У суворому режимі також перевіряються джерела курсу.",
+  "Preferred difficulty": "Бажана складність",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Викладач може змінити рівень. Виберіть той самий рівень ще раз, щоб скасувати вибір.",
+  "The tutor chooses the difficulty.": "Викладач визначає складність.",
+  "Could not load or save quiz preferences.": "Не вдалося завантажити або зберегти налаштування запитань.",
+  "Quiz review": "Перевірка завдань",
+  "Solves each question independently and checks for ambiguity before publication.": "Незалежно розв’язує кожне завдання та перевіряє його на неоднозначність перед публікацією.",
   "studyNotes.open": "Нотатки",
   "studyNotes.all": "Усі нотатки",
   "studyNotes.courseNotes": "Нотатки курсу",

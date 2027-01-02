@@ -72,7 +72,7 @@ type PlayerProps = {
   onDeleteBookmark: (id: string) => Promise<void>
 }
 
-const SPEEDS = [0.6, 1, 1.5, 2, 3, 10]
+const SPEEDS = [0.75, 1, 1.5, 2, 3, 4, 5, 10]
 const SPEED_KEY = 'dt:yanhe:playback-rate'
 const modes = { screen: '屏幕', camera: '教室', both: '双画面' }
 
@@ -460,7 +460,8 @@ function SessionPlayer({
   const [muted, setMuted] = useState(false)
   const [rate, setRate] = useState(() => {
     const stored = Number(browserStorage.readRaw('local', SPEED_KEY))
-    return stored <= 3 && SPEEDS.includes(stored) ? stored : 1
+    if (stored === 0.6) return 0.75
+    return stored < 10 && SPEEDS.includes(stored) ? stored : 1
   })
   const [boost, setBoost] = useState(0)
   const [original, setOriginal] = useState(false)
@@ -583,12 +584,6 @@ function SessionPlayer({
     return () => document.removeEventListener('fullscreenchange', change)
   }, [])
 
-  const chooseRate = useCallback((value: number) => {
-    setRate(value)
-    setBoost(0)
-    if (value <= 3) browserStorage.writeRaw('local', SPEED_KEY, String(value))
-  }, [])
-
   useEffect(() => {
     if (main.current) main.current.volume = volume
   }, [volume, url])
@@ -616,11 +611,24 @@ function SessionPlayer({
         setError('无法播放，请检查录像文件或切换画面。')
     })
   }, [])
+  const pause = useCallback(() => {
+    setBoost(0)
+    main.current?.pause()
+  }, [])
+  const chooseRate = useCallback(
+    (value: number) => {
+      setRate(value)
+      setBoost(0)
+      if (value < 10) browserStorage.writeRaw('local', SPEED_KEY, String(value))
+      if (main.current?.paused) play()
+    },
+    [play]
+  )
   const toggle = useCallback(() => {
     const video = main.current
     if (video?.paused) play()
-    else video?.pause()
-  }, [play])
+    else pause()
+  }, [pause, play])
   const currentTime = useCallback(() => {
     const video = main.current
     return video?.readyState ? video.currentTime : position.current
@@ -680,14 +688,17 @@ function SessionPlayer({
         e.preventDefault()
         const i = SPEEDS.indexOf(rate) + (e.key === '[' ? -1 : 1)
         if (!e.repeat && SPEEDS[i]) chooseRate(SPEEDS[i])
-      } else if (!e.shiftKey && !target?.closest('a,button,[role="button"]')) {
-        if (e.code === 'Space') {
+      } else if (!e.shiftKey) {
+        if (
+          e.code === 'KeyP' ||
+          (e.code === 'Space' && !target?.closest('a,button,[role="button"]'))
+        ) {
           e.preventDefault()
           if (!e.repeat) toggle()
         }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault()
-          seek(currentTime() + (e.key === 'ArrowLeft' ? -5 : 5))
+          seek(currentTime() + (e.key === 'ArrowLeft' ? -10 : 10))
         }
       }
     }
@@ -840,6 +851,8 @@ function SessionPlayer({
                   className={s.play}
                   onClick={toggle}
                   aria-label={playing ? '暂停' : '播放'}
+                  aria-keyshortcuts="P Space"
+                  title="播放或暂停（P / 空格）"
                 >
                   {playing ? (
                     <Pause size={17} fill="currentColor" />
@@ -870,11 +883,20 @@ function SessionPlayer({
             {url && (
               <>
                 <div className={s.speeds} role="group" aria-label="播放倍速">
+                  <button
+                    type="button"
+                    aria-label="暂停档"
+                    title="暂停（P）"
+                    aria-pressed={!playing}
+                    onClick={pause}
+                  >
+                    暂停
+                  </button>
                   {SPEEDS.map(r => (
                     <button
                       type="button"
                       key={r}
-                      aria-pressed={speed === r}
+                      aria-pressed={playing && speed === r}
                       onClick={() => chooseRate(r)}
                     >
                       {r}×

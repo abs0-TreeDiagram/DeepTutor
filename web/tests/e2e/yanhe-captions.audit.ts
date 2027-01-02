@@ -34,6 +34,7 @@ const fixtures: Record<string, unknown> = {
   '/api/yanhe/lectures/layout': {
     ...lecture,
     cues,
+    timing: { applied: { scale: 1, offset: 2 } },
     chapters: [],
     turns: [],
     warnings: [],
@@ -79,6 +80,50 @@ test('Yanhe captions keep video, controls and player fixed in page and fullscree
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0)
   await page.evaluate(() => document.fonts.ready)
 
+  const rates = page.getByRole('group', { name: '播放倍速' })
+  const media = () =>
+    video.evaluate((v: HTMLVideoElement) => ({
+      play: !v.paused,
+      rate: v.playbackRate,
+      mute: v.muted,
+    }))
+  await expect(rates.locator('button')).toHaveText([
+    '暂停',
+    '0.75×',
+    '1×',
+    '1.5×',
+    '2×',
+    '3×',
+    '4×',
+    '5×',
+    '10×',
+  ])
+  await rates.getByText('4×', { exact: true }).click()
+  await expect.poll(media).toEqual({ play: true, rate: 4, mute: false })
+  await page.keyboard.press('p')
+  await expect.poll(media).toEqual({ play: false, rate: 4, mute: false })
+  const before = await video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await page.keyboard.press('ArrowRight')
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeCloseTo(before + 10, 1)
+  await page.keyboard.press('ArrowLeft')
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeCloseTo(before, 1)
+  await page.keyboard.press('p')
+  await expect.poll(media).toEqual({ play: true, rate: 4, mute: false })
+  await rates.getByText('10×').click()
+  await expect.poll(media).toEqual({ play: true, rate: 10, mute: true })
+  await rates.getByText('暂停').click()
+  await expect.poll(media).toEqual({ play: false, rate: 10, mute: true })
+  await rates.getByText('0.75×').click()
+  await expect.poll(media).toEqual({ play: true, rate: 0.75, mute: false })
+  await page.keyboard.press('p')
+  await page.setViewportSize({ width: 450, height: 840 })
+  await expect.poll(() => rates.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 930 })
+
   for (const fullscreen of [false, true]) {
     if (fullscreen) {
       await page.getByRole('button', { name: '全屏', exact: true }).click()
@@ -114,4 +159,7 @@ test('Yanhe captions keep video, controls and player fixed in page and fullscree
       }
     }
   }
+  await page.goto('/learning/yanhe?course=course&lecture=layout&t=5&clock=subtitle')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(7)
+  await expect(caption).toHaveText(captions[1])
 })

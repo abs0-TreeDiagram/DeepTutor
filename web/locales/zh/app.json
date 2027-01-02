@@ -1,4 +1,13 @@
 {
+  "Question preferences": "命题设置",
+  "Strict quiz verification": "题目严格核验",
+  "All questions are solved independently. Strict mode also checks course sources.": "所有题目均由模型独立解题。开启后还会核验课程资料出处。",
+  "Preferred difficulty": "期望难度",
+  "The tutor can adapt. Select the same level again to clear your preference.": "导师会根据学习情况调整。再次点击已选档位可取消偏好。",
+  "The tutor chooses the difficulty.": "由导师自行决定难度。",
+  "Could not load or save quiz preferences.": "无法读取或保存命题设置。",
+  "Quiz review": "题目核验",
+  "Solves each question independently and checks for ambiguity before publication.": "发布前独立解题，检查题意是否明确、答案是否唯一。",
   "replyTree.label": "追问",
   "replyTree.back": "返回上一级",
   "replyTree.depth": "第 {{depth}} 层",

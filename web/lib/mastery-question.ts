@@ -53,6 +53,7 @@ export interface MasteryQuestion {
 }
 
 export interface MasteryGradeResult {
+  citations?: unknown[];
   questionId: string;
   isCorrect: boolean | null;
   learnerAnswer: string;
@@ -153,6 +154,7 @@ function parseGrade(value: unknown): MasteryGradeResult | null {
     correctLabel: text(raw.correct_label),
     correctBody: text(raw.correct_body),
     explanation: text(raw.explanation),
+    ...(raw.final !== false && Array.isArray(raw.citations) ? { citations: raw.citations } : {}),
     ...(text(raw.result) ? { result: text(raw.result) } : {}),
     final: raw.final !== false,
     needsClarification: raw.needs_clarification === true,

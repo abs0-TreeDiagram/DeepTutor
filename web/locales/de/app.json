@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Aufgabeneinstellungen",
+  "Strict quiz verification": "Strenge Aufgabenprüfung",
+  "All questions are solved independently. Strict mode also checks course sources.": "Alle Aufgaben werden unabhängig gelöst. Im strengen Modus werden auch Kursquellen geprüft.",
+  "Preferred difficulty": "Gewünschter Schwierigkeitsgrad",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Der Tutor kann die Schwierigkeit anpassen. Erneut auswählen, um die Vorgabe zu löschen.",
+  "The tutor chooses the difficulty.": "Der Tutor bestimmt die Schwierigkeit.",
+  "Could not load or save quiz preferences.": "Aufgabeneinstellungen konnten nicht geladen oder gespeichert werden.",
+  "Quiz review": "Aufgabenprüfung",
+  "Solves each question independently and checks for ambiguity before publication.": "Löst jede Aufgabe unabhängig und prüft sie vor der Veröffentlichung auf Mehrdeutigkeit.",
   "studyProgress.title": "Lernfortschritt",
   "studyProgress.open": "Lernfortschritt, {{mastered}} von {{total}} Lernzielen erreicht",
   "studyProgress.course": "Kurs",

@@ -71,6 +71,7 @@ import { topicDisplayName } from "./format";
 
 
 import { useStudyProgress } from "./StudyProgress";
+import { WaitingForLectures } from "./Classroom";
 import { StudyOutline } from "./StudyOutline";
 import { projectHref } from "./ProjectLink";
 
@@ -200,7 +201,7 @@ export function MasteryStudy({
     requestedMode,
   );
   const stats = useStudyProgress({ topic, compact: true });
-  const canStudy = Boolean(topic) && !archived;
+  const canStudy = Boolean(topic) && !archived && !(topic?.classroom && !topic.map.counts.total);
   const hasMessages = state.messages.length > 0;
   const noteRouter = useRouter();
   const session = state.sessionId ?? "";
@@ -575,7 +576,7 @@ export function MasteryStudy({
 
   useMasteryOpening({
     pathId,
-    topicReady: canStudy && manualModeSession !== state.sessionKey,
+    topicReady: canStudy && !(topic?.classroom && sessionMode === "outline") && manualModeSession !== state.sessionKey,
     hasMessages,
     sessionLoading,
     sessionError,
@@ -652,6 +653,9 @@ export function MasteryStudy({
   }
 
   const displayName = topicDisplayName(topic, t);
+  if (topic.classroom && !topic.map.counts.total && !routeSessionId && !archived) {
+    return <div className="h-full overflow-y-auto"><WaitingForLectures topic={topic} /></div>;
+  }
   const archiveNotice = archived && (
     <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-[var(--border)] px-4 py-4 text-sm text-[var(--muted-foreground)]">
       <span>{routeSessionId ? t("mastery.archive.history") : t("mastery.archive.archived")}</span>
@@ -740,6 +744,7 @@ export function MasteryStudy({
           <ExecutionPolicyButton sessionId={session} workspaceId={state.workspaceId ?? undefined} />
         )}
         {!archived && <ModeSwitch
+          classroom={Boolean(topic.classroom)}
           mode={sessionMode}
           onSelect={changeMode}
           disabled={state.isStreaming || modeBusy || sessionLoading}

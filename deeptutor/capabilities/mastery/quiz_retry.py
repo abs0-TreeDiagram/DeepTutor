@@ -45,7 +45,7 @@ class QuizRetry:
     def remember(self, pending: PendingQuestion, raw_questions: list) -> str:
         slots = [
             (deepcopy(raw), question)
-            if question.source_evidence.get("assessment_contract")
+            if question.quiz_review is not None
             else None
             for raw, question in zip(raw_questions, pending.questions, strict=True)
         ]

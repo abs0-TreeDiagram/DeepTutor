@@ -38,6 +38,7 @@ import {
   REPLY_SENT_AS_NEW_MESSAGE,
 } from "@/lib/ask-user-state";
 import { notify } from "@/lib/notifications";
+import { QuizSettingsMenu } from "./QuizSettingsMenu";
 
 export function MasteryComposer({
   seedAttachments,
@@ -136,7 +137,14 @@ export function MasteryComposer({
 
   return (
     <StandaloneComposer
-      notationControl={<NotationSwitch key={state.sessionId} session={state.sessionId} />}
+      notationControl={
+        <>
+          <NotationSwitch key={state.sessionId} session={state.sessionId} />
+          {state.masteryPathId && (
+            <QuizSettingsMenu key={state.masteryPathId} pathId={state.masteryPathId} />
+          )}
+        </>
+      }
       seedAttachments={seedAttachments}
       showCapabilityChip={false}
       hasMessages={state.messages.length > 0}

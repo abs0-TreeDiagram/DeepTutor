@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Tùy chọn câu hỏi",
+  "Strict quiz verification": "Kiểm tra nghiêm ngặt",
+  "All questions are solved independently. Strict mode also checks course sources.": "Tất cả câu hỏi đều được giải độc lập. Chế độ nghiêm ngặt cũng kiểm tra nguồn tài liệu khóa học.",
+  "Preferred difficulty": "Độ khó mong muốn",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Gia sư có thể điều chỉnh độ khó. Chọn lại cùng mức để xóa tùy chọn.",
+  "The tutor chooses the difficulty.": "Gia sư chọn độ khó.",
+  "Could not load or save quiz preferences.": "Không thể tải hoặc lưu tùy chọn câu hỏi.",
+  "Quiz review": "Kiểm tra câu hỏi",
+  "Solves each question independently and checks for ambiguity before publication.": "Giải độc lập từng câu hỏi và kiểm tra sự mơ hồ trước khi công bố.",
   "studyProgress.title": "Tiến độ học tập",
   "studyProgress.open": "Tiến độ học tập, đã nắm vững {{mastered}} trên {{total}} mục",
   "studyProgress.course": "Khóa học",

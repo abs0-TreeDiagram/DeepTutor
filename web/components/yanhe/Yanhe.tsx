@@ -46,7 +46,9 @@ import s from './Yanhe.module.css'
 const streams: Stream[] = ['screen', 'camera']
 const errorText = (e: unknown) => (e instanceof Error ? e.message : '操作未完成。')
 const friendly = (l: Lecture) =>
-  [l.no_class ? '未上课' : '', l.date.slice(0, 16), l.title].filter(Boolean).join('　')
+  [l.no_class ? '未上课' : l.studied ? '已学完' : '', l.date.slice(0, 16), l.title]
+    .filter(Boolean)
+    .join('　')
 function Panel({
   title,
   close,
@@ -295,6 +297,42 @@ export default function Yanhe() {
     reload().catch(e => setErr(errorText(e)))
     if (new URLSearchParams(window.location.search).get('create') === '1') setPanel('course')
   }, [reload])
+  const openedLink = useRef(false)
+  const subtitleLink = useRef<{ id: string; seconds: number } | null>(null)
+  useEffect(() => {
+    if (!ready || openedLink.current) return
+    openedLink.current = true
+    const params = new URLSearchParams(window.location.search)
+    const courseId = params.get('course')
+    if (!courseId) return
+    const book = courses.find(c => c.id === courseId)
+    if (!book) return setErr('关联的延河之舟课程已不可用。')
+    setCid(book.id)
+    const lectureId = params.get('lecture')
+    if (!lectureId) return
+    const item = book.lectures.find(l => l.id === lectureId)
+    if (!item) return setErr('该课次已不可用。')
+    setLid(item.id)
+    const at = Number(params.get('t') ?? NaN)
+    time.current = item.position
+    if (Number.isFinite(at) && at >= 0) {
+      if (params.get('clock') === 'subtitle') {
+        subtitleLink.current = { id: item.id, seconds: at }
+        return
+      }
+      time.current = at
+      setTarget({ seconds: at, seq: ++tick.current })
+    }
+  }, [courses, ready])
+  useEffect(() => {
+    const link = subtitleLink.current
+    if (!link || !lesson || lesson.id !== link.id) return
+    subtitleLink.current = null
+    const clock = lesson.timing?.applied
+    const seconds = Math.max(0, link.seconds * (clock?.scale ?? 1) + (clock?.offset ?? 0))
+    time.current = seconds
+    setTarget({ seconds, seq: ++tick.current })
+  }, [lesson])
   useEffect(() => {
     if (!activeJob) return
     const id = window.setInterval(() => reload().catch(e => setErr(errorText(e))), 2500)
@@ -442,31 +480,38 @@ export default function Yanhe() {
     }
   }, [cid, query])
   const lessons = course?.lectures.filter(l => !l.no_class) ?? []
-  const skipped = course?.lectures.filter(l => l.no_class) ?? []
-  const grouped = (render: (l: Lecture, i: number) => ReactNode) => (
-    <>
-      {lessons.map(render)}
-      {skipped.length > 0 && (
-        <details className={s.noClass} open={lecture?.no_class}>
-          <summary>未上课（{skipped.length}）</summary>
-          {skipped.map(render)}
-        </details>
-      )}
-    </>
+  const attendance = (l: Lecture) => (
+    <select
+      className={s.attendance}
+      aria-label={`学习状态 · ${l.title} ${l.date}`}
+      disabled={busy}
+      value={l.no_class ? 'no_class' : l.studied ? 'studied' : 'unmarked'}
+      data-studied={!!l.studied}
+      onChange={e => {
+        const status = e.target.value
+        void act(() => api('/lectures/' + l.id + '/status', { status }), false)
+      }}
+    >
+      <option value="unmarked">未标记</option>
+      <option value="studied">已学完</option>
+      <option value="no_class">未上课</option>
+    </select>
   )
   const chooser = (
     <div className={s.options}>
-      {grouped((l, i) => (
-        <button key={l.id} aria-current={l.id === lid} onClick={() => open(l.id)}>
-          <span>
-            <small>
-              {l.no_class ? '未上课' : `第 ${i + 1} 讲`}　{l.date.slice(0, 16)}
-            </small>
-            {l.title}
-            <Status lecture={l} />
-          </span>
-          <ChevronRight size={16} />
-        </button>
+      {course?.lectures.map((l, i) => (
+        <div key={l.id} className={s.lectureRow} data-skipped={l.no_class}>
+          <button aria-current={l.id === lid} onClick={() => open(l.id)}>
+            <span>
+              <small>
+                第 {i + 1} 讲　{l.date.slice(0, 16)}
+              </small>
+              {l.title}
+              <Status lecture={l} />
+            </span>
+          </button>
+          {attendance(l)}
+        </div>
       ))}
     </div>
   )
@@ -519,6 +564,7 @@ export default function Yanhe() {
         </button>
         <strong>{friendly(lecture)}</strong>
         <div className={s.row}>
+          {attendance(lecture)}
           <button aria-label="显示或隐藏大纲" aria-pressed={left} onClick={() => setLeft(v => !v)}>
             <PanelLeft size={16} />
           </button>
@@ -746,10 +792,10 @@ export default function Yanhe() {
           <p>暂无回放，可以添加本地录像或稍后重新同步。</p>
         ) : (
           <div className={s.list}>
-            {grouped((l, i) => (
-              <div key={l.id} className={s.lectureRow}>
+            {course.lectures.map((l, i) => (
+              <div key={l.id} className={s.lectureRow} data-skipped={l.no_class}>
                 <button onClick={() => open(l.id)}>
-                  <span className={s.no}>{l.no_class ? '—' : String(i + 1).padStart(2, '0')}</span>
+                  <span className={s.no}>{String(i + 1).padStart(2, '0')}</span>
                   <span className={s.info}>
                     <strong>{l.title}</strong>
                     <small>{l.date.slice(0, 16) || '本地回放'}</small>
@@ -757,20 +803,7 @@ export default function Yanhe() {
                   <Status lecture={l} />
                   <ChevronRight size={17} />
                 </button>
-                <button
-                  className={s.attendance}
-                  disabled={busy}
-                  aria-label={`${l.no_class ? '恢复课次' : '标为未上课'} · ${l.title} ${l.date}`}
-                  title={l.no_class ? '恢复到原来的课次顺序' : '折叠此课次，保留录像、字幕和笔记'}
-                  onClick={() =>
-                    act(
-                      () => api('/lectures/' + l.id + '/no-class', { no_class: !l.no_class }),
-                      false
-                    )
-                  }
-                >
-                  {l.no_class ? '恢复课次' : '标为未上课'}
-                </button>
+                {attendance(l)}
               </div>
             ))}
           </div>

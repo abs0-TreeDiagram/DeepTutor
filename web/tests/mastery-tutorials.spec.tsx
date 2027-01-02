@@ -125,6 +125,34 @@ it('retains direct creation without invoking Codex', async () => {
   expect(createTopic.mock.calls[0][0].project_policy).toEqual({ mode: 'auto', instructions: '' })
 })
 
+it('creates an empty linked classroom with reference materials without a goal or tutorial', async () => {
+  const onCreated = vi.fn()
+  render(
+    <CreateTopicWizard
+      onClose={vi.fn()}
+      returnFocusRef={{ current: null }}
+      onCreated={onCreated}
+      onEnglishCreated={vi.fn()}
+    />
+  )
+  const topic = {path_id:'path', classroom:{course_id:'yanhe'}}
+  api.mockResolvedValueOnce(Response.json([{ id: 'yanhe', title: 'Analysis', lectures: [] }]))
+  await click('Classroom path')
+  expect(screen.queryByText('Set goal')).toBeNull()
+  expect(screen.queryByText('Tutorial projects')).toBeNull()
+  fireEvent.click(await screen.findByRole('radio'))
+  await click('Choose sources')
+  await click('Pick PDF')
+  api.mockResolvedValueOnce(Response.json(topic))
+  await click('Create classroom path')
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(topic, null))
+  expect(api.mock.calls.at(-1)?.[0]).toBe('/api/yanhe/classroom')
+  expect(JSON.parse(api.mock.calls.at(-1)?.[1].body)).toMatchObject({
+    course_id: 'yanhe', sources: [{kind: 'file',label:'Original'}], llm_selection: null
+  })
+  expect(createTopic).not.toHaveBeenCalled()
+})
+
 it('passes the original project instructions to the tutor and ignores inactive drafts', async () => {
   const mounted = setup()
   await click('Set goal')

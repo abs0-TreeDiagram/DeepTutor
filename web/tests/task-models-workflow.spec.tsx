@@ -88,6 +88,7 @@ function show(overrides: Record<string, unknown> = {}) {
       { id: "chat_starters", group: "chat" },
       { id: "code_review", group: "chat" },
       { id: "mastery_history_summary", group: "mastery" },
+      { id: "mastery_quiz_review", group: "mastery" },
       { id: "reading_translation", group: "reading" },
       { id: "reading_future_task", group: "reading" },
     ],
@@ -177,6 +178,19 @@ it("can select a review model independently without changing the main background
   rerender(<TaskModelsWorkspace />);
   fireEvent.change(select, { target: { value: "global" } });
   expect(task.overrides?.code_review).toBeUndefined();
+});
+
+it("can set a solver without changing the tutor or the history model", () => {
+  show();
+  const solver = screen.getByLabelText("Quiz review");
+  expect(solver).toHaveValue("global");
+  fireEvent.change(solver, { target: { value: "llm:chat:big" } });
+  expect(mocks.settings.draft.services.task.overrides?.mastery_quiz_review).toEqual({
+    mode: "reference",
+    selection: { profile_id: "chat", model_id: "big" },
+  });
+  expect(screen.getByLabelText("Study history summary")).toHaveValue("inherit");
+  expect(mocks.settings.draft.services.task.active_model_id).toBe("mini");
 });
 
 it("keeps study history with the tutor unless a model is explicitly selected", () => {

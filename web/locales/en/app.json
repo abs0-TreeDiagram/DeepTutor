@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Question preferences",
+  "Strict quiz verification": "Strict quiz verification",
+  "All questions are solved independently. Strict mode also checks course sources.": "All questions are solved independently. Strict mode also checks course sources.",
+  "Preferred difficulty": "Preferred difficulty",
+  "The tutor can adapt. Select the same level again to clear your preference.": "The tutor can adapt. Select the same level again to clear your preference.",
+  "The tutor chooses the difficulty.": "The tutor chooses the difficulty.",
+  "Could not load or save quiz preferences.": "Could not load or save quiz preferences.",
+  "Quiz review": "Quiz review",
+  "Solves each question independently and checks for ambiguity before publication.": "Solves each question independently and checks for ambiguity before publication.",
   "replyTree.label": "Follow up",
   "replyTree.back": "Back one level",
   "replyTree.depth": "Level {{depth}}",

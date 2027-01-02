@@ -36,6 +36,7 @@ from deeptutor.learning.models import (
     MasteryInteraction,
     MasteryPathLease,
     MasteryTopic,
+    QuizSettings,
     ReadingActivityRecord,
     ReadingLearningRecords,
     ReadingProgressRecord,
@@ -553,6 +554,12 @@ class LearningStore:
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL,
                         owner_session_id TEXT NOT NULL DEFAULT ''
+                    );
+
+                    -- Editing a preference must not invalidate the active turn's path revision.
+                    CREATE TABLE IF NOT EXISTS mastery_quiz_settings (
+                        path_id TEXT PRIMARY KEY REFERENCES mastery_paths(path_id) ON DELETE CASCADE,
+                        settings_json TEXT NOT NULL
                     );
 
                     -- Notes outlive their source. Moving one never changes its citation.
@@ -1783,6 +1790,24 @@ class LearningStore:
             (path_id,),
         ).fetchone()
         return row is not None
+
+    def quiz_settings(self, path_id: str) -> QuizSettings:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT settings_json FROM mastery_quiz_settings WHERE path_id=?", (path_id,)
+            ).fetchone()
+        return QuizSettings.model_validate_json(row[0]) if row else QuizSettings()
+
+    def set_quiz_settings(self, path_id: str, settings: QuizSettings) -> bool:
+        with self._connect() as conn:
+            return bool(conn.execute(
+                """
+                INSERT INTO mastery_quiz_settings(path_id, settings_json)
+                SELECT path_id, ? FROM mastery_paths WHERE path_id=?
+                ON CONFLICT(path_id) DO UPDATE SET settings_json=excluded.settings_json
+                """,
+                (settings.model_dump_json(), path_id),
+            ).rowcount)
 
     def is_topic_archived(self, path_id: str) -> bool:
         with self._connect() as conn:

@@ -2,6 +2,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import Dialogue, { type Turn } from '@/components/yanhe/Dialogue'
 
+const getPage = vi.hoisted(() => vi.fn())
+vi.mock('@/components/yanhe/library', () => ({
+  api: getPage,
+  url: (path: string) => '/api/yanhe' + path,
+}))
+
 vi.mock('@/components/common/MarkdownRenderer', () => ({
   default: ({
     content,
@@ -35,6 +41,22 @@ const field = () => screen.getByLabelText('向导师提问')
 const write = (value: string) => fireEvent.change(field(), { target: { value } })
 
 describe('课堂侧栏', () => {
+  it('opens only the cited courseware page without seeking the video', async () => {
+    const base = props()
+    getPage.mockResolvedValueOnce({ text: '引理的假设' })
+    base.turns.push({
+      lecture: base.sessionId, id: 1, position: 12, question: '问题', answer: '答案〔1〕', created: 0,
+      refs: [{ material: 'doc', page: 6, title: '课件.pdf' }],
+    })
+    render(<Dialogue {...base} />)
+    expect(getPage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /课件.pdf/ }))
+    expect(await screen.findByText('引理的假设')).toBeVisible()
+    expect(getPage).toHaveBeenCalledWith('/materials/doc/pages/6')
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/api/yanhe/materials/doc?preview=true#page=6')
+    expect(base.onSeek).not.toHaveBeenCalled()
+  })
+
   it('pins time on send, respects text composition, and retries failures at the original time', async () => {
     const base = props()
     base.onAsk.mockRejectedValueOnce(new Error('暂时无法连接'))

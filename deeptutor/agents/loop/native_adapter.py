@@ -152,8 +152,13 @@ class NativeAdapter:
             )
 
         result = await registry.execute(name, event_sink=sink, **kwargs)
+        from deeptutor.agents.loop.tutor_references import references
+
+        note = references(self.context).tool_note(
+            canonical, {"success": result.success, "sources": result.sources, "metadata": result.metadata}
+        )
         return {
-            "content": result.content or "",
+            "content": (result.content or "") + note,
             "success": result.success,
             "sources": result.sources,
             "metadata": result.metadata,
@@ -172,6 +177,9 @@ async def run_native_turn(
         result = await get_engine_client().run_native(adapter, seed)
     for usage in result["usage"]:
         pipeline.usage.add_from_response(usage)
+    from deeptutor.agents.loop.tutor_references import references
+
+    await references(context).publish(stream, pipeline.event_source, pipeline.event_stage)
     if result["sources"]:
         await stream.sources(
             result["sources"],

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.session_handoff import is_loopback_host
-from deeptutor.yanhe import jobs, sources, timing, tutor
+from deeptutor.yanhe import classroom, jobs, sources, timing, tutor
 from deeptutor.yanhe import library as lib
 
 
@@ -37,6 +37,7 @@ def _allowed(request: Request):
 
 
 router = APIRouter(dependencies=[Depends(_allowed)])
+router.include_router(classroom.router)
 Video = Literal["screen", "camera"]
 
 
@@ -272,13 +273,31 @@ def upload_material(cid: str, file: UploadFile):
 
 
 @router.get("/materials/{mid}")
-def material(mid: str):
+def material(mid: str, preview: bool = False):
     folder = lib.root()
     with _errors(), lib.database(folder) as db:
         row = lib.get(db, "materials", mid)
+        if preview and row["file"].lower().endswith(".pdf"):
+            return FileResponse(
+                folder / row["file"], filename=row["name"], media_type="application/pdf",
+                content_disposition_type="inline", headers={"X-Content-Type-Options": "nosniff"},
+            )
         return FileResponse(
             folder / row["file"], filename=row["name"], media_type="application/octet-stream"
         )
+
+
+@router.get("/materials/{mid}/pages/{page}")
+def material_page(mid: str, page: int):
+    with _errors(), lib.database(lib.root()) as db:
+        if 1 <= page <= 1_000_000:
+            row = db.execute(
+                "SELECT json_extract(units, ?) FROM materials WHERE id=?",
+                (f"$[{page - 1}]", mid),
+            ).fetchone()
+            if row and row[0]:
+                return {"text": row[0]}
+        raise HTTPException(404, "资料已移除或该页没有可读取的文字。")
 
 
 @router.delete("/materials/{mid}")
@@ -350,6 +369,17 @@ async def ask(lid: str, body: Question):
 
 class NoClass(BaseModel):
     no_class: bool = Field(strict=True)
+
+
+class LectureStatus(BaseModel):
+    status: Literal["studied", "no_class", "unmarked"]
+
+
+@router.post("/lectures/{lid}/status")
+def mark_lecture(lid: str, body: LectureStatus):
+    with _errors(), lib.database(lib.root(), write=True) as db:
+        lib.set_study_status(db, lid, body.status)
+        return {"no_class": body.status == "no_class", "studied": body.status == "studied"}
 
 
 @router.post("/lectures/{lid}/no-class")

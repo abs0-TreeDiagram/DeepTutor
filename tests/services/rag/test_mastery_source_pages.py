@@ -1573,7 +1573,8 @@ def test_lesson_context_cites_sources_without_routine_disclaimers(complete):
     context = lessons.lesson_context(
         {"coverage": {"scope": "objective", "complete": complete, "covered": ["Definition"]}}
     )
-    assert "Cite physical page numbers" in context
+    assert "Cite the current 〔n〕" in context
+    assert "Cite physical page numbers" not in context
     assert "directly without disclaimers" in context
     assert "Do not attribute inferences to the source" in context
     assert "tell the learner which part" not in context

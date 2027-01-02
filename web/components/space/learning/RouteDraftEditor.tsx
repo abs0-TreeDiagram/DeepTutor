@@ -35,12 +35,14 @@ export function RouteDraftEditor({
   onChange,
   compact = false,
   showDescription = true,
+  classroom = false,
   moduleLimit,
 }: {
   draft: TopicDraft;
   onChange: (draft: TopicDraft) => void;
   compact?: boolean;
   showDescription?: boolean;
+  classroom?: boolean;
   /** From the draft the server generated; falls back to the classic cap. */
   moduleLimit?: number;
 }) {
@@ -131,7 +133,7 @@ export function RouteDraftEditor({
           />
         </label>
       )}
-      {issues.some((issue) => issue.code === "no_regions") && (
+      {!classroom && issues.some((issue) => issue.code === "no_regions") && (
         <p role="alert" className="mt-4 text-xs font-medium text-red-600">
           {t("Keep at least one module.")}
         </p>
@@ -155,6 +157,7 @@ export function RouteDraftEditor({
                 </span>
                 <input
                   aria-label={t("Module {{n}} name", { n: moduleIndex + 1 })}
+                  readOnly={classroom}
                   aria-invalid={blankRegion}
                   value={module.name}
                   onChange={(event) =>
@@ -166,7 +169,7 @@ export function RouteDraftEditor({
                   maxLength={200}
                   className="h-9 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-sm font-semibold outline-none hover:border-[var(--border)] focus:border-[var(--ring)] aria-[invalid=true]:border-red-500/50"
                 />
-                <OrderButtons
+                {!classroom && <OrderButtons
                   index={moduleIndex}
                   count={draft.modules.length}
                   upLabel={t("Move module “{{name}}” up", {
@@ -178,11 +181,11 @@ export function RouteDraftEditor({
                   onMove={(to) =>
                     onChange(moveRouteModule(draft, moduleIndex, to))
                   }
-                />
+                />}
                 <button
                   type="button"
                   onClick={() => removeModule(moduleIndex)}
-                  disabled={draft.modules.length === 1}
+                  disabled={!classroom && draft.modules.length === 1}
                   aria-label={t("Remove module “{{name}}”", {
                     name: module.name || moduleIndex + 1,
                   })}
@@ -374,7 +377,7 @@ export function RouteDraftEditor({
           );
         })}
       </div>
-      {draft.modules.length < cap && (
+      {!classroom && draft.modules.length < cap && (
         <button
           type="button"
           onClick={addModule}

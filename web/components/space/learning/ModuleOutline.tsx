@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { DraftTextarea } from "@/components/common/DraftTextarea";
+import { ReplayLink } from "./Classroom";
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -117,12 +118,13 @@ export function ModuleOutline({
           <div>
             <header>
               <div className="dt-outline-module-head flex-wrap">
-                <span>{t("Module {{n}}", { n: moduleIndex + 1 })}</span>
+                {!topic.classroom && <span>{t("Module {{n}}", { n: moduleIndex + 1 })}</span>}
                 {module.name.trim() !== topicName.trim() ? (
                   <h2>{module.name}</h2>
                 ) : (
                   <span className="flex-1" />
                 )}
+                {topic.classroom && <ReplayLink topic={topic} moduleId={module.id} label={module.name} />}
                 <ModuleEstimate points={module.knowledge_points} />
                 {module.total > 0 && <span>
                   {module.mastered}/{module.total}
@@ -147,6 +149,7 @@ export function ModuleOutline({
                 const current = point.id === nextId;
                 return (
                   <li key={point.id}>
+                    <div className={topic.classroom ? "flex items-center gap-1 [&>button]:min-w-0 [&>button]:flex-1" : "contents"}>
                     <button
                       type="button"
                       onClick={() => onSelect(selected ? null : point.id)}
@@ -178,6 +181,8 @@ export function ModuleOutline({
                         }`}
                       />
                     </button>
+                    {topic.classroom && <ReplayLink topic={topic} moduleId={module.id} pointId={point.id} label={point.name} />}
+                    </div>
                     {selected && (
                       <ObjectiveDrawer
                         key={point.id}

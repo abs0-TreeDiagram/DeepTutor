@@ -1,4 +1,13 @@
 {
+  "Question preferences": "出題設定",
+  "Strict quiz verification": "問題の厳密な検証",
+  "All questions are solved independently. Strict mode also checks course sources.": "すべての問題を独立して解きます。有効にすると講義資料の出典も確認します。",
+  "Preferred difficulty": "希望する難易度",
+  "The tutor can adapt. Select the same level again to clear your preference.": "講師が状況に応じて調整します。もう一度選ぶと設定を解除できます。",
+  "The tutor chooses the difficulty.": "講師が難易度を決めます。",
+  "Could not load or save quiz preferences.": "出題設定を読み込むか保存することができませんでした。",
+  "Quiz review": "問題の検証",
+  "Solves each question independently and checks for ambiguity before publication.": "出題前に独立して問題を解き、曖昧な点を確認します。",
   "studyProgress.title": "学習の進捗",
   "studyProgress.open": "学習の進捗、{{total}} 項目中 {{mastered}} 項目を習得",
   "studyProgress.course": "コース",

@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { CreateTopicWizard } from "@/components/space/learning/CreateTopicWizard";
 import { TopicAtlas } from "@/components/space/learning/TopicAtlas";
 import { learningLibrary } from "@/lib/learning-library";
-import { englishCourseRoute } from "@/lib/learning-routes";
+import { englishCourseRoute, masteryTopicRoute } from "@/lib/learning-routes";
 import { useCreateRequest, requestedLearningCreation } from "@/components/learning/create-request";
 import { type MasteryTopic } from "@/lib/learning-api";
 import {
@@ -83,6 +83,10 @@ function MasteryPathRoute() {
           }}
           onCreated={async (topic, selection) => {
             setWizardOpen(false);
+            if (topic.classroom) {
+              router.push(masteryTopicRoute(topic.path_id));
+              return;
+            }
             // Straight into the goal's outline session: a goal is created
             // without an outline, and that kind of session is the one that
             // designs it — it cannot examine the learner, and it opens by

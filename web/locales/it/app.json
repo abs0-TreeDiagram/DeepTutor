@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Preferenze delle domande",
+  "Strict quiz verification": "Verifica rigorosa",
+  "All questions are solved independently. Strict mode also checks course sources.": "Ogni domanda viene risolta in modo indipendente. La verifica rigorosa controlla anche le fonti del corso.",
+  "Preferred difficulty": "Difficoltà desiderata",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Il tutor può adattare la difficoltà. Seleziona di nuovo il livello per cancellare la preferenza.",
+  "The tutor chooses the difficulty.": "Il tutor sceglie la difficoltà.",
+  "Could not load or save quiz preferences.": "Impossibile caricare o salvare le preferenze delle domande.",
+  "Quiz review": "Verifica delle domande",
+  "Solves each question independently and checks for ambiguity before publication.": "Risolve ogni domanda in modo indipendente e verifica eventuali ambiguità prima della pubblicazione.",
   "studyProgress.title": "Progressi nello studio",
   "studyProgress.open": "Progressi nello studio, {{mastered}} punti acquisiti su {{total}}",
   "studyProgress.course": "Corso",

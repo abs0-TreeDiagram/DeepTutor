@@ -120,6 +120,20 @@ async def test_snapshot_is_current_lecture_only_and_reopens_at_the_same_time(lib
     model.assert_awaited_once()
 
 
+def test_material_search_and_page_share_one_persisted_reference(library):
+    folder, _, lid, _ = library
+    turn, _ = tutor._snapshot(folder, lid, 150, False)
+    page = turn.lookup({"tool": "material", "material": "M1", "page": 2})
+    hits = turn.lookup({"tool": "search", "query": "第二页"})["hits"]
+    assert hits[0]["ref"] == page["ref"] and hits[0]["material"] == "M1"
+    answer, refs = turn.citations(f"教材【#{page['ref']}】【#{page['ref']}】【#999】")
+    assert len(refs) == 1 and refs[0]["page"] == 2 and refs[0]["title"] == "教材.pdf"
+    assert "〔1〕" in answer and "999" not in answer
+    turn.save("问题", answer, refs)
+    with lib.database(folder) as db:
+        assert lib.detail(db, lid)["turns"][-1]["refs"] == refs
+
+
 @pytest.mark.asyncio
 async def test_two_rounds_of_course_tools_and_grounded_refs(library, model):
     folder, first, lid, _ = library

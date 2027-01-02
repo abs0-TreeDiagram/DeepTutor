@@ -149,6 +149,9 @@ class AgentLoopHost:
         )
 
     async def call_round(self, *, settling: bool, first: bool) -> dict[str, bool]:
+        exhausted = getattr(self.pipeline, "review_exhausted", None)
+        if exhausted and exhausted(self.context):
+            return {"recoveryRejected": True}
         self.override_after_tools = False
         await self.read_inbox()
         self.round_max_tokens = self.next_round_max_tokens or self.pipeline.loop_max_tokens
@@ -258,9 +261,15 @@ class AgentLoopHost:
                 "notices.output_truncated",
                 "The model output reached its token limit; asked it to continue.",
             )
-        await self.loop._release_deferred_output(result)
-        if result.visible_text:
-            self.continued.append(result.visible_text)
+        suppress = getattr(self.pipeline, "suppress_partial_answer", None)
+        if suppress and suppress(self.context):
+            # Keep the partial draft available to this model call's continuation
+            # without folding it into the public result at the end of the turn.
+            await self.loop._discard_deferred_output(result)
+        else:
+            await self.loop._release_deferred_output(result)
+            if result.visible_text:
+                self.continued.append(result.visible_text)
         if values._has_replayable_assistant_state(result):
             self.messages.append(values._assistant_round_message(result))
         if result.visible_text:
@@ -331,7 +340,7 @@ class AgentLoopHost:
 
     async def reject_finish(self) -> None:
         self.outcome = await self.loop._reject_capability_finish()
-        self.outcome.final_text = values._join_answer_parts(self.continued, "")
+        self.outcome.final_text = values._join_answer_parts(self.continued, self.outcome.final_text)
 
     async def finish(self, *, override: bool) -> None:
         result = self.result

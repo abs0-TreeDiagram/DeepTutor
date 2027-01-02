@@ -1,5 +1,7 @@
 "use client";
 
+import TutorReferences from "./TutorReferences";
+
 /**
  * The answer card for a mastery question.
  *
@@ -304,6 +306,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
             </div>
           ) : null}
           {grade.feedback && grade.feedback !== grade.explanation && <div className="mt-1 text-[12.5px]"><LearningText size={12.5}><InlineMarkdown content={grade.feedback} /></LearningText></div>}
+          {grade.final !== false && grade.citations?.length ? <TutorReferences citations={grade.citations} /> : null}
           {!readOnly && onChallenge && <button type="button" className="mt-2 text-xs underline" onClick={() => onChallenge(question.questionId)}>{t("Review or challenge this assessment")}</button>}
         </div>
       ) : null}

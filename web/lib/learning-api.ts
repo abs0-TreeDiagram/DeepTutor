@@ -546,6 +546,11 @@ export interface ReviewStrategyInput {
 }
 
 export interface MasteryTopic extends LearningOrigin {
+  classroom?: {
+    course_id: string;
+    llm_selection: import("@/features/chat/model/protocol").LLMSelection | null;
+    chapters: Record<string, { lecture_id: string; starts: Record<string, number> }>;
+  };
   /** First valid main-path completion by point, as Unix seconds. Undated passes are omitted. */
   first_mastered_at?: Record<string, number>;
   retired_project_ids?: string[];
@@ -755,6 +760,26 @@ export function updateMasteryTopicStatus(
       body: JSON.stringify({ status, expected_revision: expectedRevision }),
     },
     "update topic status",
+  );
+}
+
+export type QuizDifficulty = "easy" | "medium" | "hard";
+export type MasteryQuizSettings = {
+  strict: boolean;
+  difficulty: QuizDifficulty | null;
+};
+
+export function masteryQuizSettings(pathId: string, update?: MasteryQuizSettings) {
+  return masteryJson<MasteryQuizSettings>(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/quiz-settings`,
+    update
+      ? {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(update),
+        }
+      : { cache: "no-store" },
+    "read or save quiz settings",
   );
 }
 

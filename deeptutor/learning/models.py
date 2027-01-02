@@ -425,6 +425,23 @@ class PendingOption(BaseModel):
     body: str
 
 
+class QuizSettings(BaseModel):
+    """Preferences for future questions, shared by the path's sessions."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    strict: bool = True
+    difficulty: Literal["easy", "medium", "hard"] | None = "medium"
+
+
+class QuizReview(BaseModel):
+    """Private receipt for one independently solved leaf, never a learner answer."""
+
+    strict: bool
+    digest: str
+    project: str = ""
+
+
 class PendingQuestion(BaseModel):
     """A question posed to the learner and awaiting their answer.
 
@@ -453,6 +470,7 @@ class PendingQuestion(BaseModel):
     difficulty: str = ""
     # Server-side provenance snapshot; never projected onto an answer card.
     source_evidence: dict[str, Any] = Field(default_factory=dict)
+    quiz_review: QuizReview | None = None
     # Server-owned exposure evidence, independent of visual-task metadata.
     # Never included in the learner's question/answer-key projection.
     assistance_used: bool = False
@@ -801,10 +819,23 @@ class ReadingLearningRecords(BaseModel):
     activities: list[ReadingActivityRecord] = Field(default_factory=list)
 
 
+class LectureAnchor(BaseModel):
+    lecture_id: str
+    # Key by durable point ID, using unadjusted subtitle time for later calibration.
+    starts: dict[str, float] = Field(default_factory=dict)
+
+
+class ClassroomLink(BaseModel):
+    course_id: str
+    llm_selection: dict[str, str | None] | None = None
+    chapters: dict[str, LectureAnchor] = Field(default_factory=dict)
+
+
 class LearningProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     book_id: str
+    classroom: ClassroomLink | None = None
     project_policy: ProjectPolicy | None = None
     tutorial_projects: list[TutorialProject] = Field(default_factory=list)
     project_mastery: dict[str, ProjectMastery] = Field(default_factory=dict)

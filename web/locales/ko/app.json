@@ -1,4 +1,13 @@
 {
+  "Question preferences": "출제 설정",
+  "Strict quiz verification": "엄격한 문제 검증",
+  "All questions are solved independently. Strict mode also checks course sources.": "모든 문제를 독립적으로 풉니다. 엄격 모드에서는 강의 자료의 출처도 확인합니다.",
+  "Preferred difficulty": "희망 난이도",
+  "The tutor can adapt. Select the same level again to clear your preference.": "튜터가 난이도를 조절할 수 있습니다. 같은 난이도를 다시 누르면 선택이 해제됩니다.",
+  "The tutor chooses the difficulty.": "튜터가 난이도를 선택합니다.",
+  "Could not load or save quiz preferences.": "출제 설정을 불러오거나 저장할 수 없습니다.",
+  "Quiz review": "문제 검증",
+  "Solves each question independently and checks for ambiguity before publication.": "출제하기 전에 각 문제를 독립적으로 풀고 모호한 점이 있는지 확인합니다.",
   "Study history summary": "학습 기록 요약",
   "Summarizes earlier messages in this study session for the tutor.": "이번 학습 세션에서 이전에 나눈 대화를 튜터를 위해 요약합니다.",
   "This model handles the tasks set to follow the global task model.": "전역 작업 모델을 따르도록 설정한 작업에 이 모델을 사용합니다.",

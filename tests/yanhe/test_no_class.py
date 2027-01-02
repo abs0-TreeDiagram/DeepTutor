@@ -58,3 +58,15 @@ async def test_no_class_survives_sync_and_restore(tmp_path, monkeypatch):
         assert (await c.post(mark, json={"no_class": "yes"})).status_code == 422
         unknown = f"/yanhe/lectures/{lib.uid()}/no-class"
         assert (await c.post(unknown, json={"no_class": True})).status_code == 400
+        status = path + "/status"
+        assert (await c.post(status, json={"status": "invalid"})).status_code == 422
+        for value in ("no_class", "studied", "no_class", "studied", "unmarked"):
+            expected = {"studied": value == "studied", "no_class": value == "no_class"}
+            assert (await c.post(status, json={"status": value})).json() == expected
+            assert (await c.post(f"/yanhe/courses/{cid}/sync")).is_success
+            assert (await c.get(path)).json() == {**before, "title": "假期调休", **expected}
+            row = (await c.get("/yanhe")).json()[0]["lectures"][0]
+            assert {key: row[key] for key in expected} == expected
+        await c.post(status, json={"status": "studied"})
+        await c.post(mark, json={"no_class": True})
+        assert (await c.get(path)).json()["studied"] is False

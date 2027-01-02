@@ -32,6 +32,7 @@ import {
   masterySessionRoute,
 } from "@/lib/mastery-mode";
 import { LearnerProfileCard } from "@/components/space/learning/LearnerProfileCard";
+import { ClassroomUpdate, WaitingForLectures } from "@/components/space/learning/Classroom";
 import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
 import { NotebookButton } from "@/components/space/learning/StudyNotebook";
@@ -655,7 +656,7 @@ export default function MasteryTopicPage() {
               {t("mastery.archive.restore")}
             </button>
           </section>
-        ) : (
+        ) : topic.classroom && needsRouteRepair ? null : (
           <section className="dt-next-up mt-2">
             <div className="flex min-w-0 items-baseline gap-3">
               <span className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
@@ -722,7 +723,11 @@ export default function MasteryTopicPage() {
         )}
 
         <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
-          {needsRouteRepair ? (
+          {needsRouteRepair && topic.classroom ? (
+            <div className="dt-panel min-h-72 overflow-y-auto">
+              <WaitingForLectures topic={topic} onRefresh={loadTopic} />
+            </div>
+          ) : needsRouteRepair ? (
             // A goal starts without an outline: the first session is where the
             // tutor asks about the learner and designs one with them. Writing
             // modules by hand is still possible, but it is the fallback now,
@@ -806,6 +811,11 @@ export default function MasteryTopicPage() {
                   </button>
                 )}
               </div>
+              {topic.classroom && !archived && (
+                <div className="shrink-0 max-h-72 overflow-y-auto px-2">
+                  <ClassroomUpdate topic={topic} onRefresh={loadTopic} />
+                </div>
+              )}
               {/* The outline is the tall thing on this page, so it is the one
                   that scrolls. Everything else keeps its place. */}
               <div

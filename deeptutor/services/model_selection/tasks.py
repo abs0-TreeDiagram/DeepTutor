@@ -69,6 +69,7 @@ class TaskKind(StrEnum):
     MASTERY_ASK_HINT = "mastery_ask_hint"
     MASTERY_GOAL_NAME = "mastery_goal_name"
     MASTERY_HISTORY_SUMMARY = "mastery_history_summary"
+    MASTERY_QUIZ_REVIEW = "mastery_quiz_review"
     READING_ASK_HINT = "reading_ask_hint"
     READING_QUIZ = "reading_quiz"
     YANHE_REBUILD = "yanhe_rebuild"
@@ -96,6 +97,7 @@ TASK_KINDS: tuple[TaskKindSpec, ...] = (
     TaskKindSpec(TaskKind.MASTERY_GOAL_NAME, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_ASK_HINT, "mastery"),
     TaskKindSpec(TaskKind.MASTERY_HISTORY_SUMMARY, "mastery"),
+    TaskKindSpec(TaskKind.MASTERY_QUIZ_REVIEW, "mastery"),
     TaskKindSpec(TaskKind.READING_ASK_HINT, "reading"),
     TaskKindSpec(TaskKind.READING_VOCABULARY, "reading"),
     TaskKindSpec(TaskKind.READING_TRANSLATION, "reading"),

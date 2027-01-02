@@ -208,7 +208,13 @@ export function useMasteryStudySession(
 
     if (!routeSessionId) {
       let configuration = sessionConfiguration;
-      if (requestedMode === "outline") {
+      if (topic.classroom) {
+        configuration = {
+          ...sessionConfiguration,
+          llmSelection: topic.classroom.llm_selection,
+          masterySessionMode: requestedMode === "outline" ? "study" : requestedMode,
+        };
+      } else if (requestedMode === "outline") {
         if (
           openingSelectionRef.current === null ||
           openingSelectionRef.current.routeKey !== routeKey

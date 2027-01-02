@@ -594,6 +594,12 @@ def _support_contract(question, sources, data, skipped_note: str = ""):
 def validate_question(store, progress, question):
     from deeptutor.learning.lesson_evidence import LessonUnavailable, validate_evidence
 
+    if question.quiz_review:
+        from deeptutor.learning.quiz_review import check_receipt
+
+        check_receipt(progress, question)
+        if not question.quiz_review.strict:
+            return
     evidence = question.source_evidence
     binding = evidence.get("assessment_contract", {})
     if evidence.get("project_version") and (

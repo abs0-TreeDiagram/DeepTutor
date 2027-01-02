@@ -1,11 +1,15 @@
 'use client'
 
-import { ArrowDown, ArrowUp, Clock3, Frame, LoaderCircle, MessagesSquare } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, Clock3, Frame, LoaderCircle, MessagesSquare } from 'lucide-react'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { DraftTextarea } from '@/components/common/DraftTextarea'
 import MarkdownRenderer from '@/components/common/MarkdownRenderer'
 import { formatMediaTime as clock } from '@/lib/reading-media-time'
+import { api, url } from './library'
 import s from './Dialogue.module.css'
+
+type MaterialLocation = { material: string; title: string; page: number }
+type TimeLocation = { lecture: string; title: string; start: number }
 
 export type Turn = {
   id: number
@@ -13,7 +17,7 @@ export type Turn = {
   position: number
   question: string
   answer: string
-  refs: { lecture: string; title: string; start: number }[]
+  refs: (TimeLocation | MaterialLocation)[]
   created: number
 }
 
@@ -28,6 +32,44 @@ type Request = { question: string; seconds: number; useFrames: boolean }
 type Draft = { text: string; pending?: Request; error?: string; failed?: Request }
 const PAGE_SIZE = 12
 const EMPTY: Draft = { text: '' }
+
+function MaterialSource({ item, number }: { item: MaterialLocation; number: number }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [loading, setLoading] = useState(false)
+  const path = '/materials/' + encodeURIComponent(item.material)
+  const pdf = /\.pdf$/i.test(item.title)
+  async function toggle() {
+    setOpen(!open)
+    if (open || text || loading) return
+    setLoading(true)
+    try {
+      const result = await api<{ text: string }>(path + '/pages/' + item.page)
+      setText(result.text)
+    } catch {
+      setText('无法读取此处的文字，请查看原文件。')
+    } finally {
+      setLoading(false)
+    }
+  }
+  return (
+    <div className={open ? s.materialOpen : s.material}>
+      <button type="button" aria-expanded={open} onClick={() => void toggle()}>
+        <BookOpen size={12} />
+        〔{number}〕{item.title} · 第 {item.page} {pdf || /\.pptx?$/i.test(item.title) ? '页' : '段'}
+      </button>
+      {open && (
+        <div className={s.excerpt}>
+          <p>{loading ? '正在读取资料…' : text}</p>
+          <a href={url(path) + (pdf ? '?preview=true#page=' + item.page : '')}
+             target="_blank" rel="noopener noreferrer">
+            {pdf ? '打开 PDF 原页' : '下载原文件'}
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function Question({
   lecture,
@@ -152,7 +194,9 @@ const History = memo(function History({
               />
               {turn.refs.length > 0 && (
                 <div className={s.refs} aria-label="课堂出处">
-                  {turn.refs.map((ref, index) => (
+                  {turn.refs.map((ref, index) => 'material' in ref ? (
+                    <MaterialSource key={ref.material + ':' + ref.page} item={ref} number={index + 1} />
+                  ) : (
                     <button
                       type="button"
                       key={index}

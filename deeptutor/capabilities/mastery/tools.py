@@ -1061,6 +1061,13 @@ class MasteryStatusTool(_StudyTool):
                 if source.kind != TopicSourceKind.GOAL
             ],
         }
+        if progress and progress.classroom:
+            identity["classroom"] = (
+                "This outline follows Yanhe lectures. Let the learner add lectures with "
+                "Update outline. Do not draft or negotiate an outline, merge similar points "
+                "across lectures, or infer mastery from attendance. Follow learner_style "
+                "at each new point, including the choice between a quiz and explanation."
+            )
         if progress and (not progress.modules or _mode_of(kwargs) == "outline"):
             if progress.project_policy:
                 identity["project_policy"] = progress.project_policy.model_dump()
@@ -1069,10 +1076,15 @@ class MasteryStatusTool(_StudyTool):
         if progress is None or not any(module.knowledge_points for module in progress.modules):
             return _json_result(
                 {
-                    "status": "empty",
+                    "status": "awaiting_lectures" if progress and progress.classroom else "empty",
                     "path_revision": progress.version if progress is not None else 0,
                     **identity,
-                    "message": await _unbuilt_status_message(service, path_id, topic),
+                    "message": (
+                        "Wait for the learner to mark lectures as studied in Yanhe and click "
+                        "Update outline. Never call mastery_build for this classroom."
+                        if progress and progress.classroom
+                        else await _unbuilt_status_message(service, path_id, topic)
+                    ),
                     **_profile_status(progress, include_teaching_history=include_history),
                 },
                 meta_key="mastery_status",
@@ -1185,6 +1197,9 @@ class MasteryStatusTool(_StudyTool):
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)
+        payload["quiz_settings"] = (
+            await asyncio.to_thread(service.store.quiz_settings, path_id)
+        ).model_dump()
         return _json_result(payload, meta_key="mastery_status")
 
 
@@ -1620,6 +1635,16 @@ class MasteryQuizTool(_StudyTool):
                     },
                 ),
                 ToolParameter(
+                    name="lead_in",
+                    type="string",
+                    required=False,
+                    sensitive=True,
+                    description=(
+                        "Optional one-sentence introduction shown only with the approved card. "
+                        "No hints, answers, progress updates or discussion of retries. Omit on resume."
+                    ),
+                ),
+                ToolParameter(
                     name="retry_group_id",
                     type="string",
                     required=False,
@@ -1816,7 +1841,11 @@ class MasteryQuizTool(_StudyTool):
                 if isinstance(built, ToolResult):
                     return built
                 question, echoed, kp = built
-                if draft is not None and (previous := draft.match(raw, question)) is not None:
+                if (
+                    draft is not None
+                    and (retry_id or draft.title == str(kwargs.get("question") or ""))
+                    and (previous := draft.match(raw, question)) is not None
+                ):
                     question = previous
                     verified_ids.add(question.question_id)
                 leaves.append(question)
@@ -1836,17 +1865,17 @@ class MasteryQuizTool(_StudyTool):
 
         if pending is not None:
             from deeptutor.learning.lesson_evidence import LessonUnavailable
+            from deeptutor.learning.quiz_review import review_questions
             from deeptutor.learning.semantic_assessment import (
                 AssessmentUnavailable,
                 SourceQuoteMismatch,
-                bind_questions,
             )
 
             try:
-                await bind_questions(
+                await review_questions(
                     service.store,
                     progress,
-                    pending.questions or [pending],
+                    pending,
                     verified_ids=verified_ids,
                 )
             except SourceQuoteMismatch:
@@ -2394,6 +2423,11 @@ class MasteryGradeTool(_StudyTool):
         }
         if not replayed:
             _report_grade(kwargs)
+        if payload["result"].get("final", True) and graded_result != "ungraded":
+            from deeptutor.agents.loop.tutor_references import grade_references
+
+            if pages := grade_references(interaction.question):
+                payload["result"]["citations"] = pages
         return _json_result(payload, meta_key="mastery_grade")
 
     async def _grade_group(self, kwargs, service, scheduler, pending) -> ToolResult:
@@ -2471,6 +2505,11 @@ class MasteryGradeTool(_StudyTool):
                     result=str(result.get("result") or ""),
                 )
             result.update(_graded_objective(progress, kp))
+            if group_result.get("complete", True) and result.get("final", True):
+                from deeptutor.agents.loop.tutor_references import grade_references
+
+                if pages := grade_references(leaf):
+                    result["citations"] = pages
         if not replayed:
             _report_grade(kwargs)
         return _json_result(
@@ -3178,6 +3217,9 @@ class MasteryBuildTool(_StudyTool):
         refusal = _wrong_mode_result("mastery_build", kwargs)
         if refusal is not None:
             return refusal
+        current = _load_path(service, path_id)
+        if current and current.classroom:
+            return ToolResult(content="Use Update outline to add studied lectures.", success=False)
         mode = str(kwargs.get("mode") or "replace").strip().lower()
         if mode not in {"replace", "append"}:
             mode = "replace"
@@ -3283,6 +3325,8 @@ class MasteryModeTool(_StudyTool):
 
         current = _mode_of(kwargs)
         progress = _load_path(service, path_id)
+        if requested == "outline" and progress and progress.classroom:
+            return ToolResult(content="The learner updates the classroom by lecture.", success=False)
         has_outline = progress is not None and any(
             module.knowledge_points for module in progress.modules
         )

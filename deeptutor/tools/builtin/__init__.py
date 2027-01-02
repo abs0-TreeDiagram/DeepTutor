@@ -897,9 +897,9 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="web_search",
             description=(
-                "Search the web and return summarised results with citations. Use "
-                "when the knowledge base is insufficient or the task needs recent "
-                "events, real-world examples, or external references."
+                "Find public sources for facts, mathematical hypotheses, examples, alternative proofs "
+                "and disputed claims. Use web_fetch to verify the original before relying on it. "
+                "Keep personal information and private study materials out of the query."
             ),
             parameters=[
                 ToolParameter(
@@ -1578,8 +1578,8 @@ class WebFetchTool(_PromptHintsMixin, BaseTool):
             name="web_fetch",
             description=(
                 "Fetch a specific URL and extract readable content as "
-                "markdown. Use this when the user shares a specific link; "
-                "use `web_search` for general topic searches."
+                "markdown. Read originals from web_search or user-provided links. "
+                "Check assumptions and formulas in context before citing."
             ),
             parameters=[
                 ToolParameter(

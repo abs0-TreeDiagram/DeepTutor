@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Préférences des questions",
+  "Strict quiz verification": "Vérification stricte",
+  "All questions are solved independently. Strict mode also checks course sources.": "Chaque question est résolue indépendamment. Le mode strict vérifie aussi les sources du cours.",
+  "Preferred difficulty": "Difficulté souhaitée",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Le tuteur peut adapter le niveau. Sélectionnez à nouveau le même niveau pour effacer la préférence.",
+  "The tutor chooses the difficulty.": "Le tuteur choisit la difficulté.",
+  "Could not load or save quiz preferences.": "Impossible de charger ou d’enregistrer les préférences des questions.",
+  "Quiz review": "Vérification des questions",
+  "Solves each question independently and checks for ambiguity before publication.": "Résout chaque question indépendamment et recherche les ambiguïtés avant publication.",
   "studyNotes.open": "Notes",
   "studyNotes.all": "Toutes les notes",
   "studyNotes.courseNotes": "Notes du cours",

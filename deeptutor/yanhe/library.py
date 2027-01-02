@@ -60,6 +60,9 @@ def database(folder: Path, *, write=False):
         CREATE TABLE IF NOT EXISTS no_class (
           lecture TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS studied (
+          lecture TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE
+        );
         CREATE TABLE IF NOT EXISTS media (
           lecture TEXT REFERENCES lectures(id), kind TEXT, file TEXT, managed INTEGER,
           size INTEGER, PRIMARY KEY(lecture,kind)
@@ -183,9 +186,25 @@ def set_no_class(db, lid: str, value: bool):
     """Keep local labels separate from the metadata refreshed by course sync."""
     get(db, "lectures", lid)
     if value:
+        db.execute("DELETE FROM studied WHERE lecture=?", (lid,))
         db.execute("INSERT OR IGNORE INTO no_class(lecture) VALUES(?)", (lid,))
     else:
         db.execute("DELETE FROM no_class WHERE lecture=?", (lid,))
+
+
+def is_studied(db, lid: str) -> bool:
+    return db.execute("SELECT 1 FROM studied WHERE lecture=?", (lid,)).fetchone() is not None
+
+
+def set_study_status(db, lid: str, status: str):
+    """Replace the local mark atomically, retaining older no_class records."""
+    if status not in ("studied", "no_class", "unmarked"):
+        raise ValueError("无效的学习状态。")
+    set_no_class(db, lid, status == "no_class")
+    if status == "studied":
+        db.execute("INSERT OR IGNORE INTO studied(lecture) VALUES(?)", (lid,))
+    elif status == "unmarked":
+        db.execute("DELETE FROM studied WHERE lecture=?", (lid,))
 
 
 def listing(folder):
@@ -204,6 +223,7 @@ def listing(folder):
             for r in db.execute(
                 """SELECT id,origin,title,date,position,duration,
                 EXISTS (SELECT 1 FROM no_class WHERE lecture=lectures.id) AS no_class,
+                EXISTS (SELECT 1 FROM studied WHERE lecture=lectures.id) AS studied,
                 json_array_length(cues) AS lines,json_array_length(chapters) AS topics
                 FROM lectures WHERE course=? ORDER BY date,created""",
                 (cid,),
@@ -211,6 +231,7 @@ def listing(folder):
                 d = dict(r)
                 lid = d["id"]
                 d["no_class"] = bool(d["no_class"])
+                d["studied"] = bool(d["studied"])
                 d["media"] = {
                     m["kind"]: {"size": m["size"], "managed": bool(m["managed"])}
                     for m in db.execute("SELECT * FROM media WHERE lecture=?", (lid,))
@@ -243,6 +264,7 @@ def playback(db, lid, *, include_source=False):
 
 def detail(db, lid):
     item = playback(db, lid, include_source=True)
+    item["studied"] = is_studied(db, lid)
     item["no_class"] = (
         db.execute("SELECT 1 FROM no_class WHERE lecture=?", (lid,)).fetchone() is not None
     )
@@ -289,7 +311,7 @@ def search(db, cid, query, limit=32):
         return []
     hits = []
 
-    def add(lid, title, start, text, kind):
+    def add(lid, title, start, text, kind, **location):
         i = text.casefold().find(q)
         if i >= 0 and len(hits) < limit:
             hits.append(
@@ -299,6 +321,7 @@ def search(db, cid, query, limit=32):
                     start=start,
                     kind=kind,
                     text=text[max(0, i - 46) : i + 96],
+                    **location,
                 )
             )
 
@@ -326,9 +349,9 @@ def search(db, cid, query, limit=32):
             )
             if len(hits) >= limit:
                 return hits
-    for r in db.execute("SELECT name,units FROM materials WHERE course=?", (cid,)):
+    for r in db.execute("SELECT id,name,units FROM materials WHERE course=?", (cid,)):
         for i, unit in enumerate(json.loads(r["units"]), 1):
-            add(None, r["name"], 0, unit, f"资料 · 第 {i} 页或段")
+            add(None, r["name"], 0, unit, f"资料 · 第 {i} 页或段", material=r["id"], page=i)
     return hits
 
 

@@ -11,17 +11,18 @@ vi.mock('@/components/yanhe/library', async importOriginal => ({
 vi.mock('@/components/yanhe/Player', () => ({ default: () => null }))
 vi.mock('@/components/yanhe/Dialogue', () => ({ default: () => null }))
 
-it('keeps a folded holiday accessible without counting it as a lesson', async () => {
-  let skipped = false
-  api.mockImplementation(async (path: string, body?: { no_class: boolean }) => {
-    if (path === '/lectures/a/no-class' && body) {
-      skipped = body.no_class
+it('marks a holiday or a completed lecture in place in both views', async () => {
+  let mark = 'unmarked'
+  api.mockImplementation(async (path: string, body?: { status: string }) => {
+    if (path === '/lectures/a/status' && body) {
+      mark = body.status
       return body
     }
     if (path === '/lectures/a')
       return {
         id: 'a',
-        no_class: skipped,
+        no_class: mark === 'no_class',
+        studied: mark === 'studied',
         position: 0,
         revision: 0,
         cues: [],
@@ -40,7 +41,8 @@ it('keeps a folded holiday accessible without counting it as a lesson', async ()
             id: 'a',
             title: '假期录像',
             date: '2026-10-01',
-            no_class: skipped,
+            no_class: mark === 'no_class',
+            studied: mark === 'studied',
             media: { screen: { managed: true, size: 2048 } },
             topics: 1,
           },
@@ -53,25 +55,25 @@ it('keeps a folded holiday accessible without counting it as a lesson', async ()
   })
   render(<Yanhe />)
   fireEvent.click(await screen.findByText('偏微分方程'))
-  fireEvent.click(screen.getByRole('button', { name: /标为未上课 · 假期录像/ }))
-  const summary = await screen.findByText('未上课（1）')
-  expect(summary.closest('details')).not.toHaveAttribute('open')
-  expect(screen.getByText('1 节回放')).toBeVisible()
-  expect(screen.getByText('热方程').closest('button')).toHaveTextContent('01')
-  fireEvent.click(summary)
+  const status = () => screen.getAllByRole('combobox', { name: /学习状态 · 假期录像/ }).at(-1)!
+  fireEvent.change(status(), { target: { value: 'no_class' } })
+  expect(await screen.findByText('1 节回放')).toBeVisible()
+  expect(screen.getByText('热方程').closest('button')).toHaveTextContent('02')
+  expect(status()).toHaveValue('no_class')
   fireEvent.click(screen.getByText('假期录像'))
   fireEvent.click(await screen.findByText('全部课次'))
-  expect(screen.getByText('未上课（1）').closest('details')).toHaveAttribute('open')
-  expect(screen.getByRole('button', { name: /第 1 讲.*热方程/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: /第 2 讲.*热方程/ })).toBeVisible()
+  fireEvent.change(status(), { target: { value: 'studied' } })
+  await screen.findByText(/已学完.*假期录像/)
+  expect(status()).toHaveValue('studied')
   fireEvent.click(screen.getByText('偏微分方程'))
   fireEvent.click(screen.getByText('全部书签'))
   expect(screen.getByText('旧笔记')).toBeVisible()
   fireEvent.click(screen.getByText('存储管理'))
-  expect(screen.getByRole('checkbox', { name: /未上课.*假期录像/ })).toBeEnabled()
+  expect(screen.getByRole('checkbox', { name: /已学完.*假期录像/ })).toBeEnabled()
   fireEvent.click(screen.getByText('回放'))
-  fireEvent.click(screen.getByText('未上课（1）'))
-  fireEvent.click(screen.getByText('恢复课次'))
+  fireEvent.change(status(), { target: { value: 'unmarked' } })
   expect(await screen.findByText('2 节回放')).toBeVisible()
   expect(screen.getByText('热方程').closest('button')).toHaveTextContent('02')
-  expect(screen.queryByText('未上课（1）')).toBeNull()
+  expect(await screen.findAllByDisplayValue('未标记')).toHaveLength(2)
 })

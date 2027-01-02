@@ -29,12 +29,14 @@ export function ModeSwitch({
   mode,
   onSelect,
   disabled = false,
+  classroom = false,
   className = "",
 }: {
   mode: MasteryMode;
   onSelect: (next: MasteryMode) => void;
   /** A turn is live: its tool surface was decided when it started. */
   disabled?: boolean;
+  classroom?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -45,7 +47,7 @@ export function ModeSwitch({
       aria-label={t("Conversation mode")}
       className={`flex items-center gap-0.5 rounded-lg bg-[var(--muted)]/60 p-0.5 ${className}`}
     >
-      {MASTERY_MODES.map((candidate) => {
+      {MASTERY_MODES.filter(candidate => !classroom || candidate !== "outline").map((candidate) => {
         const active = candidate === mode;
         return (
           <Tooltip

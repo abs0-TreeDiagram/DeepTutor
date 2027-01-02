@@ -160,6 +160,7 @@ const SetupCredentialCard = dynamic(
   { ssr: false },
 );
 
+const TutorReferences = dynamic(() => import("@/components/chat/home/TutorReferences"), { ssr: false });
 const RagSourceFigures = dynamic(
   () => import("@/components/chat/RagSourceFigures").then((module) => module.RagSourceFigures),
   { ssr: false },
@@ -2427,7 +2428,10 @@ export const ChatMessageList = memo(function ChatMessageList({
               />
             </InlineFileCardProvider>
             {msg.events?.some((event) => event.type === "sources") && (
-              <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
+              <>
+                <TutorReferences events={msg.events} />
+                <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
+              </>
             )}
             <GeneratedFileCards
               attachments={msg.attachments ?? EMPTY_ATTACHMENTS}

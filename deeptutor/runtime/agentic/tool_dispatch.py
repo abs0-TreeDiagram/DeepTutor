@@ -210,6 +210,7 @@ async def dispatch_tool_calls(
     trace_id_prefix: str = "iter",
     tool_timeout: float | None = None,
     tool_max_retries: int = 0,
+    model_source_note: Callable[[str, dict[str, Any]], str] | None = None,
 ) -> DispatchOutcome:
     """Execute tool calls in parallel and assemble a :class:`DispatchOutcome`."""
     registry = registry or get_tool_registry()
@@ -411,6 +412,11 @@ async def dispatch_tool_calls(
         source=source,
         stage=stage,
     )
+    if model_source_note is not None:
+        # Append reference identifiers only to private model messages. Public
+        # tool receipts and their projections have already been emitted.
+        for message, result in zip(outcome.tool_messages, results, strict=False):
+            message["content"] += model_source_note(message["name"], result)
     # The assistant message still contains every requested call. Both Chat
     # Completions and Responses require an output for each id, even when the
     # execution limit skips it; otherwise the next round AND hard finish fail.

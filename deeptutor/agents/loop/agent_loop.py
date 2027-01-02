@@ -306,6 +306,9 @@ class AgentLoop:
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state
 
+        from deeptutor.agents.loop.tutor_references import references
+
+        await references(self.context).publish(self.stream, self.source, self.stage)
         if state.sources:
             await self.stream.sources(
                 state.sources,
@@ -461,6 +464,10 @@ class AgentLoop:
 
     async def _reject_capability_finish(self) -> LoopOutcome:
         """Fail a turn whose required interaction could not be completed."""
+        rejection = getattr(self.pipeline, "rejection_message", None)
+        if rejection and (message := rejection(self.context)):
+            await self.pipeline._emit_protocol_fallback_final_response(self.stream, message)
+            return LoopOutcome(final_text=message, completed=False)
         await self.stream.progress(
             self.pipeline._t(
                 "notices.capability_finish_rejected",
@@ -491,7 +498,7 @@ class AgentLoop:
         # validate or giving the model another chance to claim completion.
         if self.pipeline._capability_finish_instruction(self.context, ""):
             outcome = await self._reject_capability_finish()
-            outcome.final_text = _join_answer_parts(continued_answer_parts or [], "")
+            outcome.final_text = _join_answer_parts(continued_answer_parts or [], outcome.final_text)
             return outcome
         if reason == "error":
             # The caller has the exception and logs it; without it here the

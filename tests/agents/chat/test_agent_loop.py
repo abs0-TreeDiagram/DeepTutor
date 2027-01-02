@@ -1828,6 +1828,7 @@ async def test_choice_prose_does_not_trigger_repeated_model_calls(
         "tool_failure",
         "repeat",
         "selected_retry",
+        "selected_truncated",
         "selected_failure",
         "selected_budget",
     ],
@@ -1835,7 +1836,10 @@ async def test_choice_prose_does_not_trigger_repeated_model_calls(
 async def test_mastery_card_promise_repair_uses_real_question_tool(
     repair: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a selected tool operation needs repair; prose remains visible."""
+    """Ordinary prose stays visible. Failed submissions and retries stay private."""
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("deeptutor.learning.quiz_review._solve", AsyncMock(return_value=None))
     monkeypatch.setenv("DEEPTUTOR_WORKSPACE_ROOT", str(tmp_path))
 
     def init_store(self: LearningStore, root: Path | None = None) -> None:
@@ -1866,6 +1870,7 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
         "expected_answer": "A",
         "options": [{"label": "A", "body": "1, 2, 3"}, {"label": "B", "body": "1, 3, 2"}],
         "explanation": "The largest value 3 moves to the end in this pass.",
+        "lead_in": "先试一次冒泡排序。",
     }
     old_id = None
     if repair == "existing":
@@ -1916,7 +1921,7 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
         script = [
             [
                 _llm_chunk(
-                    tool_calls=[{"id": "bad-quiz", "name": "mastery_quiz", "arguments": "{}"}],
+                    tool_calls=[{"id": "bad-quiz", "name": "mastery_quiz", "arguments": '{"lead_in":"discard this draft"}'}],
                     finish_reason="tool_calls",
                 )
             ],
@@ -1933,9 +1938,11 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
                     finish_reason="tool_calls",
                 )
             ]
-            if repair == "selected_retry"
+            if repair in {"selected_retry", "selected_truncated"}
             else [_llm_chunk(content=promise, finish_reason="stop")],
         ]
+    if repair == "selected_truncated":
+        script[0] = [_llm_chunk(content="private first attempt", finish_reason="length")]
     if repair == "selected_budget":
         script = [
             [
@@ -1946,6 +1953,8 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
             ]
             for index in range(4)
         ] + [[_llm_chunk(content="Done.", finish_reason="stop")]]
+    if selected_quiz and repair != "selected_truncated":
+        script[0].insert(0, _llm_chunk(content="private first attempt"))
     client = _ScriptedChatClient(script)
     registry = RealQuizRegistry()
     pipeline = MasteryLoopPipeline(language="zh")
@@ -1956,7 +1965,7 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
     context = UnifiedContext(
         session_id="s1",
-        user_message="没有卡片",
+        user_message="出题吧" if selected_quiz else "没有卡片",
         enabled_tools=["mastery_quiz"],
         metadata={
             "mastery_mode": True,
@@ -1980,8 +1989,10 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
         pending = LearningStore().load("p1").pending_question
         assert (pending.question_id if pending else None) == old_id
         return
-    if repair != "selected_budget":
-        assert promise in _answer_text(events)
+    assert promise not in _answer_text(events)
+    for private in ("private first attempt", "discard this draft", quiz_args["explanation"]):
+        assert private not in str(events)
+        assert private not in str(context.runtime.model_turn["messages"])
     if repair == "selected_budget":
         # One exploration round plus three settlement rounds; no tool-less
         # salvage call can discharge an unfulfilled quiz obligation.
@@ -1992,10 +2003,18 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
         assert "mastery_quiz" in correction["messages"][-1]["content"]
         assert any(s["function"]["name"] == "mastery_quiz" for s in correction["tools"])
         assert client.call_count == (3 if repair == "tool_failure" or selected_quiz else 2)
-    succeeded = repair in {"new", "existing", "selected_retry"}
+    succeeded = repair in {"new", "existing", "selected_retry", "selected_truncated"}
     assert _result(events).metadata["completed"] is succeeded
     if succeeded:
+        assert _answer_text(events) == quiz_args["lead_in"]
         assert len(cards) == 1
+        intro_index = next(i for i, e in enumerate(events) if e.content == quiz_args["lead_in"])
+        card_index = next(
+            i for i, e in enumerate(events)
+            if e.type == StreamEventType.TOOL_RESULT
+            and "mastery_question" in e.metadata.get("tool_metadata", {})
+        )
+        assert intro_index < card_index
         persisted = LearningStore().load("p1").pending_question
         assert persisted is not None
         assert cards[0]["question_id"] == persisted.question_id
@@ -2005,13 +2024,16 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
     else:
         assert cards == []
         assert LearningStore().load("p1").pending_question is None
-        if repair != "selected_budget":
-            assert promise in _result(events).metadata["response"]
+        assert promise not in _result(events).metadata["response"]
+        assert _answer_text(events).count("未发题") == 1
 
 
 @pytest.mark.asyncio
 async def test_mastery_quiz_replaces_one_unsupported_leaf_before_posting(monkeypatch):
     import re
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("deeptutor.learning.quiz_review._solve", AsyncMock(return_value=None))
 
     from deeptutor.learning import lesson_evidence, semantic_assessment
 
@@ -2109,6 +2131,9 @@ async def test_mastery_preparation_at_settlement_boundary_gets_one_delivery_roun
     recovery: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A successful source repair gets one restricted chance to deliver its card."""
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("deeptutor.learning.quiz_review._solve", AsyncMock(return_value=None))
     from deeptutor.capabilities.mastery.tools import MasteryPrepareLessonTool
     from deeptutor.learning import semantic_assessment
 
@@ -2251,6 +2276,9 @@ async def test_settlement_recovery_survives_benign_writes_during_settlement(
     receipt is bound to the evidence id, so recovery must still deliver the
     card instead of silently discarding the turn.
     """
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("deeptutor.learning.quiz_review._solve", AsyncMock(return_value=None))
     from deeptutor.capabilities.mastery.tools import MasteryPrepareLessonTool
     from deeptutor.learning import semantic_assessment
 

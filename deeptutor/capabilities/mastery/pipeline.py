@@ -32,6 +32,7 @@ from deeptutor.capabilities.mastery.history import STATE_REFERENCE_NOTICE, share
 from deeptutor.capabilities.mastery.loop import NATIVE_LOOP_FLAG, OUTLINE_TOOL_LOADER
 from deeptutor.capabilities.mastery.memory import MEMORY_NOTICE
 from deeptutor.capabilities.mastery.mode import OUTLINE, normalize_mode
+from deeptutor.capabilities.mastery.quiz_publication import QuizStream, finish_archive, request_review
 from deeptutor.capabilities.mastery.snapshot import status_guide
 from deeptutor.core.context import UnifiedContext
 
@@ -109,6 +110,46 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
     prompt_base_agent = "agentic_chat"
     prompt_assembler_class = MasteryPromptAssembler
 
+    def _native_compatibility_reason(self) -> str:
+        # Native turns fix visibility at startup. A tutoring turn may switch
+        # from a live lecture to private review after an ask_user reply.
+        return "per-round quiz publication"
+
+    def review_exhausted(self, context):
+        state = context.extension("mastery")
+        return state.get("quiz_requested") and state.get("quiz_attempts", 0) >= 4
+
+    def rejection_message(self, context):
+        state = context.extension("mastery")
+        if not (state.get("quiz_requested") or state.get("quiz_reviewing")):
+            return ""
+        state["quiz_reviewing"] = False
+        message = (
+            "题目未通过完整核验，未发题。可以重试或换一个考点。"
+            if self.language.startswith("zh")
+            else "Question verification did not complete. Retry or choose another topic."
+        )
+        state["quiz_published"] = message
+        return message
+
+    def _capability_buffers_visible_output(self, context):
+        state = context.extension("mastery")
+        return bool(state.get("quiz_reviewing") or state.get("quiz_candidate")) or (
+            super()._capability_buffers_visible_output(context)
+        )
+
+    def suppress_partial_answer(self, context):
+        return bool(context.extension("mastery").get("quiz_reviewing"))
+
+    async def _dispatch_tool_calls(self, *, context, **kwargs):
+        private = self.suppress_partial_answer(context)
+        result = await super()._dispatch_tool_calls(context=context, **kwargs)
+        if private:
+            # Search snippets used to draft a question may reveal the answer.
+            # Their private model messages are still available for revision.
+            result.sources.clear()
+        return result
+
     async def prepare_model_request(self, context, stream, messages):
         """Re-check the live objective before any model iteration, even forced finish.
 
@@ -121,6 +162,16 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         """
         packet, pages = await self._current_lesson_packet(context)
         self._deliver_lesson_packet(messages, packet)
+        # Count assistant replies rather than absolute indices. Replacing a
+        # lesson packet can move earlier messages during an in-turn retry.
+        state = context.extension("mastery")
+        if "quiz_start" not in state:
+            state["round_start"] = sum(
+                row.get("role") == "assistant"
+                for row in messages[getattr(self, "_model_turn_start", 0) :]
+            )
+            if state.get("quiz_reviewing"):
+                state["quiz_start"] = state["round_start"]
         if pages:
             # Positioned right after the packet by ``project_model_request``.
             return [{**pages[0], _LESSON_PAGES: True}]
@@ -210,6 +261,29 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             )
         except LessonUnavailable as exc:
             failure = str(exc)
+        independent_only = context.extension("mastery").get("independent_quiz_path") == path_id
+        if independent_only and (failure is not None or not evidence):
+            self._lesson_pixels = None
+            import json
+
+            return (
+                {
+                    "role": "system",
+                    "_lesson_packet": True,
+                    "content": (
+                        _LESSON_CHOICE_NOTICE
+                        + "Strict quiz verification is off. Once practice is chosen, you may "
+                        "submit a self-contained exercise directly to mastery_quiz. A missing "
+                        "or expired PDF packet must not block practice. For teaching, prepare "
+                        "the authorized lesson before relying on selected materials. Respect "
+                        "access denials and never invent sources. Diagnostic data only: "
+                        + json.dumps(
+                            {"knowledge_point_id": kp_id, "reason": failure}, ensure_ascii=False
+                        )
+                    ),
+                },
+                [],
+            )
         if failure is not None:
             self._lesson_pixels = None
             import json
@@ -276,7 +350,10 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 },
                 [],
             )
-        message = {"role": "user", "content": lesson_context(evidence), "_lesson_packet": True}
+        from deeptutor.agents.loop.tutor_references import page_sources, references
+
+        note = references(context).note(page_sources(evidence.get("sources") or []))
+        message = {"role": "user", "content": lesson_context(evidence) + note, "_lesson_packet": True}
         pixels = getattr(self, "_lesson_pixels", None)
         if pixels is None or pixels[0] != evidence["id"]:
             # The native visual workflow owns a two-image request budget.
@@ -474,8 +551,12 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             if path_id:
                 await prepare_flow(context)
             try:
-                return await super().run(context, stream)
+                if (path_id and normalize_mode(context.metadata.get("mastery_session_mode")) != OUTLINE
+                        and not context.metadata.get("mastery_card_grade")):
+                    request_review(context, context.user_message or "")
+                return await super().run(context, QuizStream(stream, context, self))
             finally:
+                finish_archive(context)
                 await save_flow(context)
 
 

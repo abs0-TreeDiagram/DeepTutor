@@ -183,7 +183,11 @@ class MasteryLoopCapability:
                 # Only preparation after the latest failed attempt can earn a
                 # final delivery round; an old packet must not reopen the loop.
                 state.pop("quiz_recovery_receipt", None)
-                updated["_end_turn_on_card"] = _card_end_marker(context)
+                updated[TOOL_EVENT_PROJECTION] = ToolEventProjection()
+                intro = kwargs.get("lead_in")
+                if kwargs.get("pending_action") == "resume" or not isinstance(intro, str):
+                    intro = ""
+                updated["_end_turn_on_card"] = _card_end_marker(context, intro.strip()[:240])
                 # A verdict the learner has not heard about yet must not be
                 # followed straight by the next card (#3330). Refuse once; the
                 # retry is never refused, so a silent model still gets its card.
@@ -198,6 +202,7 @@ class MasteryLoopCapability:
                     # force a retry if feedback calls for a learner choice.
                     state["quiz_requested"] = False
                     state["quiz_awaiting_grade"] = False
+                    state["quiz_reviewing"] = False
                     return True
 
                 updated["_comment_on_grade_first"] = claim_grade_feedback
@@ -385,6 +390,14 @@ class MasteryLoopCapability:
             return updated
         return kwargs
 
+    async def on_user_resume(self, context, ask_user, *, reply_text, answers):
+        from deeptutor.capabilities.mastery.quiz_publication import request_review
+
+        if answers and len(answers) == 1:
+            request_review(context, answers[0].get("text") or reply_text or "")
+        else:
+            request_review(context, reply_text or "")
+
     def tool_round_output_policy(
         self, context: UnifiedContext, final_text: str, tool_names: tuple[str, ...]
     ) -> str:
@@ -400,6 +413,21 @@ class MasteryLoopCapability:
         # The dispatcher opens ask_user last. Skip speculative preparation in
         # this batch only, even if a mode change causes a second argument bind.
         state["defer_lesson"] = "ask_user" in tool_names and "mastery_prepare_lesson" in tool_names
+        if not state.get("quiz_requested") and {
+            "ask_user", "mastery_grade", "mastery_note_explained"
+        }.intersection(tool_names):
+            state.pop("quiz_candidate", None)
+            state.pop("quiz_start", None)
+            state["quiz_reviewing"] = False
+        if "mastery_quiz" in tool_names:
+            state["quiz_attempts"] = state.get("quiz_attempts", 0) + 1
+            if "quiz_start" not in state:
+                state["quiz_start"] = state.get("round_start", 0)
+                state["quiz_keep_first"] = not state.get("quiz_candidate")
+            if not state.get("grade_uncommented"):
+                state["quiz_reviewing"] = True
+        if state.get("quiz_reviewing"):
+            return "discard"
         if final_text.strip():
             state.pop("grade_uncommented", None)
         return ""
@@ -500,7 +528,7 @@ class MasteryLoopCapability:
                 "not saved for future sessions. Do not claim durable persistence without a "
                 "successful receipt. Do not delay teaching with repeated optional profile retries."
             )
-        if state.get("quiz_requested") and not state.get("card_posted"):
+        if (state.get("quiz_requested") or state.get("quiz_reviewing")) and not state.get("card_posted"):
             return (
                 "This turn selected mastery_quiz, but no question card was successfully "
                 "posted. Inspect the tool error and retry mastery_quiz with corrected "
@@ -526,10 +554,7 @@ class MasteryLoopCapability:
         ask something else, or walk away, and each is just the next turn —
         which is what makes the conversation feel continuous instead of gated.
 
-        Returning ``""`` and not a sentence is deliberate: the tutor's own prose
-        from this round is already published (mastery tool rounds keep their
-        learner-facing text), and the question is on the card. There is nothing
-        left for the turn to say.
+        Only the accepted card may release its optional introduction.
         """
         if not self.is_active(context):
             return None
@@ -578,7 +603,8 @@ class MasteryLoopCapability:
             # posed earlier in the turn and has nothing to override.
             return with_notice(None)
         state["card_posted"] = False
-        return with_notice("")
+        state["quiz_reviewing"] = False
+        return with_notice(state.get("quiz_intro", ""))
 
     async def pre_loop(
         self, context: UnifiedContext, stream: Any, *, usage: Any = None
@@ -590,6 +616,7 @@ class MasteryLoopCapability:
         The loop's pre-pass wrapper falls back to the tool on read failure.
         """
         context.extension("mastery").pop("status_snapshot", None)
+        context.extension("mastery").pop("independent_quiz_path", None)
         if not self.is_active(context) or not context.metadata.get("mastery_path_id"):
             return None
         from deeptutor.capabilities.mastery.mode import normalize_mode
@@ -621,6 +648,8 @@ class MasteryLoopCapability:
         # How to read the snapshot is stated once in the system prompt; the
         # message itself carries only this turn's state.
         state = compact_status(json.loads(result.content))
+        if (state.get("quiz_settings") or {}).get("strict") is False:
+            context.extension("mastery")["independent_quiz_path"] = state["path_id"]
         block = PromptBlock(
             "mastery_status_snapshot",
             SNAPSHOT_HEADER + json.dumps(state, ensure_ascii=False),
@@ -825,11 +854,13 @@ def _unchanged_assessment_refusal(context: UnifiedContext) -> bool:
     return progress is not None and assessment_evidence(progress, kp_id).get("id") == evidence_id
 
 
-def _card_end_marker(context: UnifiedContext) -> Callable[[], None]:
+def _card_end_marker(context: UnifiedContext, intro: str = "") -> Callable[[], None]:
     """Return the callback ``mastery_quiz`` calls once the card is posed."""
 
     def mark() -> None:
-        context.extension("mastery")["card_posted"] = True
+        state = context.extension("mastery")
+        state["card_posted"] = True
+        state["quiz_intro"] = intro
 
     return mark
 

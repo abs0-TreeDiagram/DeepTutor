@@ -11,6 +11,10 @@ const fixture = vi.hoisted(() => ({
   setCollapsed: vi.fn(),
 }));
 
+vi.mock("@/hooks/useModules", () => ({
+  useModules: () => ({ available: () => true }),
+}));
+
 vi.mock("@/hooks/useAuthStatus", () => ({
   useAuthStatus: () => ({
     enabled: false,

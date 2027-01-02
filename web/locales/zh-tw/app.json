@@ -1,4 +1,13 @@
 {
+  "Question preferences": "命題設定",
+  "Strict quiz verification": "嚴格核驗題目",
+  "All questions are solved independently. Strict mode also checks course sources.": "所有題目均由模型獨立解題。開啟後還會核對課程資料來源。",
+  "Preferred difficulty": "期望難度",
+  "The tutor can adapt. Select the same level again to clear your preference.": "導師會依學習情況調整。再次點選已選項目可取消偏好。",
+  "The tutor chooses the difficulty.": "由導師自行決定難度。",
+  "Could not load or save quiz preferences.": "無法讀取或儲存命題設定。",
+  "Quiz review": "題目核驗",
+  "Solves each question independently and checks for ambiguity before publication.": "發布前獨立解題，檢查題意是否明確、答案是否唯一。",
   "studyProgress.title": "學習統計",
   "studyProgress.open": "學習統計，已掌握 {{mastered}} / {{total}} 個知識點",
   "studyProgress.course": "課程",

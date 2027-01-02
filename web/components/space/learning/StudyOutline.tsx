@@ -19,6 +19,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 import type { MapKnowledgePoint, MasteryTopic } from "@/lib/learning-api";
 import { ModuleEstimate, QuestionCount } from "./AssessmentCapacity";
 import type { LLMSelection } from "@/features/chat/model/protocol";
+import { ClassroomUpdate, ReplayLink } from "./Classroom";
 import { ProjectLink } from "./ProjectLink";
 
 /** 6px dot on the rail: filled = mastered, ring = current, hollow = ahead. */
@@ -125,16 +126,20 @@ export function StudyOutline({
         </div>
       </div>
 
+      {topic.classroom && topic.metadata.status !== "archived" && (
+        <ClassroomUpdate topic={topic} selection={selection} />
+      )}
       <div className="mt-5 space-y-6">
         {topic.map.modules.map((module, index) => (
           <section key={module.id}>
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="w-[18px] shrink-0 text-[10.5px] font-medium tabular-nums text-[var(--muted-foreground)]/45">
+              {!topic.classroom && <span className="w-[18px] shrink-0 text-[10.5px] font-medium tabular-nums text-[var(--muted-foreground)]/45">
                 {String(index + 1).padStart(2, "0")}
-              </span>
+              </span>}
               <h2 className="min-w-0 text-[12.5px] font-semibold leading-5 text-[var(--foreground)]">
                 {module.name}
               </h2>
+              {topic.classroom && <ReplayLink topic={topic} moduleId={module.id} label={module.name} />}
               <ModuleEstimate points={module.knowledge_points} />
             </div>
 
@@ -182,6 +187,7 @@ export function StudyOutline({
                       >
                         {point.name}
                       </span>
+                      {topic.classroom && <ReplayLink topic={topic} moduleId={module.id} pointId={point.id} label={point.name} />}
                       <QuestionCount point={point} />
                     </div>
                   </li>

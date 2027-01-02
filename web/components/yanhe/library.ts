@@ -15,6 +15,7 @@ export type CaptionClock = {
 export type Lecture = {
   id: string
   no_class: boolean
+  studied: boolean
   origin: string | null
   title: string
   date: string
@@ -34,6 +35,7 @@ export type Course = Remote & {
 export type Detail = {
   id: string
   no_class: boolean
+  studied?: boolean
   revision: number
   timing?: { applied: CaptionClock | null; proposal: CaptionClock | null }
   position: number

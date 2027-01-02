@@ -56,9 +56,10 @@ export function EditTopicRouteDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useModalDialog(onClose, busy, returnFocusRef);
+  const valid = isRouteDraftValid(draft) || (Boolean(topic.classroom) && !draft.modules.length);
 
   const save = async () => {
-    if (!isRouteDraftValid(draft)) return;
+    if (!valid) return;
     setBusy(true);
     setError(null);
     try {
@@ -112,6 +113,7 @@ export function EditTopicRouteDialog({
             )}
           </div>
           <RouteDraftEditor
+            classroom={Boolean(topic.classroom)}
             draft={draft}
             onChange={setDraft}
             compact
@@ -131,7 +133,7 @@ export function EditTopicRouteDialog({
           <button
             type="button"
             onClick={() => void save()}
-            disabled={busy || !isRouteDraftValid(draft)}
+            disabled={busy || !valid}
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
           >
             {busy ? (

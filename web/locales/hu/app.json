@@ -1,4 +1,13 @@
 {
+  "Question preferences": "Kérdésbeállítások",
+  "Strict quiz verification": "Szigorú ellenőrzés",
+  "All questions are solved independently. Strict mode also checks course sources.": "Minden kérdést függetlenül megoldunk. Szigorú módban a tananyag forrásait is ellenőrizzük.",
+  "Preferred difficulty": "Kívánt nehézség",
+  "The tutor can adapt. Select the same level again to clear your preference.": "Az oktató módosíthatja a szintet. Ismételt kiválasztással törölhető a beállítás.",
+  "The tutor chooses the difficulty.": "Az oktató választ nehézséget.",
+  "Could not load or save quiz preferences.": "Nem sikerült betölteni vagy menteni a kérdésbeállításokat.",
+  "Quiz review": "Kérdések ellenőrzése",
+  "Solves each question independently and checks for ambiguity before publication.": "Közzététel előtt önállóan megoldja a kérdéseket és ellenőrzi az egyértelműségüket.",
   "studyProgress.title": "Tanulási haladás",
   "studyProgress.open": "Tanulási haladás, {{mastered}} / {{total}} elsajátított ismeret",
   "studyProgress.course": "Kurzus",

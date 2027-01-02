@@ -157,6 +157,23 @@ def _print(calls, report):
 
 
 @pytest.mark.asyncio
+async def test_pinned_citation_numbers_keep_packet_stable_between_turns(monkeypatch, lesson):
+    packet = _evidence()
+    for source in packet["sources"]:
+        source["ref"]["source_digest"] = "e" * 64
+    lesson.cache.return_value = packet
+    first = _client(2)
+    turn = await _turn(monkeypatch, first)
+    second = _client(1)
+    await _turn(monkeypatch, second, history=turn.runtime.model_turn["messages"], message="Go on.")
+    calls = [*first.calls, *second.calls]
+    for common, previous, *_ in prefix_report(calls):
+        assert common == previous
+    for call in calls:
+        assert json.dumps(call["messages"], ensure_ascii=False).count("〔4〕") == 1
+
+
+@pytest.mark.asyncio
 async def test_requests_grow_append_only_within_and_across_turns(monkeypatch, lesson):
     first = _client(3)
     turn = await _turn(monkeypatch, first)

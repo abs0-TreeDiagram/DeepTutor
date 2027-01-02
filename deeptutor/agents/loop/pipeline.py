@@ -50,6 +50,7 @@ from deeptutor.agents.loop.prompt_blocks import (
     LoopPromptAssembler,
     retracted_snapshot,
 )
+from deeptutor.agents.loop.tutor_references import references
 from deeptutor.capabilities import (
     LoopExtension,
     PromptBlock,
@@ -1746,6 +1747,8 @@ class AgenticLoopPipeline:
                 requested=len(tool_calls),
                 limit=MAX_PARALLEL_TOOL_CALLS,
             )
+        citations = references(context)
+        await citations.publish(stream, self.event_source, stage)
         return await dispatch_tool_calls(
             tool_calls=tool_calls,
             context=context,
@@ -1755,6 +1758,7 @@ class AgenticLoopPipeline:
             iteration_index=iteration_index,
             registry=self.tool_lookup,
             kwarg_augmenter=self._augment_tool_kwargs,
+            model_source_note=citations.tool_note,
             rebinding_tools=self._capability_rebinding_tools(context),
             retrieve_meta_factory=lambda meta, tn, ta: self._retrieve_trace_metadata(
                 meta, context=context, tool_name=tn, tool_args=ta
@@ -2151,7 +2155,7 @@ class AgenticLoopPipeline:
             if result is None:
                 continue
             text, kb_sources = result
-            sections.append(f"## {kb}\n{text}")
+            sections.append(f"## {kb}\n{text}" + references(context).note(kb_sources))
             sources.extend(kb_sources)
         if not sections:
             return ""

@@ -518,7 +518,7 @@ def _extract_readable(html_or_text: str, base_url: str = "") -> tuple[str, str]:
                 extract_article_markdown,
             )
 
-            return extract_article_markdown(html_or_text, base_url=base_url)
+            return extract_article_markdown(html_or_text, base_url=base_url, preserve_math=True)
         except Exception:
             logger.debug("structured HTML extraction failed; using text fallback", exc_info=True)
         title_match = _TITLE_RE.search(html_or_text)

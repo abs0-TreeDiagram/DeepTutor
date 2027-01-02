@@ -214,5 +214,6 @@ it("evicts only saved, idle side histories and reloads their original server ses
   fireEvent.click(await screen.findByText("Retry"));
   expect(await screen.findByText("Old reply")).toBeVisible();
   expect(api.getSession).toHaveBeenCalledWith("original", expect.any(AbortSignal));
-  expect(controller.getThread(key).messages[0].events).toEqual([]);
+  // The provider refreshes the controller snapshot in an effect after render.
+  await waitFor(() => expect(controller.getThread(key).messages[0]?.events).toEqual([]));
 });

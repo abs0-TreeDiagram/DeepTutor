@@ -42,6 +42,29 @@ def _context() -> UnifiedContext:
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "choice,private",
+    [
+        ("直接做题 (Recommended)", True),
+        ("请给我出一道关于偏导数的选择题", True),
+        ("先做讲解", False),
+        ("先讲解再出题", False),
+        ("出题机制是什么？", False),
+    ],
+)
+async def test_quiz_choice_resumes_the_existing_turn(choice, private):
+    context = _context()
+    capability = MasteryLoopCapability()
+    await capability.on_user_resume(
+        context, {}, reply_text="", answers=[{"questionId": "method", "text": choice}]
+    )
+    assert bool(context.extension("mastery").get("quiz_reviewing")) is private
+    assert capability.tool_round_output_policy(context, "working", ("mastery_prepare_lesson",)) == (
+        "discard" if private else ""
+    )
+
+
 def _progress_with_objective() -> LearningProgress:
     return LearningProgress(
         book_id="path-1",
@@ -529,11 +552,11 @@ def test_a_quiz_without_a_grade_this_turn_is_not_held_back():
     assert _quiz_round(capability, context) is False
 
 
-def test_tool_round_prose_is_never_reclassified():
+def test_quiz_draft_is_private_only_in_mastery():
     capability = MasteryLoopCapability()
     context = _context()
 
-    assert capability.tool_round_output_policy(context, "Nice work.", ("mastery_quiz",)) == ""
+    assert capability.tool_round_output_policy(context, "Nice work.", ("mastery_quiz",)) == "discard"
     assert capability.tool_round_output_policy(UnifiedContext(), "", ("mastery_quiz",)) == ""
 
 

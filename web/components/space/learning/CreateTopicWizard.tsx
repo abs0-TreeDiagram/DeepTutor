@@ -9,6 +9,7 @@ import {
   BookOpen,
   Check,
   Languages,
+  Presentation,
   Route,
   Loader2,
   Sparkles,
@@ -35,6 +36,8 @@ import {
 } from '@/lib/learning-api'
 
 import { GoalStep, SourcesStep } from './TopicWizardSteps'
+import { ClassroomPicker } from './Classroom'
+import { api as yanhe } from '@/components/yanhe/library'
 import { ProjectPolicyField, projectPayload, validPolicy } from './ProjectPolicyField'
 import { TutorialWorkshop } from './TutorialWorkshop'
 import type { TutorialProject } from '@/lib/mastery-tutorials'
@@ -69,7 +72,10 @@ export function CreateTopicWizard({
   const [workshop, setWorkshop] = useState<'new' | 'history' | null>(null)
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t])
   const [step, setStep] = useState(1)
-  const [english, setEnglish] = useState(false)
+  const [mode, setMode] = useState<'regular' | 'classroom' | 'english'>('regular')
+  const [courseId, setCourseId] = useState('')
+  const english = mode === 'english'
+  const classroom = mode === 'classroom'
   const [name, setName] = useState(tr('六级与大英赛', 'CET-6 and NECCS'))
   const [interests, setInterests] = useState(
     tr(
@@ -117,6 +123,15 @@ export function CreateTopicWizard({
       const hydrated = tutorial?.source
         ? [tutorial.source]
         : await Promise.all(chosen.map(hydrateTopicSource))
+      if (classroom) {
+        const topic = await yanhe<MasteryTopic>('/classroom', {
+          course_id: courseId,
+          llm_selection: llm,
+          sources: hydrated,
+        })
+        onCreated(topic, llm)
+        return
+      }
       const learningGoal = tutorial?.goal ?? goal.trim()
       const sources: TopicSourceInput[] = [
         {
@@ -173,7 +188,9 @@ export function CreateTopicWizard({
                 : english
                   ? tr('在阅读与写作中积累英语', 'Learn English through reading and writing')
                   : step === 1
-                    ? t('What do you want to master?')
+                    ? classroom
+                      ? tr('选择延河之舟课程', 'Choose a Yanhe course')
+                      : t('What do you want to master?')
                     : t('Choose materials')}
             </h2>
           </div>
@@ -196,22 +213,24 @@ export function CreateTopicWizard({
           >
             {(
               [
-                [false, Route, tr('知识学习', 'Knowledge path')],
-                [true, Languages, tr('英语学习', 'English learning')],
+                ['regular', Route, tr('知识学习', 'Knowledge path')],
+                ['classroom', Presentation, tr('课堂精通之路', 'Classroom path')],
+                ['english', Languages, tr('英语学习', 'English learning')],
               ] as const
             ).map(([value, Icon, label]) => (
               <button
                 key={label}
                 type="button"
-                aria-pressed={english === value}
+                aria-pressed={mode === value}
                 disabled={busy}
                 onClick={() => {
-                  setEnglish(value)
+                  if (mode !== value) setSelected(new Set())
+                  setMode(value)
                   setError(null)
                 }}
                 className={
                   'flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2 text-sm transition ' +
-                  (english === value
+                  (mode === value
                     ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-sm'
                     : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]')
                 }
@@ -225,33 +244,35 @@ export function CreateTopicWizard({
         {!workshop && step === 2 && (
           <div className="border-b border-[var(--border)] px-5 py-3 sm:px-7">
             <ol className="grid grid-cols-2 gap-2" aria-label={t('Creation steps')}>
-              {[t('Goal'), t('Materials')].map((label, index) => {
-                const number = index + 1
-                const active = number === step
-                const done = number < step
-                return (
-                  <li key={label} className="flex items-center gap-2">
-                    <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
-                        active || done
-                          ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-                          : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
-                      }`}
-                    >
-                      {done ? <Check className="h-3 w-3" /> : number}
-                    </span>
-                    <span
-                      className={`hidden text-xs sm:inline ${
-                        active
-                          ? 'font-medium text-[var(--foreground)]'
-                          : 'text-[var(--muted-foreground)]'
-                      }`}
-                    >
-                      {label}
-                    </span>
-                  </li>
-                )
-              })}
+              {[classroom ? tr('课程', 'Course') : t('Goal'), t('Materials')].map(
+                (label, index) => {
+                  const number = index + 1
+                  const active = number === step
+                  const done = number < step
+                  return (
+                    <li key={label} className="flex items-center gap-2">
+                      <span
+                        className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
+                          active || done
+                            ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                            : 'bg-[var(--muted)] text-[var(--muted-foreground)]'
+                        }`}
+                      >
+                        {done ? <Check className="h-3 w-3" /> : number}
+                      </span>
+                      <span
+                        className={`hidden text-xs sm:inline ${
+                          active
+                            ? 'font-medium text-[var(--foreground)]'
+                            : 'text-[var(--muted-foreground)]'
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    </li>
+                  )
+                }
+              )}
             </ol>
           </div>
         )}
@@ -299,7 +320,8 @@ export function CreateTopicWizard({
               </label>
             </fieldset>
           )}
-          {!english && !workshop && step === 1 && (
+          {classroom && step === 1 && <ClassroomPicker value={courseId} onChange={setCourseId} />}
+          {mode === 'regular' && !workshop && step === 1 && (
             <>
               <GoalStep goal={goal} emoji={emoji} onGoal={setGoal} onEmoji={setEmoji} />
               <ProjectPolicyField policy={policy} onChange={setPolicy} tr={tr} />
@@ -307,6 +329,7 @@ export function CreateTopicWizard({
           )}
           {!workshop && step === 2 && (
             <SourcesStep
+              knowledgeOnly={classroom}
               library={library}
               loading={libraryLoading}
               selected={selected}
@@ -356,7 +379,7 @@ export function CreateTopicWizard({
             <ArrowLeft className="h-4 w-4" />
             {t('Back')}
           </button>
-          {!english && !workshop && (
+          {mode === 'regular' && !workshop && (
             <button
               type="button"
               disabled={busy || (step === 2 && selected.size === 0)}
@@ -386,7 +409,7 @@ export function CreateTopicWizard({
             <button
               type="button"
               onClick={() => setStep(2)}
-              disabled={!goal.trim() || !validPolicy(policy)}
+              disabled={classroom ? !courseId : !goal.trim() || !validPolicy(policy)}
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t('Choose sources')}
@@ -396,7 +419,7 @@ export function CreateTopicWizard({
             <button
               type="button"
               onClick={() => void create()}
-              disabled={busy || !validPolicy(policy)}
+              disabled={busy || (classroom ? !courseId : !validPolicy(policy))}
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
             >
               {busy ? (
@@ -404,7 +427,11 @@ export function CreateTopicWizard({
               ) : (
                 <Sparkles className="h-4 w-4" />
               )}
-              {busy ? t('Creating…') : t('Design the outline with the tutor')}
+              {busy
+                ? t('Creating…')
+                : classroom
+                  ? tr('创建课堂精通之路', 'Create classroom path')
+                  : t('Design the outline with the tutor')}
             </button>
           )}
         </footer>

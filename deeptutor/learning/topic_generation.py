@@ -310,7 +310,7 @@ def materialize_modules(
     existing_objective_ids: set[str] | None = None,
     existing_objective_counts: dict[str, int] | None = None,
     discarded_modules: list[dict[str, Any]] | None = None,
-    module_limit: int = DEFAULT_MODULE_LIMIT,
+    module_limit: int | None = DEFAULT_MODULE_LIMIT,
     objective_cap: int | None = _MAX_OBJECTIVES_PER_MODULE,
 ) -> list[LearningModule]:
     """Validate and normalize a route while keeping existing entity identity.
@@ -339,7 +339,12 @@ def materialize_modules(
     externally-authored curricula (#2636). Strictness itself is unchanged:
     with the cap lifted nothing is dropped, silently or otherwise.
     """
-    cap = max(1, min(int(module_limit or DEFAULT_MODULE_LIMIT), MAX_MODULE_LIMIT))
+    # Only a previously linked classroom can edit its full, lecture-sized outline.
+    cap = (
+        len(raw_modules)
+        if module_limit is None
+        else max(1, min(int(module_limit or DEFAULT_MODULE_LIMIT), MAX_MODULE_LIMIT))
+    )
     if strict and len(raw_modules) > cap:
         raise TopicGenerationError(
             f"A route may have at most {cap} regions; this one has {len(raw_modules)}"

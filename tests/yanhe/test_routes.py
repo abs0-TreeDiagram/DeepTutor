@@ -438,8 +438,13 @@ async def test_local_course_import_search_bookmark_scope_and_invalid_files(clien
     doc = course["materials"][0]
     assert doc["name"] == "example.txt" and doc["pages"]
     path = f"/yanhe/materials/{doc['id']}"
+    assert found[-1]["material"] == doc["id"] and found[-1]["page"] == 1
+    assert "能量恒等式" in (await client.get(path + "/pages/1")).json()["text"]
+    assert (await client.get(path + "/pages/0")).status_code == 404
+    assert (await client.get(path + "/pages/9")).status_code == 404
     assert (await client.get(path)).content == contents
     assert (await client.delete(path)).is_success
+    assert (await client.get(path + "/pages/1")).status_code == 404
     assert (await client.get(path)).status_code >= 400
     assert (await client.delete(base + "/bookmarks/" + mark)).is_success
     assert not (await client.get(base)).json()["bookmarks"]

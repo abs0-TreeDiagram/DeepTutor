@@ -11,6 +11,7 @@ import uuid
 
 from deeptutor.learning.grading import classify_error, grade_answer
 from deeptutor.learning.models import (
+    ClassroomLink,
     DeferredObjective,
     ErrorRecord,
     InteractionStatus,
@@ -526,6 +527,18 @@ class LearningService:
 
         # Set new modules
         progress.modules = list(modules)
+        if progress.classroom:
+            # Map edits may remove a chapter, but must never recycle its anchors.
+            kept = {m.id: m for m in modules}
+            for mid, anchor in list(progress.classroom.chapters.items()):
+                if mid not in kept:
+                    del progress.classroom.chapters[mid]
+                    continue
+                anchor.starts = {
+                    p.id: anchor.starts[p.id]
+                    for p in kept[mid].knowledge_points
+                    if p.id in anchor.starts
+                }
         for mod in modules:
             for kp in mod.knowledge_points:
                 progress.knowledge_types[kp.id] = kp.type
@@ -1081,13 +1094,15 @@ class LearningService:
                     from deeptutor.learning.policy import find_knowledge_point
 
                     kp = find_knowledge_point(tx.progress, question.knowledge_point_id)[0]
+                    independent_only = question.quiz_review and not question.quiz_review.strict
                     if kp and kp.project and (
-                        pending.questions or not question.source_evidence.get("assessment_contract")
+                        pending.questions
+                        or not (independent_only or question.source_evidence.get("assessment_contract"))
                     ):
                         raise MasteryInteractionError(
                             "A project review requires one verified single-choice question."
                         )
-                    if question.source_evidence.get("assessment_contract"):
+                    if question.quiz_review or question.source_evidence.get("assessment_contract"):
                         from deeptutor.learning.semantic_assessment import validate_question
 
                         validate_question(self._store, tx.progress, question)
@@ -2237,6 +2252,7 @@ class LearningService:
         modules: list[LearningModule],
         metadata: TopicMetadata,
         sources: list[TopicSource],
+        classroom: ClassroomLink | None = None,
         project_policy: ProjectPolicy | None = None,
         tutorial_projects: list[TutorialProject] | None = None,
         relation_refs: dict[str, RelationRefs] | None = None,
@@ -2249,6 +2265,7 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
+            tx.progress.classroom = classroom
             tx.progress.project_policy = project_policy
             tx.progress.tutorial_projects = list(tutorial_projects or [])
             tx.put_topic(metadata, sources)
@@ -3761,7 +3778,14 @@ class LearningService:
                 images = await asyncio.to_thread(verified_visual_images, question)
             else:
                 images = []
-            await semantic.bind_question(self._store, progress, question, config)
+            if question.quiz_review:
+                from deeptutor.learning.quiz_review import review_questions
+
+                await review_questions(
+                    self._store, progress, question, strict=question.quiz_review.strict, config=config
+                )
+            else:
+                await semantic.bind_question(self._store, progress, question, config)
             if answer:
                 exact = semantic.exact_verdict(question, answer)
                 if exact:

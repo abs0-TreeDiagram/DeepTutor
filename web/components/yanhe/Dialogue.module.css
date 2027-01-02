@@ -99,6 +99,28 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.material {
+  max-width: 100%;
+}
+.materialOpen {
+  width: 100%;
+}
+.excerpt {
+  padding: 8px 10px;
+  margin-top: 6px;
+  border-radius: 7px;
+  background: var(--wash);
+  color: var(--foreground);
+}
+.excerpt p {
+  max-height: 14rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+.excerpt a {
+  color: var(--primary);
+  text-decoration: underline;
+}
 .refs button:hover,
 .earlier:hover {
   background: var(--wash);
